@@ -50,6 +50,11 @@ namespace GeoAssets.Server.Tiles;
 /// <see cref="ITileCache"/> under <see cref="TileCacheKey"/>(caller's <see cref="TileScopeResolver">organization + grant
 /// hash</see>, set, cache version, tile, format) — two callers whose scopes differ never share an entry. A tile drawn
 /// while a write was invalidated is dropped again (the generation moved), so it never outlives the write's eviction.</para>
+/// <para><b>Silos (XD01-483).</b> Every answer of these routes carries <c>Vary: X-Tenant-Domain</c> (<see cref="TenantDomainHeader"/>,
+/// with <c>Accept-Encoding</c> on an encoded tile), so no cache serves one silo's style or tile, routed by that gateway
+/// header, for another silo's or the kernel's under the same URL. Behind the gateway's <c>/silos/{tenantDomain}/tiles/**</c>
+/// route, <c>style.json</c> writes every tile URL under the <c>X-Forwarded-Prefix</c> the gateway sends — when the peer is
+/// trusted (<see cref="ForwardedPrefixTrust"/>), else as if there were none.</para>
 /// </summary>
 public static class TileEndpointExtensions
 {
@@ -61,6 +66,9 @@ public static class TileEndpointExtensions
 
     /// <summary>A tile under another <c>{v}</c>, and <c>style.json</c>: per caller, revalidated on every use.</summary>
     public const string RevalidateCacheControl = "private, no-cache";
+
+    /// <summary>The gateway's silo-routing header (XD01-483), which every answer of these routes varies by.</summary>
+    public const string TenantDomainHeader = "X-Tenant-Domain";
 
     /// <summary>The route segment of the deployment-wide keyed sources' tiles (XD01-459): <c>/tiles/sources/{id}/…</c>.</summary>
     public const string SourcesSegment = "sources";
@@ -116,6 +124,7 @@ public static class TileEndpointExtensions
 
     private static async Task<IResult> ServeStyleAsync(HttpContext http)
     {
+        VaryByTenantDomain(http.Response);
         var layer = http.Request.Query["layers"].ToString();
         if (layer.Length == 0) layer = TileLayerSetDescriptor.AllAssetTypes;
         if (!TileKeySegment.IsValid(layer))
@@ -139,7 +148,8 @@ public static class TileEndpointExtensions
         }
 
         var version = serving.Versions.PublishedVersion(descriptor.StyleHash, organization);
-        var style = TileStyleDocument.Build(descriptor, version, PublicBaseUrl(http.Request), serving.Options.MaxCachedZoom, sources);
+        var trust = http.RequestServices.GetService<ForwardedPrefixTrust>() ?? ForwardedPrefixTrust.None;
+        var style = TileStyleDocument.Build(descriptor, version, TilePublicBaseUrl.Of(http.Request, trust), serving.Options.MaxCachedZoom, sources);
         var body = JsonSerializer.SerializeToUtf8Bytes(style);
         var etag = "\"" + Convert.ToHexStringLower(SHA256.HashData(body).AsSpan(0, 16)) + "\"";
 
@@ -153,6 +163,7 @@ public static class TileEndpointExtensions
 
     private static async Task<IResult> ServeTileAsync(HttpContext http, string layer, string v, string z, string x, string y, TileFormat format)
     {
+        VaryByTenantDomain(http.Response);
         if (!TileKeySegment.IsValid(layer) || !TileKeySegment.IsValid(v))
             return Results.Problem(statusCode: StatusCodes.Status400BadRequest, title: "Invalid tile URL", detail: "The layer set and version must be tile key segments.");
         if (!TryParseAddress(z, x, y, out var address))
@@ -206,6 +217,7 @@ public static class TileEndpointExtensions
 
     private static async Task<IResult> ServeSourceTileAsync(HttpContext http, string id, string v, string z, string x, string y, TileFormat format)
     {
+        VaryByTenantDomain(http.Response);
         if (!TileKeySegment.IsValid(id) || !TileKeySegment.IsValid(v))
             return Results.Problem(statusCode: StatusCodes.Status400BadRequest, title: "Invalid tile URL", detail: "The source id and version must be tile key segments.");
         if (!TryParseAddress(z, x, y, out var address))
@@ -378,33 +390,8 @@ public static class TileEndpointExtensions
             (e.Value.Equals(Gzip, StringComparison.OrdinalIgnoreCase) || e.Value.Equals("*", StringComparison.Ordinal))
             && e.Quality is null or > 0);
 
-    /// <summary>
-    /// The origin a client reaches this host at: the gateway's <c>X-Forwarded-Proto</c>/<c>Host</c>/<c>Prefix</c> (it
-    /// overwrites whatever a caller sent) when present, else the request's own scheme, host and path base.
-    /// </summary>
-    internal static string PublicBaseUrl(HttpRequest request)
-    {
-        var headers = request.Headers;
-        var proto = First(headers["X-Forwarded-Proto"]);
-        var host = First(headers["X-Forwarded-Host"]);
-        if (proto is "http" or "https" && host is not null
-            && Uri.TryCreate($"{proto}://{host}", UriKind.Absolute, out var origin) && string.Equals(origin.PathAndQuery, "/", StringComparison.Ordinal))
-        {
-            var prefix = First(headers["X-Forwarded-Prefix"]) is { } p && p.StartsWith('/') ? p.TrimEnd('/') : string.Empty;
-            return origin.GetLeftPart(UriPartial.Authority) + (prefix.Length == 0 ? string.Empty : new PathString(prefix).ToUriComponent());
-        }
-
-        return $"{request.Scheme}://{request.Host.ToUriComponent()}{request.PathBase.ToUriComponent()}";
-    }
-
-    private static string? First(Microsoft.Extensions.Primitives.StringValues values)
-    {
-        var value = values.ToString();
-        if (value.Length == 0) return null;
-
-        var comma = value.IndexOf(',', StringComparison.Ordinal);
-        return (comma < 0 ? value : value[..comma]).Trim();
-    }
+    /// <summary>Adds <see cref="TenantDomainHeader"/> to the response's <c>Vary</c>.</summary>
+    private static void VaryByTenantDomain(HttpResponse response) => response.Headers.Append(HeaderNames.Vary, TenantDomainHeader);
 
     private static byte[] DrawTransparentPng()
     {
@@ -439,7 +426,7 @@ public static class TileEndpointExtensions
             }
             else
             {
-                headers.Vary = HeaderNames.AcceptEncoding;
+                headers.Append(HeaderNames.Vary, HeaderNames.AcceptEncoding);
                 if (AcceptsGzip(request) && string.Equals(payload.ContentEncoding, Gzip, StringComparison.OrdinalIgnoreCase))
                 {
                     headers.ContentEncoding = payload.ContentEncoding;

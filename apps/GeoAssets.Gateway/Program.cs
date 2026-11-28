@@ -53,6 +53,9 @@ app.UseGeoAssetsObservability();
 // The gateway authorizes nothing: every route forwards the caller's bearer token untouched to the backend that decides.
 app.MapReverseProxy();
 
+// XD01-483: any /silos/** path no configured silo's tile route takes is 404 here, never the kernel's.
+app.MapUnknownSiloPaths();
+
 await app.RunAsync().ConfigureAwait(false);
 
 static GatewayRouteCatalog.ServiceDestinations ReadServiceDestinations(IConfiguration configuration, string serviceName)

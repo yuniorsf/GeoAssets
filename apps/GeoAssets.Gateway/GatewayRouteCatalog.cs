@@ -19,9 +19,18 @@ namespace GeoAssets.Gateway;
 ///   <item>The kernel catch-all — every other <c>/api/**</c>, the OGC <c>/wms</c>/<c>/wfs</c> endpoints and the tile
 ///   endpoints <c>/tiles/**</c> (XD01-434), at the
 ///   highest <c>Order</c> (lowest precedence) of the table, so the kernel's APIs answer through the gateway unchanged.</item>
+///   <item>A path route per GeoAssets silo (XD01-483): <see cref="SilosPathPrefix"/><c>/{tenantDomain}/tiles/**</c> reaches
+///   that silo's <c>/tiles/**</c> (<see cref="SiloTilesPath"/>), the <c>/silos/{tenantDomain}</c> prefix removed and sent as
+///   <c>X-Forwarded-Prefix</c> (<see cref="SiloPathPrefix"/>, overwriting what the caller sent), so the silo's
+///   <c>style.json</c> writes its tile URLs under the prefix and a silo's tiles never share a URL with another silo's or the
+///   kernel's. One route per configured domain, matched on the path alone; any other <c>/silos/**</c> path — an unknown
+///   domain, or a known one's non-tile path — is the gateway's own 404 (<see cref="MapUnknownSiloPaths"/>) and never
+///   reaches a backend.</item>
 /// </list>
 /// Every route forwards the caller's <c>Authorization</c> header untouched (the gateway authorizes nothing; each backend
-/// validates the token and decides), sets <c>X-Forwarded-For/Proto/Host/Prefix</c> (overwriting what the caller sent),
+/// validates the token and decides), sets <c>X-Forwarded-For/Proto/Host/Prefix</c> (overwriting what the caller sent: a
+/// caller's <c>X-Forwarded-Prefix</c> is dropped, since the gateway serves at no path base, except on the silo path routes,
+/// which set their own),
 /// drops every <see cref="UntrustedOrganizationHeaders"/> header (a backend never takes the organization from a header;
 /// dropping it here is defence in depth) and drops the backends' own CORS response headers (<see cref="BackendCorsResponseHeaders"/>):
 /// the gateway is the one CORS authority the browser talks to, so a backend's duplicate can never produce a second
@@ -51,6 +60,18 @@ internal static class GatewayRouteCatalog
     /// forwarded as they are — bearer token included — and rate-limited by the <c>tiles</c> policy with <see cref="WmsPath"/>.
     /// </summary>
     public const string TilesPathPrefix = "/tiles";
+
+    /// <summary>The public prefix of the per-silo path routes (XD01-483): <c>/silos/{tenantDomain}/tiles/**</c>.</summary>
+    public const string SilosPathPrefix = "/silos";
+
+    /// <summary>The header the silo path routes send their prefix in; every other route drops a caller's.</summary>
+    public const string ForwardedPrefixHeader = "X-Forwarded-Prefix";
+
+    /// <summary>
+    /// The <c>Order</c> of the gateway's own 404 for <see cref="SilosPathPrefix"/><c>/**</c>: above every route of the table,
+    /// so a configured silo's path route always answers first.
+    /// </summary>
+    public const int UnknownSiloPathOrder = int.MaxValue;
 
     /// <summary>Organization headers no caller may hand a backend: dropped from every proxied request.</summary>
     public static readonly IReadOnlyList<string> UntrustedOrganizationHeaders = ["X-GeoAssets-Organization-Id", "X-Organization-Id"];
@@ -103,8 +124,58 @@ internal static class GatewayRouteCatalog
         AddRoutes(routes, "kernel-wms", "geoassets", WmsPath, geoAssets, KernelCatchAllFirstOrder, pathPattern: null);
         AddRoutes(routes, "kernel-wfs", "geoassets", WfsPath, geoAssets, KernelCatchAllFirstOrder, pathPattern: null);
         AddRoutes(routes, "kernel-tiles", "geoassets", $"{TilesPathPrefix}/{CatchAll}", geoAssets, KernelCatchAllFirstOrder, pathPattern: null);
+        AddSiloTilesPathRoutes(routes, geoAssets);
 
         return (routes, clusters);
+    }
+
+    /// <summary>The prefix a silo's path routes carry and forward: <c>/silos/{tenantDomain}</c>, the domain as configured.</summary>
+    /// <exception cref="InvalidOperationException"><paramref name="tenantDomain"/> is not a DNS host name.</exception>
+    public static string SiloPathPrefix(string tenantDomain)
+    {
+        ArgumentNullException.ThrowIfNull(tenantDomain);
+        if (Uri.CheckHostName(tenantDomain) != UriHostNameType.Dns)
+            throw new InvalidOperationException($"The silo tenant domain '{tenantDomain}' is not a DNS host name, so it can't name a {SilosPathPrefix}/{{tenantDomain}} path.");
+
+        return $"{SilosPathPrefix}/{tenantDomain}";
+    }
+
+    /// <summary>The public tile path of the silo provisioned for <paramref name="tenantDomain"/>: <c>/silos/{tenantDomain}/tiles/**</c>.</summary>
+    public static string SiloTilesPath(string tenantDomain) => $"{SiloPathPrefix(tenantDomain)}{TilesPathPrefix}/{CatchAll}";
+
+    /// <summary>Answers every <see cref="SilosPathPrefix"/><c>/**</c> request no silo path route takes with 404, at the gateway.</summary>
+    public static IEndpointConventionBuilder MapUnknownSiloPaths(this IEndpointRouteBuilder endpoints)
+    {
+        ArgumentNullException.ThrowIfNull(endpoints);
+
+        return endpoints.Map($"{SilosPathPrefix}/{CatchAll}", context =>
+            {
+                context.Response.StatusCode = StatusCodes.Status404NotFound;
+                return Task.CompletedTask;
+            })
+            .WithOrder(UnknownSiloPathOrder)
+            .WithDisplayName("unknown-silo-path");
+    }
+
+    /// <summary>One path route per kernel silo, to its <c>/tiles/**</c>, its prefix removed and forwarded (XD01-483).</summary>
+    private static void AddSiloTilesPathRoutes(List<RouteConfig> routes, ServiceDestinations geoAssets)
+    {
+        foreach (var tenantDomain in geoAssets.SiloAddressesByTenantDomain.Keys)
+        {
+            var prefix = SiloPathPrefix(tenantDomain);
+            var transforms = new List<IReadOnlyDictionary<string, string>> { Transform(("PathRemovePrefix", prefix)) };
+            transforms.AddRange(Transforms(pathPattern: null));
+            transforms.Add(Transform(("RequestHeader", ForwardedPrefixHeader), ("Set", prefix)));
+
+            routes.Add(new RouteConfig
+            {
+                RouteId = $"silo-tiles-path-route-{Slugify(tenantDomain)}",
+                Order = 1,
+                ClusterId = SiloClusterId("geoassets", tenantDomain),
+                Match = new RouteMatch { Path = SiloTilesPath(tenantDomain) },
+                Transforms = transforms,
+            });
+        }
     }
 
     private static void AddClusters(List<ClusterConfig> clusters, string serviceName, ServiceDestinations destinations)

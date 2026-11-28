@@ -99,7 +99,10 @@ public sealed class GatewayRouteTableTests
             Line("kernel-wfs-silo-route-ACME-EXAMPLE-COM", 10000, "/wfs", "geoassets-silo-ACME-EXAMPLE-COM", $"{SiloHeader}acme.example.com:cs=False", Transforms()),
             Line("kernel-wfs-shared-route", 10001, "/wfs", "geoassets-shared", "", Transforms()),
             Line("kernel-tiles-silo-route-ACME-EXAMPLE-COM", 10000, "/tiles/{**catch-all}", "geoassets-silo-ACME-EXAMPLE-COM", $"{SiloHeader}acme.example.com:cs=False", Transforms()),
-            Line("kernel-tiles-shared-route", 10001, "/tiles/{**catch-all}", "geoassets-shared", "", Transforms()));
+            Line("kernel-tiles-shared-route", 10001, "/tiles/{**catch-all}", "geoassets-shared", "", Transforms()),
+            Line(
+                "silo-tiles-path-route-ACME-EXAMPLE-COM", 1, "/silos/acme.example.com/tiles/{**catch-all}", "geoassets-silo-ACME-EXAMPLE-COM", "",
+                Transforms("PathRemovePrefix=/silos/acme.example.com") + " , RequestHeader=X-Forwarded-Prefix;Set=/silos/acme.example.com"));
         clusters.Select(Describe).Should().Equal(
             "geoassets-shared -> destination1=http://k",
             "geoassets-silo-ACME-EXAMPLE-COM -> destination1=http://k-acme",
@@ -182,6 +185,43 @@ public sealed class GatewayRouteTableTests
         routes.Select(r => r.RouteId).Should().OnlyHaveUniqueItems();
         clusters.Select(c => c.ClusterId).Should().OnlyHaveUniqueItems();
         routes.Select(r => r.ClusterId).Should().BeSubsetOf(clusters.Select(c => c.ClusterId));
+    }
+
+    [Fact]
+    public void EachKernelSilo_GetsOneTilePathRoute_InDeclarationOrder_AndTheOtherServicesSilosGetNone()
+    {
+        var (routes, _) = GatewayRouteCatalog.Build(
+            WithSilos("http://k", ("coelba.local", "http://k-coelba"), ("cemar.local", "http://k-cemar")),
+            WithSilos("http://ip", ("ipb.local", "http://ip-x")), WithSilos("http://fs", ("fs.local", "http://fs-x")), WithSilos("http://no", ("no.local", "http://no-x")));
+
+        var pathRoutes = routes.Where(r => r.RouteId!.StartsWith("silo-tiles-path-route-", StringComparison.Ordinal)).ToList();
+        pathRoutes.Select(r => (r.Match.Path, r.ClusterId, r.Match.Headers)).Should().Equal(
+            ("/silos/coelba.local/tiles/{**catch-all}", "geoassets-silo-COELBA-LOCAL", (IReadOnlyList<RouteHeader>?)null),
+            ("/silos/cemar.local/tiles/{**catch-all}", "geoassets-silo-CEMAR-LOCAL", (IReadOnlyList<RouteHeader>?)null));
+        pathRoutes.Should().OnlyContain(r => r.Order < GatewayRouteCatalog.UnknownSiloPathOrder);
+        GatewayRouteCatalog.SiloPathPrefix("coelba.local").Should().Be("/silos/coelba.local");
+        GatewayRouteCatalog.SiloTilesPath("coelba.local").Should().Be("/silos/coelba.local/tiles/{**catch-all}");
+    }
+
+    [Theory]
+    [InlineData("coelba local")]
+    [InlineData("coelba.local/tiles")]
+    [InlineData("{coelba}")]
+    [InlineData("10.0.0.1")]
+    [InlineData("")]
+    public void AKernelSiloDomainThatIsNoDnsName_FailsTheTable(string tenantDomain)
+    {
+        var act = () => GatewayRouteCatalog.Build(
+            WithSilos("http://k", (tenantDomain, "http://k-x")), Shared("http://ip"), Shared("http://fs"), Shared("http://no"));
+
+        act.Should().Throw<InvalidOperationException>().WithMessage("*not a DNS host name*");
+    }
+
+    [Fact]
+    public void TheSilosPrefix_IsSilos_AndTheForwardedPrefixHeader_XForwardedPrefix()
+    {
+        GatewayRouteCatalog.SilosPathPrefix.Should().Be("/silos");
+        GatewayRouteCatalog.ForwardedPrefixHeader.Should().Be("X-Forwarded-Prefix");
     }
 
     [Fact]

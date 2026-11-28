@@ -29,12 +29,14 @@ namespace GeoAssets.Server.Tests.Tiles;
 /// caller named by headers: <see cref="OrganizationHeader"/> (its organization; none = anonymous, <see cref="NoOrganization"/>
 /// = an organization-less user), <see cref="DenyHeader"/> (without <c>features:read</c>) and <see cref="AdminHeader"/> (with
 /// <c>organizations:edit</c>, XD01-439) — and a <see cref="ScriptedDensitySampler"/> as the LOD calibration's sampler.
+/// <see cref="PeerHeader"/> sets the connection's remote address (XD01-483; none = unknown, as the test server leaves it).
 /// </summary>
 internal sealed class TileTestHost : IAsyncDisposable
 {
     public const string OrganizationHeader = "X-Test-Organization";
     public const string DenyHeader = "X-Test-Deny";
     public const string AdminHeader = "X-Test-Admin";
+    public const string PeerHeader = "X-Test-Peer";
     public const string NoOrganization = "none";
     public const string Epoch = "cafe0001";
 
@@ -106,6 +108,12 @@ internal sealed class TileTestHost : IAsyncDisposable
         services.AddScoped<IGeoAuthorizationService, HeaderAuthorization>();
 
         var web = builder.Build();
+        web.Use((context, next) =>
+        {
+            if (context.Request.Headers.TryGetValue(PeerHeader, out var peer))
+                context.Connection.RemoteIpAddress = System.Net.IPAddress.Parse(peer.ToString());
+            return next(context);
+        });
         web.UseResponseCompression();
         web.UseGeoAssetsAuthentication();
         web.UseOrganizationAssetCatalogs();
