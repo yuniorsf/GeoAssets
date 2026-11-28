@@ -413,6 +413,34 @@ which the Web app sends to the gateway's origin only. Use the root, not `/api/ge
 gateway's `tiles` rate limit, `/api/geoassets/wms` against the `Api` one, which a map of tiles exhausts. The layer is drawn
 in the Leaflet render modes only (MapLibre mode skips it, like the kernel's own WMS).
 
+### From the silo's own tiles (XD01-482: XD01-483, XD01-484)
+
+The gateway also serves each configured silo's tiles under its own path: `/silos/{tenantDomain}/tiles/**`, e.g.
+`http://localhost:8090/silos/coelba.local/tiles/style.json`. The style's tile URLs carry that prefix, so tiles from
+different silos and from the kernel never share a URL. An unknown silo gets 404 from the gateway.
+
+The silo builds those URLs from the gateway's `X-Forwarded-Prefix`, and only trusts it from
+`GeoAssets__ForwardedPrefix__TrustedNetworks__0` (`GATEWAY_TRUSTED_NETWORK`, default `172.16.0.0/12`). **Recreate a
+silo container started before XD01-483** (`$SILO up -d --force-recreate`), or its style keeps unprefixed URLs.
+
+In the Web app, add a provider **REST API**:
+
+| Field | Value |
+|---|---|
+| API base URL | the gateway's, `http://localhost:8090/api/geoassets` |
+| Tenant domain (silo, optional) | `coelba.local` |
+
+The entry is read-only. Its REST calls carry `X-Tenant-Domain`, and it loads no feature list at connect.
+
+- **MapLibre mode** (`MapInterop:RenderMode=MapLibre`): it draws the silo from its vector tiles, next to the kernel's
+  and any other silo's.
+- **Leaflet modes with `MapInterop:LeafletTileSplit`:** they use the silo's raster tier. A silo on the default LOD
+  policy has none, so Leaflet falls back to the bounded `features/bounds` GeoJSON page.
+
+Measured on COELBA in `docs/perf/XD01-485-silo-hybrid-tiles.md`. Calibrate the silo's LOD thresholds
+(`/silos/{d}/tiles/lod-calibration`, XD01-439) before relying on low-zoom tiles: with the default policy, z8 tiles are
+heavy.
+
 ## Add the next company (CEMAR, CEPISA)
 
 No code or compose change is needed for the silo itself. Use another env file, another database, and one more gateway
