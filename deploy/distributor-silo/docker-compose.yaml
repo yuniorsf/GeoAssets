@@ -28,6 +28,10 @@ services:
     env_file:
       - path: ../otel/.env
         required: false
+      # XD01-485: the company's tile settings (GeoAssets__Tiles__…, e.g. the LOD thresholds GET /tiles/lod-calibration
+      # recommends), git-ignored like every *.env here. The silo env file itself only fills this file's ${…}.
+      - path: ./${COMPANY}.tiles.env
+        required: false
     environment:
       ASPNETCORE_ENVIRONMENT: Production
       Observability__ExportEnabled: ${GEOASSETS_TELEMETRY_EXPORT:-false}

@@ -441,6 +441,19 @@ Measured on COELBA in `docs/perf/XD01-485-silo-hybrid-tiles.md`. Calibrate the s
 (`/silos/{d}/tiles/lod-calibration`, XD01-439) before relying on low-zoom tiles: with the default policy, z8 tiles are
 heavy.
 
+**Apply a calibration.**
+
+1. Call `GET /silos/coelba.local/tiles/lod-calibration` with a token that has `features:read` and
+   `organizations:edit`.
+2. Its `configuration` lists keys such as `GeoAssets:Tiles:Lod:Layers:<assetTypeId>:VectorFromZoom`. Write each one as
+   an environment variable in `deploy/distributor-silo/coelba.tiles.env`, with `__` for `:`, for example
+   `GeoAssets__Tiles__Lod__Layers__<id>__VectorFromZoom=12`.
+3. Recreate the silo: `$SILO up -d --force-recreate`.
+
+The compose file loads `${COMPANY}.tiles.env` into the container when it exists. It is git-ignored, like every `*.env`
+here. The silo env file itself only fills the compose file's `${…}`, so a `GeoAssets__Tiles__…` line there never reaches
+the kernel. An invalid threshold or an unknown key stops the kernel at startup.
+
 ## Add the next company (CEMAR, CEPISA)
 
 No code or compose change is needed for the silo itself. Use another env file, another database, and one more gateway
