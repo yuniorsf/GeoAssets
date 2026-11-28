@@ -164,6 +164,7 @@ flowchart TD
 - **MapLibre — tiles are the display**: a kernel feature nobody is editing is never fetched or drawn as GeoJSON, at any zoom: it is its tile's (raster, aggregate or vector tier), clicked, hovered and context-menued through the tiles. The GeoJSON overlay holds only the *selected* feature (`IFeatureSelectionState`, read by id through `IAssetProvider.GetById` — the catalog is never enumerated) and the features this client *wrote*; the tile copy of each, and of each feature it deleted, is filtered out of the vector tile layers by the tiles' promoted `id` (`setHiddenTileFeatures`; also out of `queryRenderedFeatures`, so neither clicked nor snapped). A written/deleted feature stays so until a re-read of the style that *started after the write* reports a `{v}` other than the last one read before it; `refreshTileStyle` answers a swapped `{v}` only once its tiles reloaded (a tile source's `sourcedata`, then `idle`; 10 s at most), and the renderer then shows the tile copy again *before* removing the overlay, unless the feature is still selected. A viewport pass draws only the overlay again (so the pass keeps it); a pan never clears the map. A double-click on a tile-only feature selects it and edits its overlay once it arrives; `panToFeature` of an off-screen tile-only feature waits for its overlay (5 s).
 - **Snapping**: an overlay feature snaps to its own geometry; a kernel feature to the MVT features rendered at the current zoom — the vector tier's zooms (interaction zoom); below it nothing on the tiles is snappable — keeping only the vertices inside the tile MapLibre read each from (`_z/_x/_y`), so a tile's clipped ends are no snap target.
 - **The interim Leaflet split** (`geoassets.js`): `showTileLayers` reads the style with the bearer token (`GetTileAccessFromJs` for the style's URL) and adds one `L.TileLayer` of the raster source over the raster tier's tile zooms (Leaflet's 256 px zoom is the tile zoom), each tile fetched with `Authorization: Bearer` and shown as an object URL (the WMS layers' `createTile`) — the token is never in a URL; a 401 asks a new token once and retries. The renderer draws no feature at those zooms (only the selected and written ones, over a raster that can't hide one) and draws the features exactly as the vector renderer does at every other zoom; a style without a raster tier (the default policy) adds no layer, so the features stay at every zoom. `{v}` is followed by `MapTileStyleRefresher` while the layer is shown (Leaflet `refreshTileStyle`: the new layer goes on top, the old one comes off once the new one loaded). Known limit: one threshold for the set — a type whose own `Lod:Layers` override is vector inside the raster run shows there only in MapLibre mode.
+- **Distributor silos**: since XD01-484 the same renderer also draws a Rest entry of a silo from that silo's own style, each style on its own — see [below](#as-built--distributor-silo-entries-from-their-own-tiles-xd01-484).
 - **Verified headless** (Chrome + SwiftShader against a fake kernel): MapLibre raster → vector swap across the threshold (PNG at Leaflet zoom 13, MVT and no PNG at 15), the edit overlay hiding the tile copy and the tile copy back after the `{v}` swap (resolved after the delayed v2 tiles were served), snapping to the MVT vertex at vector zoom (and not at raster zoom, nor to a hidden copy), no full-map clear while panning; Leaflet raster tiles at 12–13, none at 14 with the features drawn, bearer on every PNG request, a `{v}` swap, the 401 retry, and no PNG/no layer without a raster tier.
 
 ### As built — single native GDAL boundary (XD01-437)
@@ -580,6 +581,61 @@ reads), `apps/GeoAssets.Server/Tiles/` (configuration and endpoint):
   `/healthz` `200`. No CIAM token for a throwaway host could be minted, so the `200`/`404`/cache-header answers are
   proven on the TestServer (`KeyedTileSourceEndpointTests`, with keyed test sources registered as the plugin registers
   its own). The `INCLUDE_GDAL_PLUGIN=false` image started on the same database with no `/app/plugins`, `/healthz` `200`.
+
+### As built — distributor silo entries from their own tiles (XD01-484)
+
+Child 2 of epic XD01-482 (after XD01-483's `/silos/{tenantDomain}/tiles/**` gateway routes and prefixed `style.json`
+tile URLs). `ProviderPoolPanel.razor` and `MapContainer.razor.cs` are unchanged.
+
+- **Contract (Core, additive)**: `IRemoteAssetProvider.TenantDomain` (a default interface member, `null` = the kernel)
+  names the silo a remote provider reads; `Core.Providers.TenantDomain` holds the header name (`X-Tenant-Domain`) and the
+  host-name check (`IsValid`) the `rest`, `wms` and `wfs` plugins now share.
+- **REST entry**: the `rest` plugin's optional `tenantDomain` (refused at create unless a host name) makes
+  `RestProviderFactory.CreateAsync(url, tenantDomain)` add the header to that entry's own `"GeoAssetsServer"` client (the
+  gateway's header-routed silo routes take `/api/**`; the MSAL bearer is the kernel scope's, as for any URL under the
+  gateway). Such an entry is a read-only view: `RestAssetProvider.SiloCapabilities` (no `InteractiveEditing`/
+  `VectorImport`), no `GET features` at creation (a silo answers it `422 catalog.enumeration-limit` for a large
+  organization) — only asset types, layers and layer rules — and every write is dropped, nothing sent.
+- **Which style**: `HybridLodMapLayerRenderer.CanRender` takes a `HybridLod` remote entry naming a silo when its address
+  is on the origin of `SiloStyleUrl(domain)` = `MapLibreOptions.ResolveSiloStyleUrl`: `{gateway}/silos/{domain}/` +
+  `MapInterop:MapLibre:StyleUrl`'s path under the gateway (its `?layers=` kept; an absolute style elsewhere falls back to
+  `tiles/style.json`); `null` without a gateway or for an invalid domain, so a silo's tiles are only ever addressed on
+  the gateway. A Rest entry without a domain is the kernel's, exactly as before.
+- **One state per style**: the renderer keys its per-map state by (map, style) — the kernel's key is the div id, as
+  before; a silo's adds its upper-cased domain — so each style has its own entries, shown tile info, `{v}`, pending
+  writes, overlay and hidden tile copies. `IMapTileLayerInterop` gained overloads taking a `tenantDomain` (`null` = the
+  kernel's methods, called unchanged; default implementations draw no silo) and `MapTileStyleRefreshedEventArgs.TenantDomain`;
+  a refresh releases only its own style's writes; removing a style's last entry hides only that style (two entries of
+  one silo share its tiles).
+- **MapLibre (`geoassets.maplibre.js`)**: `state.tileSets` maps `''` to the kernel's tile set and a lower-cased domain
+  to a silo's. A silo's style is scoped on read (`scopeTileStyle`): every source id, layer id and layer source becomes
+  `geoassets-silo:{domain}/{id}` (`scopedTileId`/`unscopeTileId`; the MVT `source-layer`s stay the asset type ids), so
+  the kernel and any number of silos coexist. Each set has its own token (`GetTileAccessFromJs` asked for its style URL),
+  `{v}` swap (`planStyleUpdate` over the scoped style), hidden ids, 401 retry and settle wait. `transformRequest` sends a
+  bearer only for a URL under a set's token scope, the most specific winning (`tokenSetFor`) — a silo's is
+  `siloTilesScope` = `{gateway}/silos/{domain}/tiles/`, and `showTileLayers` refuses a silo style outside it. Hit tests,
+  states, visibility and snapping span every set; a double-click on a silo's tile selects and never starts an edit.
+  `hideTileLayers(divId, domain)` removes that silo's sources and layers and forgets the set; the kernel's only hides.
+- **Leaflet split (`geoassets.js`)**: `state.siloTiles` beside `state.kernelTiles`, each its own `AuthenticatedXyzLayer`
+  of its raster tier (its own zooms) fetched with its own token into object URLs; a silo's raster template must be under
+  its style's directory, else no layer. Elsewhere the renderer draws the entry's bounded `features/bounds` page
+  (`X-Tenant-Domain` on), as for the kernel.
+- **Refresh**: `MapInteropService` keeps one `MapTileStyleRefresher` per silo, attached to a map on its first show and
+  detached on hide/destroy, re-reading every `StyleRefreshInterval` only (`refreshTileStyle(divId, domain)`) — this
+  client's writes go to the kernel's refresher alone, since a silo entry writes nothing.
+- **Verified headless** (Chrome `--headless=new` + SwiftShader, MAUI's bundled MapLibre 5.24.0, a node fake gateway with
+  hand-encoded MVT and PNG, bearer required): the kernel, `coelba.local` and `cemar.local` drawn together (red, green,
+  blue pixels; hits from `geoassets`, `geoassets-silo:coelba.local/geoassets`, `geoassets-silo:cemar.local/geoassets`);
+  clicks reach .NET with each tile feature's id; hiding `c-pole` in COELBA filtered only COELBA's layer; COELBA's
+  refresh moved only its source to `c-e1-0.2`, the kernel's then only its own to `k-e1-0.2`, CEMAR's stayed `m-e1-0.1`;
+  removing COELBA removed its sources and layers and left the other two drawn; every gateway `GET` (styles and tiles)
+  carried the bearer, a keyed raster source on another origin was fetched with none (and no preflight asking for one),
+  no token was in any URL, and a silo style on another origin or another silo's path was refused. The Leaflet split:
+  three raster layers (kernel and CEMAR zooms 0–12, COELBA 0–11), every PNG fetched with the bearer, COELBA's refresh
+  swapped only its layer, and its removal left the other two.
+- **Not done**: a tile-only silo feature can be clicked and hovered but not selected as an overlay — the entry holds no
+  features to read by id, and `IAssetProvider.GetById` is synchronous; the measurement on the real COELBA silo is
+  XD01-485.
 
 ### As built — summary
 

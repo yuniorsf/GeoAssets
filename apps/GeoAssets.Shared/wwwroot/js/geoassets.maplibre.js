@@ -7,6 +7,13 @@
  *     raster source `geoassets-raster` and its per-layer minzoom/maxzoom — merged over an OpenStreetMap basemap. Every
  *     request under the style's directory carries `Authorization: Bearer …` (transformRequest), the token asked of
  *     MapContainer.GetTileAccessFromJs and read afresh for each request, refreshed before it expires and after a 401.
+ *   • a distributor silo's tiles (XD01-484): showTileLayers(divId, styleUrl, tenantDomain) adds the silo's own style —
+ *     {gateway}/silos/{tenantDomain}/tiles/style.json (XD01-483) — as a tile set of its own, every source and layer id
+ *     scoped to the silo (scopedTileId: geoassets-silo:{domain}/{id}), so the kernel and any number of silos coexist;
+ *     its token is asked for its own style URL and sent only under its own /silos/{domain}/tiles/ (the most specific
+ *     token scope wins); refreshTileStyle / setHiddenTileFeatures / hideTileLayers with the domain act on that set only,
+ *     and hideTileLayers takes its sources and layers off. A silo's tiles are read-only: a double-click on one selects,
+ *     never edits. Without a domain every call is the kernel's, as before.
  *   • the tiles' {v}: refreshTileStyle re-reads style.json (MapInteropService calls it after this client's writes and
  *     periodically) and, when only the tile URLs changed, swaps them on the existing sources — no map reload, no clear;
  *     MapLibre keeps each old tile on screen until its replacement arrives.
@@ -85,6 +92,8 @@ export const TILE_RASTER_SOURCE = 'geoassets-raster';
 // The deployment-wide keyed sources style.json lists below the kernel's tiles (XD01-459): geoassets-source-{mvt|png}-{id}.
 export const TILE_KEYED_SOURCE_PREFIX = 'geoassets-source-';
 export const STYLE_VERSION_KEY  = 'geoassets:version';
+// A silo's tile set (XD01-484): its sources and layers are `${SILO_ID_PREFIX}${domain}/${the style's own id}`.
+export const SILO_ID_PREFIX = 'geoassets-silo:';
 
 export const FEATURE_SOURCE = 'geoassets-features';
 export const FEATURE_LAYERS = Object.freeze({
@@ -222,6 +231,77 @@ export function isUnder(url, scope) {
     } catch {
         return false;
     }
+}
+
+// ─── Tile sets: the kernel's style and the silos' (XD01-484) ─────────────────────────────────────────────────────────
+
+const TENANT_DOMAIN = /^(?=.{1,253}$)[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$/;
+
+/** Whether `value` is a tenant domain (a DNS host name, as the C# TenantDomain.IsValid). */
+export function isTenantDomain(value) { return typeof value === 'string' && TENANT_DOMAIN.test(value); }
+
+/** The key of a tile set: '' for the kernel's (no domain), else the silo's tenant domain in lower case; null when invalid. */
+export function tileSetKeyOf(tenantDomain) {
+    if (tenantDomain === undefined || tenantDomain === null || tenantDomain === '') return '';
+    return isTenantDomain(tenantDomain) ? tenantDomain.toLowerCase() : null;
+}
+
+/** The map id of a style's source or layer `id` in the tile set `key`: the kernel's as its style names it. */
+export function scopedTileId(key, id) { return key ? SILO_ID_PREFIX + key + '/' + id : id; }
+
+/** { key, id } of a map id scopedTileId made ('' and the id itself for anything not scoped to a silo). */
+export function unscopeTileId(mapId) {
+    if (typeof mapId !== 'string' || !mapId.startsWith(SILO_ID_PREFIX)) return { key: '', id: mapId };
+    const rest = mapId.slice(SILO_ID_PREFIX.length);
+    const slash = rest.indexOf('/');
+    return slash > 0 ? { key: rest.slice(0, slash), id: rest.slice(slash + 1) } : { key: '', id: mapId };
+}
+
+/** A copy of `style` with every source id, layer id and layer source scoped to the tile set `key` (the kernel's: as is). */
+export function scopeTileStyle(style, key) {
+    if (!key || !style || typeof style !== 'object') return style;
+    const sources = {};
+    Object.entries(style.sources || {}).forEach(([id, source]) => { sources[scopedTileId(key, id)] = source; });
+    const layers = (style.layers || []).map(layer => {
+        if (!layer || typeof layer !== 'object') return layer;
+        const copy = Object.assign({}, layer, { id: scopedTileId(key, layer.id) });
+        if (typeof layer.source === 'string') copy.source = scopedTileId(key, layer.source);
+        return copy;
+    });
+    return Object.assign({}, style, { sources, layers });
+}
+
+/**
+ * The directory of the silo `tenantDomain`'s tiles under the gateway — {gateway}/silos/{domain}/tiles/ (XD01-483), the
+ * only URLs its token is sent to; null without a gateway or for a domain that is not a host name.
+ */
+export function siloTilesScope(gatewayBaseUrl, tenantDomain) {
+    if (!gatewayBaseUrl || !isTenantDomain(tenantDomain)) return null;
+    try {
+        const root = new URL(gatewayBaseUrl);
+        if (root.protocol !== 'http:' && root.protocol !== 'https:') return null;
+        if (!root.pathname.endsWith('/')) root.pathname += '/';
+        root.search = ''; root.hash = '';
+        return new URL('silos/' + tenantDomain + '/tiles/', root).href;
+    } catch {
+        return null;
+    }
+}
+
+/** The silo's style, {gateway}/silos/{domain}/tiles/style.json (MapLibreOptions.ResolveSiloStyleUrl's default). */
+export function siloStyleUrl(gatewayBaseUrl, tenantDomain) {
+    const scope = siloTilesScope(gatewayBaseUrl, tenantDomain);
+    return scope ? scope + 'style.json' : null;
+}
+
+/** The tile set among `sets` whose token scope `url` is under — the most specific one — or null: who sends a token. */
+export function tokenSetFor(sets, url) {
+    let best = null;
+    for (const set of sets || []) {
+        if (!set || !set.tokenScope || !isUnder(url, set.tokenScope)) continue;
+        if (!best || set.tokenScope.length > best.tokenScope.length) best = set;
+    }
+    return best;
 }
 
 /**
@@ -365,17 +445,18 @@ export function featureIdOf(feature) {
  * The style's raster tier (XD01-436): the tile zooms its raster layer covers, { minZoom, maxZoom } inclusive, or null
  * when it publishes none (the default LOD policy — vector at every zoom). `maxzoom` is exclusive in the style spec.
  */
-export function rasterTierOf(style) {
-    const layer = (style?.layers || []).find(l => l && l.source === TILE_RASTER_SOURCE && l.type === 'raster');
-    if (!layer || !style?.sources?.[TILE_RASTER_SOURCE]) return null;
+export function rasterTierOf(style, key = '') {
+    const raster = scopedTileId(key, TILE_RASTER_SOURCE);
+    const layer = (style?.layers || []).find(l => l && l.source === raster && l.type === 'raster');
+    if (!layer || !style?.sources?.[raster]) return null;
     const minZoom = Number.isFinite(layer.minzoom) ? layer.minzoom : 0;
     const maxZoom = Number.isFinite(layer.maxzoom) ? layer.maxzoom - 1 : MAX_STYLE_ZOOM;
     return maxZoom >= minZoom ? { minZoom, maxZoom } : null;
 }
 
 /** What showTileLayers answers .NET (MapTileStyleInfo): the {v}, the raster tier and the map's Leaflet-scale zoom. */
-export function tileStyleInfo(style, zoom) {
-    const tier = rasterTierOf(style);
+export function tileStyleInfo(style, zoom, key = '') {
+    const tier = rasterTierOf(style, key);
     return {
         version: tileVersionOf(style),
         rasterMinZoom: tier ? tier.minZoom : null,
@@ -686,8 +767,9 @@ const UNAUTHORIZED_REFRESH_HOLD_MS = 10 * 1000;
 
 function transformRequest(ctx, url) {
     const state = ctx.state;
-    if (state && state.tileAccess && state.tokenScope && isUnder(url, state.tokenScope)) {
-        const access = state.tileAccess.current();
+    const set = state ? tokenSetFor(state.tileSets.values(), url) : null;
+    if (set && set.tileAccess) {
+        const access = set.tileAccess.current();
         if (access && access.accessToken) {
             state.tokenUse.delete(url);
             state.tokenUse.set(url, access);
@@ -698,48 +780,101 @@ function transformRequest(ctx, url) {
     return { url };
 }
 
-async function fetchStyle(state) {
-    let access = await state.tileAccess.get();
+async function fetchStyle(set) {
+    let access = await set.tileAccess.get();
     for (let attempt = 0; ; attempt++) {
-        if (access.requiresToken && !access.accessToken) return { error: 'no access token is available for ' + state.styleUrl };
+        if (access.requiresToken && !access.accessToken) return { error: 'no access token is available for ' + set.styleUrl };
         const headers = access.accessToken ? { Authorization: 'Bearer ' + access.accessToken } : {};
         // no-cache: the browser revalidates its copy with the style's ETag (304 when {v} did not move).
-        const response = await fetch(state.styleUrl, { headers, cache: 'no-cache', credentials: 'omit' });
+        const response = await fetch(set.styleUrl, { headers, cache: 'no-cache', credentials: 'omit' });
         if (response.status === 401 && attempt === 0) {
-            access = await state.tileAccess.get(access);
+            access = await set.tileAccess.get(access);
             continue;
         }
-        if (response.status === 401) state.tileAccess.reject(access);
-        if (!response.ok) return { error: state.styleUrl + ' answered HTTP ' + response.status };
-        return { style: await response.json() };
+        if (response.status === 401) set.tileAccess.reject(access);
+        if (!response.ok) return { error: set.styleUrl + ' answered HTTP ' + response.status };
+        return { style: scopeTileStyle(await response.json(), set.key) };
     }
 }
 
 // ─── The kernel's tile style ─────────────────────────────────────────────────────────────────────────────────────────
 
-/** Whether `id` is a source of the kernel's tile style: its own vector/raster tiles or a keyed source (XD01-459). */
+/**
+ * Whether `id` is a source of a tile style: its own vector/raster tiles or a keyed source (XD01-459) — the kernel's, or
+ * a silo's scoped to it (XD01-484).
+ */
 export function isTileSource(id) {
-    return id === TILE_VECTOR_SOURCE || id === TILE_RASTER_SOURCE || (typeof id === 'string' && id.startsWith(TILE_KEYED_SOURCE_PREFIX));
+    const own = unscopeTileId(id).id;
+    return own === TILE_VECTOR_SOURCE || own === TILE_RASTER_SOURCE || (typeof own === 'string' && own.startsWith(TILE_KEYED_SOURCE_PREFIX));
 }
 
-function removeTileStyle(state) {
+/** Whether the map source `id` is one of the tile set `key`'s. */
+function isTileSourceOf(key, id) { return isTileSource(id) && unscopeTileId(id).key === key; }
+
+/** The tile set a map source belongs to, or null. */
+function tileSetOfSource(state, sourceId) {
+    if (!isTileSource(sourceId)) return null;
+    return state.tileSets.get(unscopeTileId(sourceId).key) || null;
+}
+
+/** Every tile set's tile layers, the kernel's first. */
+function allTileLayers(state) {
+    const layers = [];
+    state.tileSets.forEach(set => layers.push(...set.tileLayers));
+    return layers;
+}
+
+/**
+ * One tile style on the map: the kernel's (key '', the map's own styleUrl) or a silo's (XD01-484). Its token is asked
+ * for its style URL and sent only under its tokenScope.
+ */
+function createTileSet(state, key, styleUrl, tokenScope) {
+    return {
+        key, styleUrl, tokenScope,
+        readOnly: key !== '',
+        tileAccess: styleUrl ? createTileAccess(state, styleUrl) : null,
+        tileStyle: null,            // as on the map: a silo's ids scoped (scopeTileStyle)
+        tileVersion: null,
+        tileLayers: [],
+        tilesHidden: false,         // hideTileLayers (XD01-436)
+        hiddenTileIds: [],          // setHiddenTileFeatures: ids whose tile copy is filtered out (XD01-436)
+        styleLoad: null,
+        unauthorizedRetry: false,
+        lastUnauthorizedRefresh: 0,
+        retriedWith: null
+    };
+}
+
+/** The silo `key`'s tile set, read from `styleUrl` — or null when that is not under the gateway's /silos/{key}/tiles/. */
+function createSiloTileSet(state, key, styleUrl) {
+    const scope = siloTilesScope(state.gatewayBaseUrl, key);
+    let url = null;
+    try { url = styleUrl ? new URL(styleUrl, document.baseURI).href : null; } catch { url = null; }
+    if (!scope || !url || !isUnder(url, scope)) {
+        warnOnce('silo:' + key, 'the tile style of the silo ' + key + ' is not under the gateway\'s ' + (scope || '/silos/') + ' — not drawn');
+        return null;
+    }
+    return createTileSet(state, key, url, scope);
+}
+
+function removeTileStyle(state, set) {
     const map = state.map;
-    state.tileLayers.forEach(layer => { if (map.getLayer(layer.id)) map.removeLayer(layer.id); });
-    state.tileLayers = [];
-    Object.keys(state.tileStyle?.sources || {}).forEach(id => { if (map.getSource(id)) map.removeSource(id); });
+    set.tileLayers.forEach(layer => { if (map.getLayer(layer.id)) map.removeLayer(layer.id); });
+    set.tileLayers = [];
+    Object.keys(set.tileStyle?.sources || {}).forEach(id => { if (map.getSource(id)) map.removeSource(id); });
 }
 
-function addTileStyle(state, style) {
+function addTileStyle(state, set, style) {
     const map = state.map;
     Object.entries(style.sources || {}).forEach(([id, source]) => {
         if (!map.getSource(id)) map.addSource(id, JSON.parse(JSON.stringify(source)));
     });
-    state.tileLayers = [];
+    set.tileLayers = [];
     (style.layers || []).forEach(layer => {
-        if (!layer || !isTileSource(layer.source)) return;
+        if (!layer || !isTileSourceOf(set.key, layer.source)) return;
         const copy = JSON.parse(JSON.stringify(layer));
         map.addLayer(copy, FEATURE_LAYERS.fill);
-        state.tileLayers.push(copy);
+        set.tileLayers.push(copy);
     });
 }
 
@@ -747,12 +882,12 @@ function addTileStyle(state, style) {
  * Resolves once the tile sources reloaded after a swap (a 'sourcedata' of a tile source, then the map idle), or after
  * `timeoutMs` — a map that doesn't render (hidden) never goes idle.
  */
-function whenTilesSettle(state, timeoutMs) {
+function whenTilesSettle(state, set, timeoutMs) {
     const map = state.map;
     return new Promise(resolve => {
         let reloading = false;
         let timer = null;
-        const onData = e => { if (isTileSource(e.sourceId)) reloading = true; };
+        const onData = e => { if (isTileSourceOf(set.key, e.sourceId)) reloading = true; };
         const finish = () => {
             clearTimeout(timer);
             map.off('sourcedata', onData);
@@ -771,53 +906,56 @@ function whenTilesSettle(state, timeoutMs) {
  * tiles are drawn (XD01-436: .NET then shows the tile copies of the features it wrote again, which must not flash
  * their old drawing).
  */
-function applyTileStyle(state, next) {
-    const previous = state.tileStyle;
+function applyTileStyle(state, set, next) {
+    const previous = set.tileStyle;
     const plan = planStyleUpdate(previous, next);
-    const settled = previous && plan.kind !== 'none' ? whenTilesSettle(state, TILE_SETTLE_TIMEOUT_MS) : null;
+    const settled = previous && plan.kind !== 'none' ? whenTilesSettle(state, set, TILE_SETTLE_TIMEOUT_MS) : null;
     if (plan.kind === 'tiles') {
         plan.tiles.forEach(({ sourceId, tiles }) => state.map.getSource(sourceId)?.setTiles(tiles));
     } else if (plan.kind === 'rebuild') {
-        removeTileStyle(state);
-        addTileStyle(state, next);
+        removeTileStyle(state, set);
+        addTileStyle(state, set, next);
         applyVisibility(state);
-        applyTileMask(state);
+        applyTileMask(state, set);
         applyStates(state);
     }
-    state.tileStyle = next;
-    state.tileVersion = tileVersionOf(next);
-    const version = state.tileVersion;
+    set.tileStyle = next;
+    set.tileVersion = tileVersionOf(next);
+    const version = set.tileVersion;
     return settled ? settled.then(() => version) : version;
 }
 
-/** Re-reads the style; one read per map at a time (a call meanwhile shares it). Answers the current {v}, or null. */
-function loadTileStyle(state) {
-    if (!state.styleUrl) return Promise.resolve(null);
-    if (state.styleLoad) return state.styleLoad;
-    state.styleLoad = fetchStyle(state)
+/** Whether `set` is still the map's (not hidden away — a silo's — nor the map destroyed). */
+function isCurrentSet(state, set) { return _maps[state.divId] === state && state.tileSets.get(set.key) === set; }
+
+/** Re-reads a set's style; one read per set at a time (a call meanwhile shares it). Answers the current {v}, or null. */
+function loadTileStyle(state, set) {
+    if (!set || !set.styleUrl) return Promise.resolve(null);
+    if (set.styleLoad) return set.styleLoad;
+    set.styleLoad = fetchStyle(set)
         .then(result => {
-            if (_maps[state.divId] !== state) return null;
-            if (result.error) { warnOnce('style:' + result.error, 'tile style not loaded — ' + result.error); return state.tileVersion; }
-            return applyTileStyle(state, result.style);
+            if (!isCurrentSet(state, set)) return null;
+            if (result.error) { warnOnce('style:' + result.error, 'tile style not loaded — ' + result.error); return set.tileVersion; }
+            return applyTileStyle(state, set, result.style);
         })
-        .catch(err => { console.warn('GeoAssets (MapLibre): reading the tile style failed', err); return state.tileVersion; })
-        .finally(() => { state.styleLoad = null; });
-    return state.styleLoad;
+        .catch(err => { console.warn('GeoAssets (MapLibre): reading the tile style failed', err); return set.tileVersion; })
+        .finally(() => { set.styleLoad = null; });
+    return set.styleLoad;
 }
 
-/** Re-points the tile sources at their own URLs, so tiles refused with an old token are asked again. */
-function reloadTileSources(state) {
-    Object.entries(state.tileStyle?.sources || {}).forEach(([id, source]) => {
+/** Re-points a set's tile sources at their own URLs, so tiles refused with an old token are asked again. */
+function reloadTileSources(state, set) {
+    Object.entries(set.tileStyle?.sources || {}).forEach(([id, source]) => {
         const s = state.map.getSource(id);
         if (s && s.setTiles && source.tiles) s.setTiles(source.tiles.slice());
     });
 }
 
-/** Asks the refused tiles again, once per token answer. */
-function retryTilesWith(state, access) {
-    if (state.retriedWith === access.generation) return;
-    state.retriedWith = access.generation;
-    reloadTileSources(state);
+/** Asks a set's refused tiles again, once per token answer. */
+function retryTilesWith(state, set, access) {
+    if (set.retriedWith === access.generation) return;
+    set.retriedWith = access.generation;
+    reloadTileSources(state, set);
 }
 
 /**
@@ -825,24 +963,25 @@ function retryTilesWith(state, access) {
  * again with it; otherwise a new token is asked for — at most once per UNAUTHORIZED_REFRESH_HOLD_MS, so a server that
  * refuses every token is not asked in a loop — and the tiles are asked again only when it is a different token.
  */
-async function onTileUnauthorized(state, url) {
+async function onTileUnauthorized(state, set, url) {
+    if (!set.tileAccess) return;
     const used = url ? state.tokenUse.get(url) : null;
-    const current = state.tileAccess.current();
+    const current = set.tileAccess.current();
     if (!used || !current) return;
     if (current.generation !== used.generation) {
-        if (current.accessToken) retryTilesWith(state, current);
+        if (current.accessToken) retryTilesWith(state, set, current);
         return;
     }
-    if (state.unauthorizedRetry || Date.now() - state.lastUnauthorizedRefresh < UNAUTHORIZED_REFRESH_HOLD_MS) return;
-    state.unauthorizedRetry = true;
-    state.lastUnauthorizedRefresh = Date.now();
+    if (set.unauthorizedRetry || Date.now() - set.lastUnauthorizedRefresh < UNAUTHORIZED_REFRESH_HOLD_MS) return;
+    set.unauthorizedRetry = true;
+    set.lastUnauthorizedRefresh = Date.now();
     try {
-        const next = await state.tileAccess.get(used);
+        const next = await set.tileAccess.get(used);
         if (next.generation === used.generation || !next.accessToken) return;
-        if (next.accessToken === used.accessToken) { state.tileAccess.reject(next); return; }
-        retryTilesWith(state, next);
+        if (next.accessToken === used.accessToken) { set.tileAccess.reject(next); return; }
+        retryTilesWith(state, set, next);
     } finally {
-        state.unauthorizedRetry = false;
+        set.unauthorizedRetry = false;
     }
 }
 
@@ -904,10 +1043,9 @@ function featureFilter(state, def) {
 /** The layers a click, hover, context menu or snap can hit: the features' and the tiles' (aggregates are no feature). */
 function interactiveLayerIds(state) {
     const ids = state.featureLayers.map(d => d.id);
-    state.tileLayers.forEach(layer => {
-        if (layer.source === TILE_VECTOR_SOURCE && ['fill', 'line', 'circle'].includes(layer.type) && !layer.id.endsWith('-aggregate'))
-            ids.push(layer.id);
-    });
+    state.tileSets.forEach(set => idTileLayers(set).forEach(layer => {
+        if (['fill', 'line', 'circle'].includes(layer.type)) ids.push(layer.id);
+    }));
     return ids.filter(id => state.map.getLayer(id));
 }
 
@@ -964,24 +1102,25 @@ function applyVisibility(state) {
     const map = state.map;
     const hidden = hiddenTypes(state);
     state.featureLayers.forEach(def => { if (map.getLayer(def.id)) map.setFilter(def.id, featureFilter(state, def)); });
-    state.tileLayers.forEach(layer => {
+    state.tileSets.forEach(set => set.tileLayers.forEach(layer => {
         if (!map.getLayer(layer.id)) return;
-        // hideTileLayers (XD01-436) takes every tile layer off, the raster one too; a type hidden takes off its own.
-        const off = state.tilesHidden || (!!layer['source-layer'] && hidden.has(layer['source-layer']));
+        // hideTileLayers (XD01-436) takes every tile layer of its set off, the raster one too; a type hidden takes off its own.
+        const off = set.tilesHidden || (!!layer['source-layer'] && hidden.has(layer['source-layer']));
         map.setLayoutProperty(layer.id, 'visibility', off ? 'none' : 'visible');
-    });
+    }));
 }
 
-/** The vector tile layers whose features have ids (aggregates have none). */
-function idTileLayers(state) {
-    return state.tileLayers.filter(l => l.source === TILE_VECTOR_SOURCE && !l.id.endsWith('-aggregate'));
+/** A set's vector tile layers whose features have ids (aggregates have none). */
+function idTileLayers(set) {
+    const vector = scopedTileId(set.key, TILE_VECTOR_SOURCE);
+    return set.tileLayers.filter(l => l.source === vector && !l.id.endsWith('-aggregate'));
 }
 
-/** Filters the tile copies of setHiddenTileFeatures' ids out of the vector tile layers (XD01-436). */
-function applyTileMask(state) {
+/** Filters the tile copies of setHiddenTileFeatures' ids out of a set's vector tile layers (XD01-436). */
+function applyTileMask(state, set) {
     const map = state.map;
-    idTileLayers(state).forEach(layer => {
-        if (map.getLayer(layer.id)) map.setFilter(layer.id, withoutHiddenIds(layer.filter, state.hiddenTileIds));
+    idTileLayers(set).forEach(layer => {
+        if (map.getLayer(layer.id)) map.setFilter(layer.id, withoutHiddenIds(layer.filter, set.hiddenTileIds));
     });
 }
 
@@ -989,7 +1128,7 @@ function applyTileMask(state) {
 
 function basePaintOf(state, layerId, property) {
     const own = state.featureLayers.find(d => d.id === layerId)?.paint
-        ?? state.tileLayers.find(l => l.id === layerId)?.paint ?? {};
+        ?? allTileLayers(state).find(l => l.id === layerId)?.paint ?? {};
     return own[property] !== undefined ? own[property] : PAINT_DEFAULTS[property];
 }
 
@@ -997,7 +1136,7 @@ function applyStates(state) {
     const map = state.map;
     const groups = stateGroups(state.featureStates, state.highlights);
     const layers = state.featureLayers.map(d => ({ id: d.id, type: d.type }))
-        .concat(state.tileLayers.filter(l => l.source === TILE_VECTOR_SOURCE && !l.id.endsWith('-aggregate')).map(l => ({ id: l.id, type: l.type })));
+        .concat([...state.tileSets.values()].flatMap(set => idTileLayers(set)).map(l => ({ id: l.id, type: l.type })));
     layers.forEach(({ id, type }) => {
         const properties = STATE_PAINT[type];
         if (!properties || !map.getLayer(id)) return;
@@ -1060,7 +1199,9 @@ function bindPointerEvents(state) {
         const tileHit = hitTest(state, e.point);
         if (!tileHit) return;
         e.preventDefault();
-        state.pendingEdit = { id: tileHit.id, until: Date.now() + PENDING_OVERLAY_MS };
+        // A silo's tiles are read-only (XD01-484): their feature is selected, never edited.
+        if (!tileSetOfSource(state, tileHit.feature?.source)?.readOnly)
+            state.pendingEdit = { id: tileHit.id, until: Date.now() + PENDING_OVERLAY_MS };
         invoke(state, 'OnFeatureClickedFromJs', tileHit.id);
     });
 
@@ -1312,21 +1453,10 @@ async function initializeMap(divId, lat, lon, zoom, _renderMode, options) {
         const state = {
             divId, map,
             dotNetRef: null,
-            styleUrl,
-            tokenScope: styleUrl ? tokenScopeOf(styleUrl) : null,
             gatewayBaseUrl: options?.gatewayBaseUrl ? new URL(options.gatewayBaseUrl, document.baseURI).href : null,
-            tileAccess: null,
-            tileStyle: null,
-            tileVersion: null,
-            tileLayers: [],
-            tilesHidden: false,         // hideTileLayers (XD01-436)
-            hiddenTileIds: [],          // setHiddenTileFeatures: ids whose tile copy is filtered out (XD01-436)
+            tileSets: new Map(),        // '' → the kernel's tile set; a silo's tenant domain → its own (XD01-484)
             pendingEdit: null,          // { id, until }: a tile-only feature double-clicked, edited once its overlay arrives
             pendingPan: null,           // { id, until }: panToFeature of a feature neither drawn nor rendered yet
-            styleLoad: null,
-            unauthorizedRetry: false,
-            lastUnauthorizedRefresh: 0,
-            retriedWith: null,
             tokenUse: new Map(),        // tile URL → the token answer transformRequest sent it with
             featureLayers: [],
             features: new Map(),        // featureId → source feature (toSourceFeature)
@@ -1353,7 +1483,7 @@ async function initializeMap(divId, lat, lon, zoom, _renderMode, options) {
             lastContextMenuAt: null
         };
         ctx.state = state;
-        state.tileAccess = styleUrl ? createTileAccess(state, styleUrl) : null;
+        state.tileSets.set('', createTileSet(state, '', styleUrl, styleUrl ? tokenScopeOf(styleUrl) : null));
 
         addOverlayLayers(state);
         startDraw(state);
@@ -1362,7 +1492,8 @@ async function initializeMap(divId, lat, lon, zoom, _renderMode, options) {
         if (state.longPressContextMenu) bindLongPress(state);
         map.on('zoomend', () => { if (state.zoomRanges.size > 0) applyVisibility(state); });
         map.on('error', e => {
-            if (e?.error?.status === 401 && isTileSource(e.sourceId)) onTileUnauthorized(state, e.error.url);
+            const set = e?.error?.status === 401 ? tileSetOfSource(state, e.sourceId) : null;
+            if (set) onTileUnauthorized(state, set, e.error.url);
         });
         _maps[divId] = state;
     })();
@@ -1406,42 +1537,77 @@ function registerHandlers(divId, dotNetRef) {
         });
     });
 
-    loadTileStyle(state);
+    loadTileStyle(state, state.tileSets.get(''));
 }
 
-/** Re-reads style.json and follows a new {v} without reloading the map (XD01-435). Answers the current {v}. */
-function refreshTileStyle(divId) {
-    const state = _maps[divId];
-    return state ? loadTileStyle(state) : Promise.resolve(null);
+/** The tile set of `tenantDomain` on the map (none = the kernel's), or null. */
+function tileSetOf(state, tenantDomain) {
+    const key = tileSetKeyOf(tenantDomain);
+    return key === null ? null : state.tileSets.get(key) || null;
 }
 
 /**
- * Shows the kernel's tile layers (HybridLodMapLayerRenderer, XD01-436), reading the style first when the map has none
- * yet; answers tileStyleInfo, or null when the style can't be read. The style URL is the map's own (initializeMap).
+ * Re-reads style.json and follows a new {v} without reloading the map (XD01-435) — the kernel's, or with `tenantDomain`
+ * that silo's (XD01-484). Answers the current {v}.
  */
-async function showTileLayers(divId, _styleUrl) {
+function refreshTileStyle(divId, tenantDomain) {
+    const state = _maps[divId];
+    const set = state ? tileSetOf(state, tenantDomain) : null;
+    return set ? loadTileStyle(state, set) : Promise.resolve(null);
+}
+
+/**
+ * Shows a tile style's layers (HybridLodMapLayerRenderer, XD01-436), reading the style first when the map has none yet;
+ * answers tileStyleInfo, or null when the style can't be read. Without `tenantDomain` the kernel's, whose style URL is
+ * the map's own (initializeMap); with it the silo's (XD01-484), read from `styleUrl` — which must be under the gateway's
+ * /silos/{tenantDomain}/tiles/ — and added as a tile set of its own on the first show.
+ */
+async function showTileLayers(divId, styleUrl, tenantDomain) {
     const state = _maps[divId];
     if (!state) return null;
-    state.tilesHidden = false;
-    if (!state.tileStyle) await loadTileStyle(state);
-    if (_maps[divId] !== state) return null;
+    const key = tileSetKeyOf(tenantDomain);
+    if (key === null) return null;
+    let set = state.tileSets.get(key);
+    if (!set && key) {
+        set = createSiloTileSet(state, key, styleUrl);
+        if (!set) return null;
+        state.tileSets.set(key, set);
+    }
+    if (!set) return null;
+    set.tilesHidden = false;
+    if (!set.tileStyle) await loadTileStyle(state, set);
+    if (!isCurrentSet(state, set)) return null;
     applyVisibility(state);
-    return state.tileStyle ? tileStyleInfo(state.tileStyle, leafletZoom(state)) : null;
+    return set.tileStyle ? tileStyleInfo(set.tileStyle, leafletZoom(state), set.key) : null;
 }
 
-function hideTileLayers(divId) {
+/**
+ * Takes a tile style's layers off the map: the kernel's (no `tenantDomain`) until showTileLayers shows them again; a
+ * silo's for good — its sources and layers are removed and its set forgotten (XD01-484).
+ */
+function hideTileLayers(divId, tenantDomain) {
     const state = _maps[divId];
-    if (!state) return;
-    state.tilesHidden = true;
+    const set = state ? tileSetOf(state, tenantDomain) : null;
+    if (!set) return;
+    set.tilesHidden = true;
+    if (set.key) {
+        removeTileStyle(state, set);
+        state.tileSets.delete(set.key);
+        return;
+    }
     applyVisibility(state);
 }
 
-/** Hides the tile copy of each feature in `featureIds` (replacing the previous set): its overlay is drawn instead. */
-function setHiddenTileFeatures(divId, featureIds) {
+/**
+ * Hides the tile copy of each feature in `featureIds` (replacing the set's previous ones): its overlay is drawn instead.
+ * In the kernel's tiles, or with `tenantDomain` in that silo's only.
+ */
+function setHiddenTileFeatures(divId, featureIds, tenantDomain) {
     const state = _maps[divId];
-    if (!state) return;
-    state.hiddenTileIds = [...new Set((featureIds || []).map(String))];
-    applyTileMask(state);
+    const set = state ? tileSetOf(state, tenantDomain) : null;
+    if (!set) return;
+    set.hiddenTileIds = [...new Set((featureIds || []).map(String))];
+    applyTileMask(state, set);
 }
 
 // ─── Public API: features ────────────────────────────────────────────────────────────────────────────────────────────

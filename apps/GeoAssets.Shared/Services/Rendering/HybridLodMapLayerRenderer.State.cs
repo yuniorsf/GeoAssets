@@ -1,5 +1,6 @@
 using GeoAssets.Core.Interfaces;
 using GeoAssets.Core.Models;
+using GeoAssets.Core.Providers;
 using GeoAssets.Shared.Interfaces;
 
 namespace GeoAssets.Shared.Services.Rendering;
@@ -7,10 +8,27 @@ namespace GeoAssets.Shared.Services.Rendering;
 // The per-map state of HybridLodMapLayerRenderer (XD01-436).
 public sealed partial class HybridLodMapLayerRenderer
 {
-    /// <summary>A map this renderer draws entries on.</summary>
-    private sealed class MapState(string divId)
+    /// <summary>The silo <paramref name="provider"/> reads (<see cref="IRemoteAssetProvider.TenantDomain"/>); null for the
+    /// kernel and for any provider that names none.</summary>
+    public static string? TenantDomainOf(IAssetProvider provider)
+    {
+        ArgumentNullException.ThrowIfNull(provider);
+        return provider.UnwrapToConcrete() is IRemoteAssetProvider { TenantDomain: { } domain } && !string.IsNullOrWhiteSpace(domain)
+            ? domain
+            : null;
+    }
+
+    /// <summary>The key of the state of a style on a map: the kernel's is the map's div id, as before XD01-484.</summary>
+    private static string KeyOf(string divId, string? tenantDomain) =>
+        tenantDomain is null ? divId : divId + "\u001f" + tenantDomain.ToUpperInvariant();
+
+    /// <summary>A tile style on a map this renderer draws entries from: the kernel's, or one silo's (XD01-484).</summary>
+    private sealed class MapState(string divId, string? tenantDomain)
     {
         public string DivId { get; } = divId;
+
+        /// <summary>The silo whose style this is; null = the kernel's.</summary>
+        public string? TenantDomain { get; } = tenantDomain;
         public Dictionary<Guid, Binding> Entries { get; } = [];
 
         /// <summary>Whether <see cref="IMapTileLayerInterop.ShowTileLayersAsync"/> was asked since the map's state began.</summary>

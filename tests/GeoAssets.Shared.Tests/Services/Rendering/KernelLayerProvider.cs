@@ -10,11 +10,13 @@ namespace GeoAssets.Shared.Tests.Services.Rendering;
 /// (XD01-436): declares <paramref name="capabilities"/> and its server's <paramref name="baseAddress"/>, holds features
 /// it reads by id and writes (raising the events), and counts what would enumerate or fetch the catalog —
 /// <see cref="GetAllCalls"/> (the vector renderer's whole-layer stream) and <see cref="BoundsReads"/> (its viewport
-/// fetch, answered with <see cref="RawJson"/>). Every other member throws.
+/// fetch, answered with <see cref="RawJson"/>). Every other member throws. With <paramref name="tenantDomain"/> it is a
+/// distributor silo's entry (XD01-484).
 /// </summary>
 internal sealed class KernelLayerProvider(
     ProviderRenderCapabilities capabilities = KernelLayerProvider.Kernel,
-    string? baseAddress = "https://gw.example/api/geoassets/") : IAssetProvider, IProviderCapabilities, IRemoteAssetProvider
+    string? baseAddress = "https://gw.example/api/geoassets/",
+    string? tenantDomain = null) : IAssetProvider, IProviderCapabilities, IRemoteAssetProvider
 {
     /// <summary>What <c>RestAssetProvider</c> declares.</summary>
     public const ProviderRenderCapabilities Kernel =
@@ -26,6 +28,7 @@ internal sealed class KernelLayerProvider(
 
     public ProviderRenderCapabilities RenderCapabilities => capabilities;
     public Uri? BaseAddress { get; } = baseAddress is null ? null : new Uri(baseAddress, UriKind.RelativeOrAbsolute);
+    public string? TenantDomain { get; } = tenantDomain;
 
     public string RawJson { get; init; } = "[]";
     public int GetAllCalls { get; private set; }

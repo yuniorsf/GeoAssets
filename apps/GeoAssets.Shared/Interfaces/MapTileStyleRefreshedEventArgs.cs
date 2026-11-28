@@ -9,9 +9,11 @@ namespace GeoAssets.Shared.Interfaces;
 /// <param name="divId">The map's container element id.</param>
 /// <param name="version">The <c>{v}</c> the map now draws; null when the style could not be read.</param>
 /// <param name="startedAt">When the re-read started (the interop's <see cref="TimeProvider"/>).</param>
-public sealed class MapTileStyleRefreshedEventArgs(string divId, string? version, DateTimeOffset startedAt) : EventArgs
+/// <param name="tenantDomain">The silo whose style was re-read (XD01-484); null = the kernel's.</param>
+public sealed class MapTileStyleRefreshedEventArgs(string divId, string? version, DateTimeOffset startedAt, string? tenantDomain = null) : EventArgs
 {
     public string DivId { get; } = divId;
     public string? Version { get; } = version;
     public DateTimeOffset StartedAt { get; } = startedAt;
+    public string? TenantDomain { get; } = tenantDomain;
 }

@@ -10,4 +10,11 @@ public interface IRemoteAssetProvider
 {
     /// <summary>The server API's base address (e.g. <c>https://gateway/api/geoassets/</c>); null when unknown.</summary>
     Uri? BaseAddress { get; }
+
+    /// <summary>
+    /// The distributor silo this provider's requests reach through the gateway (<see cref="Providers.TenantDomain.Header"/>,
+    /// XD01-484), whose tiles are under the gateway's <c>/silos/{tenantDomain}/tiles/</c> (XD01-483); null (the default)
+    /// = the kernel itself.
+    /// </summary>
+    string? TenantDomain => null;
 }

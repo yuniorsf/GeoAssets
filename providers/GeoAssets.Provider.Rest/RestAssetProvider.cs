@@ -24,6 +24,13 @@ namespace GeoAssets.Provider.Rest;
 /// <see cref="ProviderRenderCapabilities.VectorTiles"/> and <see cref="ProviderRenderCapabilities.HybridLod"/> on top of
 /// the vector capabilities, and names its server (<see cref="IRemoteAssetProvider"/>) for the map to match against its
 /// tile style (XD01-436).
+///
+/// <b>A distributor silo's entry</b> (<see cref="TenantDomain"/>, XD01-484) is a read-only view of that silo, drawn from
+/// its own tiles: its client sends <see cref="Core.Providers.TenantDomain.Header"/> on every request, it never loads the
+/// catalog (a silo answers <c>GET features</c> of a large organization with <c>422 catalog.enumeration-limit</c>) — only
+/// the asset types, layers and layer rules its features are styled with, the features themselves coming one bounded
+/// <c>features/bounds</c> page per viewport — and it drops every write, sending nothing to the silo, as a WFS entry does.
+/// It declares <see cref="SiloCapabilities"/>.
 /// </summary>
 public sealed class RestAssetProvider : IAssetProvider, ISyncProvider, IProviderCapabilities, IRemoteAssetProvider, IDisposable
 {
@@ -32,6 +39,10 @@ public sealed class RestAssetProvider : IAssetProvider, ISyncProvider, IProvider
         Core.Providers.AssetProviderExtensions.DefaultVectorCapabilities
         | ProviderRenderCapabilities.VectorTiles
         | ProviderRenderCapabilities.HybridLod;
+
+    /// <summary>What a distributor silo's entry declares (XD01-484): <see cref="Capabilities"/> without editing or import.</summary>
+    public const ProviderRenderCapabilities SiloCapabilities =
+        Capabilities & ~(ProviderRenderCapabilities.InteractiveEditing | ProviderRenderCapabilities.VectorImport);
 
     private static readonly JsonSerializerOptions _opts = GeoJsonSerializer.Options;
 
@@ -43,6 +54,7 @@ public sealed class RestAssetProvider : IAssetProvider, ISyncProvider, IProvider
 
     private readonly HttpClient        _http;
     private readonly LocalFeatureCache _cache = new();
+    private readonly string?           _tenantDomain;
 
     /// <summary>Bounds total in-flight <c>features/bounds</c> requests across overlapping calls
     /// (not just within one tiled fetch) — rapid panning without this would let each viewport
@@ -51,9 +63,22 @@ public sealed class RestAssetProvider : IAssetProvider, ISyncProvider, IProvider
 
     public RestAssetProvider(HttpClient http) => _http = http;
 
-    public ProviderRenderCapabilities RenderCapabilities => Capabilities;
+    /// <param name="http">The entry's client; for a silo it already carries <see cref="Core.Providers.TenantDomain.Header"/>.</param>
+    /// <param name="tenantDomain">The distributor silo it reads (XD01-484); null = the kernel.</param>
+    public RestAssetProvider(HttpClient http, string? tenantDomain)
+    {
+        _http = http;
+        _tenantDomain = tenantDomain;
+    }
+
+    public ProviderRenderCapabilities RenderCapabilities => IsSilo ? SiloCapabilities : Capabilities;
 
     public Uri? BaseAddress => _http.BaseAddress;
+
+    /// <summary>The distributor silo this entry reads (XD01-484); null for the kernel.</summary>
+    public string? TenantDomain => _tenantDomain;
+
+    private bool IsSilo => _tenantDomain is not null;
 
     // ── Events — forwarded from the cache ─────────────────────────────────
 
@@ -80,10 +105,13 @@ public sealed class RestAssetProvider : IAssetProvider, ISyncProvider, IProvider
 
     // ── Initialization ─────────────────────────────────────────────────────
 
-    /// <summary>Loads the full dataset from the remote API into the local cache.</summary>
+    /// <summary>Loads the full dataset from the remote API into the local cache — a silo's entry everything but its
+    /// features (XD01-484).</summary>
     internal async Task InitializeAsync(CancellationToken ct = default)
     {
-        var features = await _http.GetFromJsonAsync<GeoFeature[]>("features",    _opts, ct).ConfigureAwait(false) ?? [];
+        var features = IsSilo
+            ? []
+            : await _http.GetFromJsonAsync<GeoFeature[]>("features", _opts, ct).ConfigureAwait(false) ?? [];
         var types    = await _http.GetFromJsonAsync<AssetType[]> ("asset-types", _opts, ct).ConfigureAwait(false) ?? [];
         var layers   = await _http.GetFromJsonAsync<Layer[]>     ("layers",      _opts, ct).ConfigureAwait(false) ?? [];
         var rules    = await _http.GetFromJsonAsync<LayerRule[]> ("layer-rules", _opts, ct).ConfigureAwait(false) ?? [];
@@ -257,11 +285,12 @@ public sealed class RestAssetProvider : IAssetProvider, ISyncProvider, IProvider
     public IReadOnlyList<Layer>                     GetLayers()                                     => _cache.GetLayers();
     public IReadOnlyList<LayerRule>                 GetLayerRules(Guid assetTypeId)                 => _cache.GetLayerRules(assetTypeId);
 
-    // ── Writes — cache-first + fire-and-forget HTTP sync ──────────────────
+    // ── Writes — cache-first + fire-and-forget HTTP sync (a silo's entry drops them, XD01-484) ──
 
     public void Add(GeoFeature feature)
     {
         ArgumentNullException.ThrowIfNull(feature);
+        if (IsSilo) return;
         _cache.Add(feature);
         _ = _http.PostAsJsonAsync("features", feature, _opts);
     }
@@ -269,12 +298,14 @@ public sealed class RestAssetProvider : IAssetProvider, ISyncProvider, IProvider
     public void Update(GeoFeature feature)
     {
         ArgumentNullException.ThrowIfNull(feature);
+        if (IsSilo) return;
         _cache.Update(feature);
         _ = _http.PutAsJsonAsync($"features/{feature.Id}", feature, _opts);
     }
 
     public void AddRange(IEnumerable<GeoFeature> features)
     {
+        if (IsSilo) return;
         var list = features.ToList();
         _cache.AddRange(list);
         _ = _http.PostAsJsonAsync("features/bulk", list, _opts);
@@ -282,12 +313,14 @@ public sealed class RestAssetProvider : IAssetProvider, ISyncProvider, IProvider
 
     public void Delete(string id)
     {
+        if (IsSilo) return;
         _cache.Delete(id);
         _ = _http.DeleteAsync(new Uri($"features/{id}", UriKind.RelativeOrAbsolute));
     }
 
     public void Clear()
     {
+        if (IsSilo) return;
         _cache.Clear();
         _ = _http.DeleteAsync(new Uri("features", UriKind.RelativeOrAbsolute));
     }
@@ -295,42 +328,49 @@ public sealed class RestAssetProvider : IAssetProvider, ISyncProvider, IProvider
     public void LoadAll(IEnumerable<GeoFeature> features)
     {
         ArgumentNullException.ThrowIfNull(features);
+        if (IsSilo) return;
         _cache.LoadAll(features);
         _ = _http.PostAsJsonAsync("features/load", _cache.GetAll(), _opts);
     }
 
     public void AddAssetType(AssetType assetType)
     {
+        if (IsSilo) return;
         _cache.AddAssetType(assetType);
         _ = _http.PostAsJsonAsync("asset-types", assetType, _opts);
     }
 
     public void DeleteAssetType(Guid id)
     {
+        if (IsSilo) return;
         _cache.DeleteAssetType(id);
         _ = _http.DeleteAsync(new Uri($"asset-types/{id}", UriKind.RelativeOrAbsolute));
     }
 
     public void AddLayer(Layer layer)
     {
+        if (IsSilo) return;
         _cache.AddLayer(layer);
         _ = _http.PostAsJsonAsync("layers", layer, _opts);
     }
 
     public void DeleteLayer(Guid id)
     {
+        if (IsSilo) return;
         _cache.DeleteLayer(id);
         _ = _http.DeleteAsync(new Uri($"layers/{id}", UriKind.RelativeOrAbsolute));
     }
 
     public void AddLayerRule(LayerRule layerRule)
     {
+        if (IsSilo) return;
         _cache.AddLayerRule(layerRule);
         _ = _http.PostAsJsonAsync("layer-rules", layerRule, _opts);
     }
 
     public void DeleteLayerRule(Guid id)
     {
+        if (IsSilo) return;
         _cache.DeleteLayerRule(id);
         _ = _http.DeleteAsync(new Uri($"layer-rules/{id}", UriKind.RelativeOrAbsolute));
     }

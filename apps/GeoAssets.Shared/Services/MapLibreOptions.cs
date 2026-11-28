@@ -1,3 +1,4 @@
+using GeoAssets.Core.Providers;
 using GeoAssets.Identity.Authentication;
 
 namespace GeoAssets.Shared.Services;
@@ -72,6 +73,26 @@ public sealed class MapLibreOptions
         // "./" keeps anything that parses as another scheme (javascript:, file:, //host) a path under the gateway.
         var root = gatewayBaseUrl.AbsoluteUri.EndsWith('/') ? gatewayBaseUrl : new Uri(gatewayBaseUrl.AbsoluteUri + "/");
         return new Uri(root, "./" + url.TrimStart('/')).AbsoluteUri;
+    }
+
+    /// <summary>The gateway's per-silo path prefix (XD01-483): a silo's tiles are under <c>{gateway}/silos/{tenantDomain}/</c>.</summary>
+    public const string SilosPath = "silos/";
+
+    /// <summary>
+    /// The tile style of the distributor silo <paramref name="tenantDomain"/> (XD01-484) under the gateway:
+    /// <c>{gateway}/silos/{tenantDomain}/</c> followed by <see cref="StyleUrl"/>'s path under the gateway when it is one
+    /// (relative, or absolute under <paramref name="gatewayBaseUrl"/> — its <c>?layers=</c> kept), else by
+    /// <see cref="DefaultStyleUrl"/>. Null without a gateway or for a domain that is not a host name
+    /// (<see cref="TenantDomain.IsValid"/>): a silo's tiles are only ever addressed on the gateway.
+    /// </summary>
+    public static string? ResolveSiloStyleUrl(string? styleUrl, Uri? gatewayBaseUrl, string? tenantDomain)
+    {
+        if (gatewayBaseUrl is null || !gatewayBaseUrl.IsAbsoluteUri || !TenantDomain.IsValid(tenantDomain)) return null;
+
+        var root = gatewayBaseUrl.AbsoluteUri.EndsWith('/') ? gatewayBaseUrl : new Uri(gatewayBaseUrl.AbsoluteUri + "/");
+        var kernel = new Uri(ResolveStyleUrl(styleUrl, root));
+        var path = root.IsBaseOf(kernel) ? root.MakeRelativeUri(kernel).OriginalString : DefaultStyleUrl;
+        return new Uri(root, "./" + SilosPath + tenantDomain + "/" + path.TrimStart('/')).AbsoluteUri;
     }
 
     /// <summary>

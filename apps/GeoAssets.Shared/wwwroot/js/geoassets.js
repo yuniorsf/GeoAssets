@@ -1421,6 +1421,9 @@ window.GeoAssets = (function () {
     // .NET decides which from what showTileLayers answers. The style and every tile are fetched with the bearer token
     // GetTileAccessFromJs answers for the style's URL (the tiles are shown as object URLs): the token is never in a URL.
     // A style with no raster tier (the default LOD policy) adds no layer, and the features stay at every zoom.
+    // A distributor silo's entry (XD01-484) is drawn the same way from its own style, {gateway}/silos/{domain}/tiles/
+    // style.json (XD01-483): the calls with a tenantDomain act on that silo's layer only (state.siloTiles), whose raster
+    // tiles must be under its style's directory — the only URLs its token is sent to.
 
     const KERNEL_RASTER_SOURCE   = 'geoassets-raster';
     const KERNEL_VERSION_KEY     = 'geoassets:version';
@@ -1455,6 +1458,36 @@ window.GeoAssets = (function () {
         }
     }
 
+    // The tiles of the kernel (no tenantDomain: state.kernelTiles) or of a silo (state.siloTiles, by lower-case domain).
+    function _tilesKey(tenantDomain) {
+        if (tenantDomain === undefined || tenantDomain === null || tenantDomain === '') return '';
+        const key = String(tenantDomain).toLowerCase();
+        return /^[a-z0-9.-]{1,253}$/.test(key) ? key : null;
+    }
+
+    function _tilesOf(state, key) {
+        if (key === null) return null;
+        return key ? (state.siloTiles ? state.siloTiles.get(key) || null : null) : state.kernelTiles || null;
+    }
+
+    function _putTiles(state, key, tiles) {
+        if (!key) { state.kernelTiles = tiles; return; }
+        if (!state.siloTiles) state.siloTiles = new Map();
+        state.siloTiles.set(key, tiles);
+    }
+
+    // A silo's raster tier is drawn only from under its style's directory ({gateway}/silos/{domain}/tiles/): the token
+    // asked for its style goes nowhere else.
+    function _siloTier(kernel, tier) {
+        if (!tier || !kernel.key) return tier;
+        let template = null;
+        try { template = new URL(tier.template.replace(/[{}]/g, ''), kernel.styleUrl).href; } catch { template = null; }
+        const scope = new URL('./', kernel.styleUrl).href;
+        if (template && new URL(template).origin === new URL(scope).origin && template.startsWith(scope)) return tier;
+        console.warn('GeoAssets: the raster tiles of the silo ' + kernel.key + ' are not under ' + scope + ' — not drawn');
+        return null;
+    }
+
     function _kernelLayer(kernel, tier) {
         return new AuthenticatedXyzLayer(tier.template, {
             minZoom: tier.minZoom,
@@ -1473,7 +1506,7 @@ window.GeoAssets = (function () {
     function _applyKernelStyle(state, kernel, style) {
         kernel.style   = style;
         kernel.version = typeof style?.metadata?.[KERNEL_VERSION_KEY] === 'string' ? style.metadata[KERNEL_VERSION_KEY] : null;
-        const tier = _kernelRasterTier(style);
+        const tier = _siloTier(kernel, _kernelRasterTier(style));
         if (_sameTier(kernel.tier, tier)) return Promise.resolve();
 
         const old  = kernel.layer;
@@ -1507,27 +1540,30 @@ window.GeoAssets = (function () {
         };
     }
 
-    // Shows the kernel's raster tiles (reading the style first when the map has none yet); answers
-    // { version, rasterMinZoom, rasterMaxZoom, zoom } (.NET's MapTileStyleInfo), or null when the style can't be read.
-    async function showTileLayers(divId, styleUrl) {
+    // Shows the kernel's raster tiles — or, with tenantDomain, that silo's (XD01-484) — reading the style first when the
+    // map has none yet; answers { version, rasterMinZoom, rasterMaxZoom, zoom } (.NET's MapTileStyleInfo), or null when
+    // the style can't be read.
+    async function showTileLayers(divId, styleUrl, tenantDomain) {
         const state = _maps[divId];
-        if (!state || !styleUrl) return null;
+        const key   = _tilesKey(tenantDomain);
+        if (!state || !styleUrl || key === null) return null;
         const url = new URL(styleUrl, document.baseURI).href;
-        let kernel = state.kernelTiles;
+        let kernel = _tilesOf(state, key);
         if (!kernel || kernel.styleUrl !== url) {
             if (kernel?.layer && state.map.hasLayer(kernel.layer)) state.map.removeLayer(kernel.layer);
-            kernel = state.kernelTiles = {
-                styleUrl: url, access: createWmsTileAccess(state, url),
+            kernel = {
+                key, styleUrl: url, access: createWmsTileAccess(state, url),
                 style: null, version: null, tier: null, layer: null, hidden: false, loading: null
             };
+            _putTiles(state, key, kernel);
         }
         kernel.hidden = false;
         if (!kernel.style) {
             kernel.loading = kernel.loading || _fetchKernelStyle(kernel).finally(() => { kernel.loading = null; });
             const result = await kernel.loading.catch(err => ({ error: String(err) }));
-            if (_maps[divId] !== state || state.kernelTiles !== kernel) return null;
+            if (_maps[divId] !== state || _tilesOf(state, key) !== kernel) return null;
             if (result.error) {
-                console.warn('GeoAssets: the kernel tile style was not loaded — ' + result.error);
+                console.warn('GeoAssets: the ' + (key ? 'silo ' + key : 'kernel') + ' tile style was not loaded — ' + result.error);
                 return null;
             }
             if (!kernel.style) _applyKernelStyle(state, kernel, result.style);
@@ -1536,26 +1572,31 @@ window.GeoAssets = (function () {
         return _kernelInfo(state, kernel);
     }
 
-    function hideTileLayers(divId) {
+    // Takes the kernel's raster tiles off until they are shown again; a silo's (XD01-484) for good.
+    function hideTileLayers(divId, tenantDomain) {
         const state  = _maps[divId];
-        const kernel = state?.kernelTiles;
+        const key    = _tilesKey(tenantDomain);
+        const kernel = state ? _tilesOf(state, key) : null;
         if (!kernel) return;
         kernel.hidden = true;
         if (kernel.layer && state.map.hasLayer(kernel.layer)) state.map.removeLayer(kernel.layer);
+        if (key) state.siloTiles.delete(key);
     }
 
     // A raster tile can't hide one feature: nothing to filter in the Leaflet split.
-    function setHiddenTileFeatures(_divId, _featureIds) { }
+    function setHiddenTileFeatures(_divId, _featureIds, _tenantDomain) { }
 
     // Re-reads the style (MapTileStyleRefresher: after this client's writes and periodically) and follows a new {v} by
-    // swapping the raster layer; answers the current {v} once the new tiles are drawn.
-    async function refreshTileStyle(divId) {
+    // swapping the raster layer; answers the current {v} once the new tiles are drawn. The kernel's, or with
+    // tenantDomain that silo's (XD01-484).
+    async function refreshTileStyle(divId, tenantDomain) {
         const state  = _maps[divId];
-        const kernel = state?.kernelTiles;
+        const key    = _tilesKey(tenantDomain);
+        const kernel = state ? _tilesOf(state, key) : null;
         if (!kernel) return null;
         let result;
         try { result = await _fetchKernelStyle(kernel); } catch (err) { result = { error: String(err) }; }
-        if (_maps[divId] !== state || state.kernelTiles !== kernel) return null;
+        if (_maps[divId] !== state || _tilesOf(state, key) !== kernel) return null;
         if (result.error) {
             console.warn('GeoAssets: re-reading the kernel tile style failed — ' + result.error);
             return kernel.version;
