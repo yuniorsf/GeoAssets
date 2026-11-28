@@ -1,6 +1,6 @@
-using System.Text.RegularExpressions;
 using GeoAssets.Core.Interfaces;
 using GeoAssets.Core.Models;
+using GeoAssets.Core.Providers;
 
 namespace GeoAssets.Provider.WMS;
 
@@ -22,7 +22,7 @@ namespace GeoAssets.Provider.WMS;
 /// The map's <c>WmsMapLayerRenderer</c> adds a Leaflet WMS tile layer for it instead of
 /// iterating features (XD01-422).
 /// </summary>
-public sealed partial class WmsProviderPlugin : IProviderPlugin
+public sealed class WmsProviderPlugin : IProviderPlugin
 {
     public string Id          => "wms";
     public string DisplayName => "WMS (OGC)";
@@ -65,14 +65,10 @@ public sealed partial class WmsProviderPlugin : IProviderPlugin
         if (string.IsNullOrEmpty(layerName)) layerName = "geoassets:feature";
 
         var tenantDomain = config.Get("tenantDomain").Trim();
-        if (tenantDomain.Length > 0 && !TenantDomainPattern().IsMatch(tenantDomain))
+        if (tenantDomain.Length > 0 && !TenantDomain.IsValid(tenantDomain))
             throw new InvalidOperationException($"Tenant domain '{tenantDomain}' is not a host name (e.g. coelba.local).");
 
         IAssetProvider provider = new WmsAssetProvider(wmsUrl, layerName, tenantDomain: tenantDomain.Length > 0 ? tenantDomain : null);
         return Task.FromResult(provider);
     }
-
-    // A DNS host name (labels of letters, digits and inner hyphens, dot-separated): it travels as a request header.
-    [GeneratedRegex(@"^(?=.{1,253}$)[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 1000)]
-    private static partial Regex TenantDomainPattern();
 }

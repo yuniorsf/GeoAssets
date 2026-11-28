@@ -7,7 +7,8 @@ import {
     toSourceFeature, wmsTileUrl, expandSubdomains, boundsOf, nearestVertex, featureIdOf, roundGeometry, toMapLibreZoom,
     fromMapLibreZoom, LIBRARIES, rasterTierOf, tileStyleInfo, withoutHiddenIds, tileBoundsOf, tileVertices, isTileSource,
     LOCAL_LIBRARIES, librariesFor, PACK_PROTOCOL, packTileTemplate, parsePackTileUrl, mvtLayerNames, packVectorLayers,
-    toArrayBuffer, isRepeatedContextMenu
+    toArrayBuffer, isRepeatedContextMenu, SILO_ID_PREFIX, isTenantDomain, tileSetKeyOf, scopedTileId, unscopeTileId,
+    scopeTileStyle, siloTilesScope, siloStyleUrl, tokenSetFor
 } from '../../apps/GeoAssets.Shared/wwwroot/js/geoassets.maplibre.js';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -326,4 +327,95 @@ test('a context menu within 800 ms of the last one is the same gesture', () => {
     assert.equal(isRepeatedContextMenu(1000, 1500), true);
     assert.equal(isRepeatedContextMenu(1000, 1800), false);
     assert.equal(isRepeatedContextMenu(2000, 1000), false);
+});
+
+// ─── Silo tile sets (XD01-484) ───────────────────────────────────────────────────────────────────────────────────────
+
+test('a tile set key is the silo domain in lower case, blank for the kernel, null for anything but a host name', () => {
+    for (const none of [undefined, null, '']) assert.equal(tileSetKeyOf(none), '');
+    assert.equal(tileSetKeyOf('COELBA.local'), 'coelba.local');
+    assert.equal(tileSetKeyOf('silo-1.example.com'), 'silo-1.example.com');
+    for (const bad of ['coelba local', 'coelba.local/x', '../tiles', '-coelba.local', 'coelba..local', 'a/b', 42])
+        assert.equal(tileSetKeyOf(bad), null, String(bad));
+    assert.equal(isTenantDomain('localhost'), true);
+    assert.equal(isTenantDomain('coelba.local\r\nX: 1'), false);
+});
+
+test('entry-scoped ids: the kernel keeps its style ids, a silo prefixes them, and they parse back', () => {
+    assert.equal(scopedTileId('', 'geoassets'), 'geoassets');
+    assert.equal(scopedTileId('coelba.local', 'geoassets'), SILO_ID_PREFIX + 'coelba.local/geoassets');
+    assert.deepEqual(unscopeTileId('geoassets-silo:coelba.local/geoassets-raster'), { key: 'coelba.local', id: 'geoassets-raster' });
+    assert.deepEqual(unscopeTileId('geoassets-silo:cemar.local/t-point/x'), { key: 'cemar.local', id: 't-point/x' });
+    assert.deepEqual(unscopeTileId('geoassets'), { key: '', id: 'geoassets' });
+    assert.deepEqual(unscopeTileId('geoassets-silo:nokey'), { key: '', id: 'geoassets-silo:nokey' });
+    assert.equal(isTileSource('geoassets-silo:coelba.local/geoassets'), true);
+    assert.equal(isTileSource('geoassets-silo:coelba.local/geoassets-source-mvt-roads'), true);
+    assert.equal(isTileSource('geoassets-silo:coelba.local/osm'), false);
+});
+
+test('a silo style is scoped whole — sources, layer ids and layer sources — so the kernel and two silos never collide', () => {
+    const silo = v => ({
+        version: 8, metadata: { 'geoassets:version': v },
+        sources: {
+            geoassets: { type: 'vector', tiles: ['https://gw/silos/x/tiles/assets/' + v + '/{z}/{x}/{y}.mvt'], promoteId: 'id' },
+            'geoassets-raster': { type: 'raster', tiles: ['https://gw/silos/x/tiles/assets/' + v + '/{z}/{x}/{y}.png'] }
+        },
+        layers: [
+            { id: 'geoassets-raster', type: 'raster', source: 'geoassets-raster', maxzoom: 12 },
+            { id: 't-point', type: 'circle', source: 'geoassets', 'source-layer': 't', minzoom: 12 },
+            { id: 'background', type: 'background' }
+        ]
+    });
+    const kernel = silo('k-1');
+    assert.equal(scopeTileStyle(kernel, ''), kernel, 'the kernel style is used as it is');
+    const coelba = scopeTileStyle(silo('c-1'), 'coelba.local');
+    const cemar = scopeTileStyle(silo('m-1'), 'cemar.local');
+    assert.deepEqual(Object.keys(coelba.sources), ['geoassets-silo:coelba.local/geoassets', 'geoassets-silo:coelba.local/geoassets-raster']);
+    assert.deepEqual(coelba.layers.map(l => [l.id, l.source]), [
+        ['geoassets-silo:coelba.local/geoassets-raster', 'geoassets-silo:coelba.local/geoassets-raster'],
+        ['geoassets-silo:coelba.local/t-point', 'geoassets-silo:coelba.local/geoassets'],
+        ['geoassets-silo:coelba.local/background', undefined]
+    ]);
+    assert.equal(coelba.layers[1]['source-layer'], 't', 'the MVT layer name is the asset type, unscoped');
+    const sourceIds = [kernel, coelba, cemar].flatMap(st => Object.keys(st.sources));
+    const layerIds = [kernel, coelba, cemar].flatMap(st => st.layers.map(l => l.id));
+    assert.equal(new Set(sourceIds).size, sourceIds.length, 'no source id twice across the kernel and the two silos');
+    assert.equal(new Set(layerIds).size, layerIds.length, 'no layer id twice across the kernel and the two silos');
+    assert.equal(silo('c-1').sources.geoassets !== undefined, true, 'the style read is not changed');
+    assert.deepEqual(rasterTierOf(coelba, 'coelba.local'), { minZoom: 0, maxZoom: 11 });
+    assert.equal(rasterTierOf(coelba), null, 'a silo tier is found under its own key only');
+    assert.deepEqual(tileStyleInfo(coelba, 9, 'coelba.local'), { version: 'c-1', rasterMinZoom: 0, rasterMaxZoom: 11, zoom: 9 });
+    const next = scopeTileStyle(silo('c-2'), 'coelba.local');
+    const plan = planStyleUpdate(coelba, next);
+    assert.equal(plan.kind, 'tiles', 'a new {v} of the silo only re-points its own sources');
+    assert.deepEqual(plan.tiles.map(t => t.sourceId), ['geoassets-silo:coelba.local/geoassets', 'geoassets-silo:coelba.local/geoassets-raster']);
+});
+
+test('a silo style and token scope are its /silos/{domain}/tiles/ under the gateway', () => {
+    assert.equal(siloTilesScope('https://gw.example/', 'coelba.local'), 'https://gw.example/silos/coelba.local/tiles/');
+    assert.equal(siloTilesScope('https://gw.example', 'coelba.local'), 'https://gw.example/silos/coelba.local/tiles/');
+    assert.equal(siloTilesScope('https://gw.example/geo?x=1#y', 'cemar.local'), 'https://gw.example/geo/silos/cemar.local/tiles/');
+    assert.equal(siloStyleUrl('http://localhost:8090/', 'coelba.local'), 'http://localhost:8090/silos/coelba.local/tiles/style.json');
+    for (const [gw, d] of [[null, 'coelba.local'], ['https://gw/', '../x'], ['https://gw/', 'a/b'], ['javascript:alert(1)', 'x'], ['not a url', 'x']])
+        assert.equal(siloTilesScope(gw, d), null, gw + ' ' + d);
+});
+
+test('the bearer goes to the most specific tile set whose scope holds the URL, and to no other origin or path', () => {
+    const kernel = { key: '', tokenScope: tokenScopeOf('https://gw/tiles/style.json') };
+    const coelba = { key: 'coelba.local', tokenScope: siloTilesScope('https://gw/', 'coelba.local') };
+    const cemar = { key: 'cemar.local', tokenScope: siloTilesScope('https://gw/', 'cemar.local') };
+    const sets = [kernel, coelba, cemar];
+    assert.equal(tokenSetFor(sets, 'https://gw/tiles/assets/v/1/2/3.mvt'), kernel);
+    assert.equal(tokenSetFor(sets, 'https://gw/silos/coelba.local/tiles/assets/v/1/2/3.mvt'), coelba);
+    assert.equal(tokenSetFor(sets, 'https://gw/silos/cemar.local/tiles/sources/roads/v/1/2/3.png'), cemar);
+    for (const none of [
+        'https://gw/silos/other.local/tiles/assets/v/1/2/3.mvt', 'https://gw/silos/coelba.local/api/geoassets/features',
+        'https://elsewhere/silos/coelba.local/tiles/assets/v/1/2/3.mvt', 'http://gw/tiles/assets/v/1/2/3.mvt',
+        'https://a.tile.openstreetmap.org/1/2/3.png', 'geoassets-pack://p1/1/2/3'])
+        assert.equal(tokenSetFor(sets, none), null, none);
+    const wide = { key: '', tokenScope: 'https://gw/' };
+    assert.equal(tokenSetFor([wide, coelba], 'https://gw/silos/coelba.local/tiles/x.mvt'), coelba, 'the silo wins over a wider kernel scope');
+    assert.equal(tokenSetFor([wide, coelba], 'https://gw/tiles/x.mvt'), wide);
+    assert.equal(tokenSetFor([], 'https://gw/tiles/x.mvt'), null);
+    assert.equal(tokenSetFor([{ key: '', tokenScope: null }], 'https://gw/tiles/x.mvt'), null);
 });

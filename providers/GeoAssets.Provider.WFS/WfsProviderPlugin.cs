@@ -1,7 +1,7 @@
 using System.Globalization;
-using System.Text.RegularExpressions;
 using GeoAssets.Core.Interfaces;
 using GeoAssets.Core.Models;
+using GeoAssets.Core.Providers;
 
 namespace GeoAssets.Provider.WFS;
 
@@ -22,7 +22,7 @@ namespace GeoAssets.Provider.WFS;
 /// Requests go through <see cref="WfsProviderFactory.HttpClientName"/>, so a GeoAssets URL carries the signed-in user's
 /// token where the host attaches one, and any other WFS server none.
 /// </summary>
-public sealed partial class WfsProviderPlugin(WfsProviderFactory factory) : IProviderPlugin
+public sealed class WfsProviderPlugin(WfsProviderFactory factory) : IProviderPlugin
 {
     public string Id          => "wfs";
     public string DisplayName => "WFS (OGC)";
@@ -65,13 +65,9 @@ public sealed partial class WfsProviderPlugin(WfsProviderFactory factory) : IPro
         var maxFeatures = int.TryParse(config.Get("maxFeatures", "10000"), NumberStyles.Integer, CultureInfo.InvariantCulture, out var n) ? n : 10_000;
 
         var tenantDomain = config.Get("tenantDomain").Trim();
-        if (tenantDomain.Length > 0 && !TenantDomainPattern().IsMatch(tenantDomain))
+        if (tenantDomain.Length > 0 && !TenantDomain.IsValid(tenantDomain))
             throw new InvalidOperationException($"Tenant domain '{tenantDomain}' is not a host name (e.g. coelba.local).");
 
         return factory.CreateAsync(url, typeName, maxFeatures, tenantDomain.Length > 0 ? tenantDomain : null, ct);
     }
-
-    // A DNS host name (labels of letters, digits and inner hyphens, dot-separated): it travels as a request header.
-    [GeneratedRegex(@"^(?=.{1,253}$)[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 1000)]
-    private static partial Regex TenantDomainPattern();
 }

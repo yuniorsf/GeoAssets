@@ -53,6 +53,20 @@ public sealed class MsalMapTileAccessProviderTests
         tokens.Requested.Should().ContainSingle().Which.Should().Equal(Kernel);
     }
 
+    [Theory]
+    [InlineData("https://gw/silos/coelba.local/tiles/style.json")]
+    [InlineData("https://gw/silos/cemar.local/tiles/style.json?layers=network")]
+    public async Task ASilosTileStyleUnderTheGateway_GetsTheKernelScopesToken(string url)
+    {
+        // XD01-484: a silo's tiles are under the gateway's /silos/{tenantDomain}/tiles/ (XD01-483), behind the same API.
+        var (provider, tokens) = Build();
+
+        var access = await provider.GetAccessAsync(new Uri(url));
+
+        access.Should().Be(MapTileAccess.Bearer($"token-for:{Kernel}", Expiry));
+        tokens.Requested.Should().ContainSingle().Which.Should().Equal(Kernel);
+    }
+
     [Fact]
     public async Task ALayerUnderAConfiguredRoute_GetsThatRoutesToken()
     {
@@ -69,6 +83,7 @@ public sealed class MsalMapTileAccessProviderTests
     [InlineData("http://gw/wms")]
     [InlineData("https://gw:8443/wms")]
     [InlineData("https://gw.example/wms")]
+    [InlineData("https://coelba.local/silos/coelba.local/tiles/style.json")]
     public async Task ALayerOnAnotherServer_IsLoadedWithoutAToken_AndNoTokenIsRequested(string url)
     {
         var (provider, tokens) = Build();

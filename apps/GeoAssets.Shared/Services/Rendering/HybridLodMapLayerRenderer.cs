@@ -20,6 +20,11 @@ namespace GeoAssets.Shared.Services.Rendering;
 /// (<see cref="MapLibreOptions.StyleUrl"/> under the gateway) — on a map in <see cref="MapRenderMode.MapLibre"/>, or in a
 /// Leaflet mode with <see cref="MapInteropOptions.LeafletTileSplit"/> on, and only when the host registers
 /// <see cref="IMapTileLayerInterop"/>. Anything else it declines, and <see cref="VectorFeatureMapLayerRenderer"/> draws it.
+/// A provider of a distributor silo (<see cref="IRemoteAssetProvider.TenantDomain"/>, XD01-484) is drawn the same way from
+/// <i>its</i> style, <see cref="SiloStyleUrl"/> (<c>{gateway}/silos/{tenantDomain}/tiles/style.json</c>, XD01-483), when its
+/// address is on the gateway's origin. Each style is drawn on its own: the map's entries are grouped by the style they are
+/// drawn from (the kernel's, or one silo's), and each group has its own tile layers, <c>{v}</c>, overlay and hidden tile
+/// copies — the kernel and any number of silos coexist, and removing a group's last entry takes only its tiles off.
 /// It asks first in the chain (<see cref="MapLayerRendererPrecedence.Refining"/>). While the style can't be read it draws
 /// as the vector renderer does, and tries the style again at the next whole-layer render.
 /// </para>
@@ -53,6 +58,8 @@ public sealed partial class HybridLodMapLayerRenderer : IProviderMapLayerRendere
     private readonly bool _mapLibre;
     private readonly bool _enabled;
     private readonly Uri? _styleUrl;
+    private readonly string? _configuredStyleUrl;
+    private readonly Uri? _gateway;
     private readonly Lock _gate = new();
     private readonly Dictionary<string, MapState> _maps = new(StringComparer.Ordinal);
     private bool _disposed;
@@ -88,7 +95,9 @@ public sealed partial class HybridLodMapLayerRenderer : IProviderMapLayerRendere
         var value = options.Value;
         _mapLibre = value.RenderMode == MapRenderMode.MapLibre;
         _enabled = _mapLibre || value.LeafletTileSplit;
-        var styleUrl = MapLibreOptions.ResolveStyleUrl(value.MapLibre?.StyleUrl, routes?.BaseUrl);
+        _configuredStyleUrl = value.MapLibre?.StyleUrl;
+        _gateway = routes?.BaseUrl;
+        var styleUrl = MapLibreOptions.ResolveStyleUrl(_configuredStyleUrl, routes?.BaseUrl);
         _styleUrl = Uri.TryCreate(styleUrl, UriKind.Absolute, out var absolute) && absolute.Scheme is "http" or "https"
             ? absolute
             : null;
@@ -104,11 +113,23 @@ public sealed partial class HybridLodMapLayerRenderer : IProviderMapLayerRendere
     public bool CanRender(IAssetProvider provider)
     {
         ArgumentNullException.ThrowIfNull(provider);
-        return _enabled && _tiles is not null && _styleUrl is not null
-            && provider.GetRenderCapabilities().HasFlag(ProviderRenderCapabilities.HybridLod)
-            && provider.UnwrapToConcrete() is IRemoteAssetProvider { BaseAddress: { } address }
-            && IsServedBy(address, _styleUrl);
+        if (!_enabled || _tiles is null
+            || !provider.GetRenderCapabilities().HasFlag(ProviderRenderCapabilities.HybridLod)
+            || provider.UnwrapToConcrete() is not IRemoteAssetProvider { BaseAddress: { } address })
+            return false;
+
+        var tenantDomain = TenantDomainOf(provider);
+        var styleUrl = tenantDomain is null ? _styleUrl : SiloStyleUrl(tenantDomain);
+        return styleUrl is not null && IsServedBy(address, styleUrl);
     }
+
+    /// <summary>
+    /// The tile style a provider of the silo <paramref name="tenantDomain"/> is drawn from (XD01-484):
+    /// <see cref="MapLibreOptions.ResolveSiloStyleUrl"/> under the gateway; null without a gateway or for a domain that is
+    /// not a host name.
+    /// </summary>
+    public Uri? SiloStyleUrl(string tenantDomain) =>
+        MapLibreOptions.ResolveSiloStyleUrl(_configuredStyleUrl, _gateway, tenantDomain) is { } url ? new Uri(url) : null;
 
     /// <summary>Whether a server at <paramref name="address"/> is the one serving <paramref name="styleUrl"/> (same
     /// scheme, host and port — the gateway routes both the API and <c>/tiles</c> to the kernel).</summary>
@@ -126,13 +147,14 @@ public sealed partial class HybridLodMapLayerRenderer : IProviderMapLayerRendere
     {
         ArgumentNullException.ThrowIfNull(request);
         var state = Bind(request);
-        var info = await ShowAsync(request.MapDivId);
+        var info = await ShowAsync(state);
         cancellationToken.ThrowIfCancellationRequested();
         Learn(state, info);
 
         if (info is null)
         {
-            LogStyleUnreadable(_logger, request.MapDivId);
+            if (state.TenantDomain is null) LogStyleUnreadable(_logger, request.MapDivId);
+            else LogSiloStyleUnreadable(_logger, request.MapDivId, state.TenantDomain);
             return await _vector.RenderAsync(request, cancellationToken);
         }
         bool vectorPath;
@@ -153,9 +175,10 @@ public sealed partial class HybridLodMapLayerRenderer : IProviderMapLayerRendere
         MapState? state;
         Binding? binding;
         bool lastEntry;
+        var tenantDomain = TenantDomainOf(request.Entry.Provider);
         lock (_gate)
         {
-            _maps.TryGetValue(request.MapDivId, out state);
+            _maps.TryGetValue(KeyOf(request.MapDivId, tenantDomain), out state);
             binding = null;
             if (state is not null && state.Entries.Remove(request.Entry.Id, out var removed)) binding = removed;
             lastEntry = state is null || state.Entries.Count == 0;
@@ -163,8 +186,8 @@ public sealed partial class HybridLodMapLayerRenderer : IProviderMapLayerRendere
         }
         binding?.Unsubscribe();
 
-        // The map has one tile style: it goes when no entry drawn from it is left.
-        if (lastEntry && _tiles is not null) await _tiles.HideTileLayersAsync(request.MapDivId);
+        // Each tile style on the map (the kernel's, a silo's) goes when no entry drawn from it is left.
+        if (lastEntry) await HideAsync(request.MapDivId, tenantDomain);
         // An entry this renderer never drew (hidden from the start, or already removed) has nothing else on the map.
         if (state is null || binding is null) return;
 
@@ -199,7 +222,7 @@ public sealed partial class HybridLodMapLayerRenderer : IProviderMapLayerRendere
             if (viewport.Zoom is { } zoom) state.Zoom = zoom;
             shown = state.Shown;
         }
-        if (!shown) Learn(state, await ShowAsync(request.MapDivId));
+        if (!shown) Learn(state, await ShowAsync(state));
         cancellationToken.ThrowIfCancellationRequested();
 
         bool vectorPath;
@@ -213,9 +236,17 @@ public sealed partial class HybridLodMapLayerRenderer : IProviderMapLayerRendere
             : await SyncAsync(state, redrawAll: true, cancellationToken);
     }
 
-    /// <summary>The style's answer for the map; null without a tile interop (the vector path then draws).</summary>
-    private Task<MapTileStyleInfo?> ShowAsync(string divId) =>
-        _tiles is null ? Task.FromResult<MapTileStyleInfo?>(null) : _tiles.ShowTileLayersAsync(divId);
+    /// <summary>The answer of the state's style (the kernel's, or its silo's) for its map; null without a tile interop (the
+    /// vector path then draws).</summary>
+    private Task<MapTileStyleInfo?> ShowAsync(MapState state) =>
+        _tiles is null ? Task.FromResult<MapTileStyleInfo?>(null)
+        : state.TenantDomain is null ? _tiles.ShowTileLayersAsync(state.DivId)
+        : _tiles.ShowTileLayersAsync(state.DivId, state.TenantDomain);
+
+    private Task HideAsync(string divId, string? tenantDomain) =>
+        _tiles is null ? Task.CompletedTask
+        : tenantDomain is null ? _tiles.HideTileLayersAsync(divId)
+        : _tiles.HideTileLayersAsync(divId, tenantDomain);
 
     public void Dispose()
     {
@@ -239,8 +270,10 @@ public sealed partial class HybridLodMapLayerRenderer : IProviderMapLayerRendere
         lock (_gate)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
-            if (!_maps.TryGetValue(request.MapDivId, out var state))
-                _maps[request.MapDivId] = state = new MapState(request.MapDivId);
+            var tenantDomain = TenantDomainOf(request.Entry.Provider);
+            var key = KeyOf(request.MapDivId, tenantDomain);
+            if (!_maps.TryGetValue(key, out var state))
+                _maps[key] = state = new MapState(request.MapDivId, tenantDomain);
 
             if (state.Entries.TryGetValue(request.Entry.Id, out var binding))
             {
@@ -315,7 +348,7 @@ public sealed partial class HybridLodMapLayerRenderer : IProviderMapLayerRendere
             bool moved;
             lock (_gate)
             {
-                if (!_maps.TryGetValue(e.DivId, out state) || e.Version is null) return;
+                if (!_maps.TryGetValue(KeyOf(e.DivId, e.TenantDomain), out state) || e.Version is null) return;
                 moved = !string.Equals(state.Version, e.Version, StringComparison.Ordinal);
                 state.Version = e.Version;
                 Release(state.Written, e);
@@ -323,7 +356,7 @@ public sealed partial class HybridLodMapLayerRenderer : IProviderMapLayerRendere
             }
             // The Leaflet split's raster zooms are the style's: a new {style} may have moved them.
             if (moved && !_mapLibre && _tiles is not null && HasEntries(state))
-                Learn(state, await _tiles.ShowTileLayersAsync(e.DivId));
+                Learn(state, await ShowAsync(state));
             await SyncAsync(state, redrawAll: false, CancellationToken.None);
         }
         catch (Exception ex)
@@ -384,7 +417,10 @@ public sealed partial class HybridLodMapLayerRenderer : IProviderMapLayerRendere
             await _map.RenderFeatureAsync(state.DivId, feature);
         }
         if (plan.Hidden is { } hidden && _tiles is not null)
-            await _tiles.SetHiddenTileFeaturesAsync(state.DivId, hidden);
+        {
+            if (state.TenantDomain is null) await _tiles.SetHiddenTileFeaturesAsync(state.DivId, hidden);
+            else await _tiles.SetHiddenTileFeaturesAsync(state.DivId, hidden, state.TenantDomain);
+        }
         foreach (var id in plan.Remove)
             await _map.RemoveFeatureAsync(state.DivId, id);
         return plan.Draw.Count;
@@ -447,6 +483,9 @@ public sealed partial class HybridLodMapLayerRenderer : IProviderMapLayerRendere
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Map {DivId}: the kernel's tile style could not be read; its features are drawn as GeoJSON until it can")]
     private static partial void LogStyleUnreadable(ILogger logger, string divId);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Map {DivId}: the tile style of the silo {TenantDomain} could not be read; its features are drawn as GeoJSON until it can")]
+    private static partial void LogSiloStyleUnreadable(ILogger logger, string divId, string tenantDomain);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Map {DivId}: updating the tile overlay failed")]
     private static partial void LogSyncFailed(ILogger logger, string divId, Exception ex);

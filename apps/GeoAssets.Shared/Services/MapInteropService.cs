@@ -29,7 +29,10 @@ namespace GeoAssets.Shared.Services;
 /// hands JS a <see cref="DotNetObjectReference{TValue}"/> of a <see cref="LocalRasterTileReader"/> per layer, kept until
 /// the layer is removed or this service is disposed — in every mode; a local vector tile layer
 /// (<see cref="IMapLocalVectorTileLayerInterop"/>, XD01-460) likewise one of a <see cref="LocalVectorTileReader"/>, in
-/// MapLibre mode only.
+/// MapLibre mode only. A distributor silo's tiles (XD01-484) are shown, hidden and filtered by the overloads taking its
+/// tenant domain, from its style under the gateway (<see cref="SiloTileStyleUrl"/>), each followed by a
+/// <see cref="MapTileStyleRefresher"/> of its own while shown — periodically only: a silo's entry is read-only, so this
+/// client's writes never move its <c>{v}</c>.
 /// </summary>
 public sealed class MapInteropService : IMapInterop, IMapSelectionInterop, IMapTileLayerInterop, IMapLocalTileLayerInterop, IMapLocalVectorTileLayerInterop, IAsyncDisposable
 {
@@ -53,6 +56,8 @@ public sealed class MapInteropService : IMapInterop, IMapSelectionInterop, IMapT
     private readonly TimeProvider _timeProvider;
     private readonly ILogger _logger;
     private MapTileStyleRefresher? _styleRefresher;
+    private readonly Uri? _gateway;
+    private readonly Dictionary<string, MapTileStyleRefresher> _siloRefreshers = new(StringComparer.OrdinalIgnoreCase);
     private Task? _mapLibreLoad;
     private readonly Dictionary<(string DivId, string LayerId), DotNetObjectReference<LocalRasterTileReader>> _localRasterReaders = [];
     private readonly Dictionary<(string DivId, string LayerId), DotNetObjectReference<LocalVectorTileReader>> _localVectorReaders = [];
@@ -89,6 +94,7 @@ public sealed class MapInteropService : IMapInterop, IMapSelectionInterop, IMapT
         _mapLibreOptions = _options.MapLibre ?? new MapLibreOptions();
         _timeProvider = timeProvider ?? TimeProvider.System;
         _logger = (ILogger?)logger ?? NullLogger.Instance;
+        _gateway = routes?.BaseUrl;
         TileStyleUrl = MapLibreOptions.ResolveStyleUrl(_mapLibreOptions.StyleUrl, routes?.BaseUrl);
         if (!_mapLibre) return;
 
@@ -106,6 +112,12 @@ public sealed class MapInteropService : IMapInterop, IMapSelectionInterop, IMapT
 
     public event EventHandler<MapTileStyleRefreshedEventArgs>? TileStyleRefreshed;
 
+    /// <summary>The tile style of the silo <paramref name="tenantDomain"/> under the gateway
+    /// (<see cref="MapLibreOptions.ResolveSiloStyleUrl"/>, XD01-484); null without a gateway or for a domain that is not a
+    /// host name.</summary>
+    public Uri? SiloTileStyleUrl(string tenantDomain) =>
+        MapLibreOptions.ResolveSiloStyleUrl(_mapLibreOptions.StyleUrl, _gateway, tenantDomain) is { } url ? new Uri(url) : null;
+
     public async Task InitializeMapAsync(string divId, double lat, double lon, int zoom)
     {
         var mode = _options.RenderMode.ToString().ToUpperInvariant();
@@ -122,6 +134,7 @@ public sealed class MapInteropService : IMapInterop, IMapSelectionInterop, IMapT
     public Task DestroyMapAsync(string divId)
     {
         _styleRefresher?.Detach(divId);
+        foreach (var refresher in _siloRefreshers.Values) refresher.Detach(divId);
         Release(_localRasterReaders, divId);
         Release(_localVectorReaders, divId);
         return CallAsync("destroyMap", divId);
@@ -418,6 +431,32 @@ public sealed class MapInteropService : IMapInterop, IMapSelectionInterop, IMapT
         return _mapLibre ? CallAsync("setHiddenTileFeatures", divId, featureIds) : Task.CompletedTask;
     }
 
+    // ── A distributor silo's tile layers (XD01-484) ───────────────────────────
+
+    public async Task<MapTileStyleInfo?> ShowTileLayersAsync(string divId, string? tenantDomain)
+    {
+        if (tenantDomain is null) return await ShowTileLayersAsync(divId);
+        if (SiloTileStyleUrl(tenantDomain) is not { } styleUrl) return null;
+
+        var info = await CallAsync<MapTileStyleInfo?>("showTileLayers", divId, styleUrl.AbsoluteUri, tenantDomain);
+        EnsureSiloRefresher(tenantDomain).Attach(divId);
+        return info;
+    }
+
+    public Task HideTileLayersAsync(string divId, string? tenantDomain)
+    {
+        if (tenantDomain is null) return HideTileLayersAsync(divId);
+        if (_siloRefreshers.TryGetValue(tenantDomain, out var refresher)) refresher.Detach(divId);
+        return CallAsync("hideTileLayers", divId, tenantDomain);
+    }
+
+    public Task SetHiddenTileFeaturesAsync(string divId, IReadOnlyCollection<string> featureIds, string? tenantDomain)
+    {
+        if (tenantDomain is null) return SetHiddenTileFeaturesAsync(divId, featureIds);
+        ArgumentNullException.ThrowIfNull(featureIds);
+        return _mapLibre ? CallAsync("setHiddenTileFeatures", divId, featureIds, tenantDomain) : Task.CompletedTask;
+    }
+
     // ── Local raster tile layers (XD01-465) ───────────────────────────────────
 
     /// <inheritdoc />
@@ -544,6 +583,8 @@ public sealed class MapInteropService : IMapInterop, IMapSelectionInterop, IMapT
     {
         Release(_localRasterReaders, divId: null);
         Release(_localVectorReaders, divId: null);
+        foreach (var refresher in _siloRefreshers.Values) refresher.Dispose();
+        _siloRefreshers.Clear();
 
         if (_styleRefresher is null) return ValueTask.CompletedTask;
 
@@ -604,6 +645,33 @@ public sealed class MapInteropService : IMapInterop, IMapSelectionInterop, IMapT
         _repo.FeatureDeleted += OnFeatureDeleted;
         _repo.CollectionChanged += OnCollectionChanged;
         return _styleRefresher;
+    }
+
+    /// <summary>The refresher of a silo's style — created on its first show; it follows no write.</summary>
+    private MapTileStyleRefresher EnsureSiloRefresher(string tenantDomain)
+    {
+        if (_siloRefreshers.TryGetValue(tenantDomain, out var existing)) return existing;
+        var refresher = new MapTileStyleRefresher(
+            (divId, cancellationToken) => RefreshSiloTileStyleAsync(divId, tenantDomain, cancellationToken),
+            _mapLibreOptions, _timeProvider, _logger);
+        _siloRefreshers[tenantDomain] = refresher;
+        return refresher;
+    }
+
+    private async Task RefreshSiloTileStyleAsync(string divId, string tenantDomain, CancellationToken cancellationToken)
+    {
+        var startedAt = _timeProvider.GetUtcNow();
+        string? version;
+        if (_mapLibre)
+        {
+            await EnsureMapLibreLoadedAsync();
+            version = await _js.InvokeAsync<string?>($"{MapLibreNamespace}.refreshTileStyle", cancellationToken, [divId, tenantDomain]);
+        }
+        else
+        {
+            version = await _js.InvokeAsync<string?>($"{LeafletNamespace}.refreshTileStyle", cancellationToken, [divId, tenantDomain]);
+        }
+        TileStyleRefreshed?.Invoke(this, new MapTileStyleRefreshedEventArgs(divId, version, startedAt, tenantDomain));
     }
 
     private async Task RefreshTileStyleAsync(string divId, CancellationToken cancellationToken)

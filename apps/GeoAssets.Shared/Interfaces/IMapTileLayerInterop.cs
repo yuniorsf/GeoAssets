@@ -11,6 +11,12 @@ namespace GeoAssets.Shared.Interfaces;
 ///   raster tiles over the zooms of its raster tier (the interim split), each tile fetched with the bearer token
 ///   <c>MapContainer.GetTileAccessFromJs</c> answers and shown as an object URL — the token is never in a URL.</item>
 /// </list>
+/// A map can also draw the tiles of distributor silos (XD01-484), each from its own style under the gateway
+/// (<c>/silos/{tenantDomain}/tiles/style.json</c>, XD01-483): the overloads taking a <c>tenantDomain</c> act on that
+/// silo's layers only — in MapLibre mode its sources and layers carry ids scoped to the silo, so the kernel and any number
+/// of silos coexist — and a null domain is the kernel's, as the overloads without one. An implementation that draws no
+/// silo keeps the defaults: a silo's style can't be read (<see cref="ShowTileLayersAsync(string, string?)"/> answers
+/// null) and nothing else happens.
 /// </summary>
 public interface IMapTileLayerInterop
 {
@@ -32,6 +38,22 @@ public interface IMapTileLayerInterop
     /// </summary>
     Task SetHiddenTileFeaturesAsync(string divId, IReadOnlyCollection<string> featureIds);
 
-    /// <summary>Raised after each re-read of a shown map's tile style (after this client's writes and periodically).</summary>
+    /// <summary>Raised after each re-read of a shown map's tile style (after this client's writes and periodically) — a
+    /// silo's with its <see cref="MapTileStyleRefreshedEventArgs.TenantDomain"/>.</summary>
     event EventHandler<MapTileStyleRefreshedEventArgs>? TileStyleRefreshed;
+
+    /// <summary><see cref="ShowTileLayersAsync(string)"/> for the silo <paramref name="tenantDomain"/>'s style (XD01-484);
+    /// null = the kernel's.</summary>
+    Task<MapTileStyleInfo?> ShowTileLayersAsync(string divId, string? tenantDomain) =>
+        tenantDomain is null ? ShowTileLayersAsync(divId) : Task.FromResult<MapTileStyleInfo?>(null);
+
+    /// <summary><see cref="HideTileLayersAsync(string)"/> for the silo <paramref name="tenantDomain"/>'s layers, which
+    /// are taken off the map with their sources (XD01-484); null = the kernel's.</summary>
+    Task HideTileLayersAsync(string divId, string? tenantDomain) =>
+        tenantDomain is null ? HideTileLayersAsync(divId) : Task.CompletedTask;
+
+    /// <summary><see cref="SetHiddenTileFeaturesAsync(string, IReadOnlyCollection{string})"/> within the silo
+    /// <paramref name="tenantDomain"/>'s layers only (XD01-484); null = the kernel's.</summary>
+    Task SetHiddenTileFeaturesAsync(string divId, IReadOnlyCollection<string> featureIds, string? tenantDomain) =>
+        tenantDomain is null ? SetHiddenTileFeaturesAsync(divId, featureIds) : Task.CompletedTask;
 }

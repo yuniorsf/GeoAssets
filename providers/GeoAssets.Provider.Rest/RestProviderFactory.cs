@@ -1,4 +1,5 @@
 using GeoAssets.Core.Interfaces;
+using GeoAssets.Core.Providers;
 using Microsoft.Extensions.Http;
 
 namespace GeoAssets.Provider.Rest;
@@ -26,22 +27,38 @@ public sealed class RestProviderFactory
     }
 
     /// <summary>Creates a provider and fetches the full dataset from the API.</summary>
-    public async Task<IAssetProvider> CreateAsync(string connectionString, CancellationToken ct = default)
+    public Task<IAssetProvider> CreateAsync(string connectionString, CancellationToken ct = default) =>
+        CreateAsync(connectionString, tenantDomain: null, ct);
+
+    /// <summary>
+    /// Creates a provider of the distributor silo <paramref name="tenantDomain"/> (XD01-484) — every request of its own
+    /// client carries <see cref="TenantDomain.Header"/>, so the gateway routes it to that silo — and loads what a silo
+    /// entry needs (<see cref="RestAssetProvider.InitializeAsync"/>). A null domain is the kernel, as
+    /// <see cref="CreateAsync(string, CancellationToken)"/>.
+    /// </summary>
+    /// <exception cref="ArgumentException">The domain is not a host name (<see cref="TenantDomain.IsValid"/>).</exception>
+    public async Task<IAssetProvider> CreateAsync(string connectionString, string? tenantDomain, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(connectionString);
-        var client   = BuildClient(connectionString);
-        var provider = new RestAssetProvider(client);
+        if (tenantDomain is not null && !TenantDomain.IsValid(tenantDomain))
+            throw new ArgumentException($"Tenant domain '{tenantDomain}' is not a host name (e.g. coelba.local).", nameof(tenantDomain));
+
+        var client   = BuildClient(connectionString, tenantDomain);
+        var provider = new RestAssetProvider(client, tenantDomain);
         await provider.InitializeAsync(ct).ConfigureAwait(false);
         return provider;
     }
 
-    private HttpClient BuildClient(string baseUrl)
+    private HttpClient BuildClient(string baseUrl, string? tenantDomain = null)
     {
         // Named (not the anonymous default) so a host can attach request handlers scoped
         // to GeoAssets.Server calls specifically — e.g. GeoAssets.Web attaches an MSAL
         // AuthorizationMessageHandler to this name (XD01-17) without also attaching a
         // bearer token to arbitrary REST URLs a user might type into the provider-pool UI.
         var client = _httpFactory.CreateClient("GeoAssetsServer");
+        // This entry's client only (XD01-484): the factory hands out a new HttpClient per call.
+        if (tenantDomain is not null)
+            client.DefaultRequestHeaders.Add(TenantDomain.Header, tenantDomain);
         client.BaseAddress = new Uri(baseUrl.TrimEnd('/') + "/");
         return client;
     }
