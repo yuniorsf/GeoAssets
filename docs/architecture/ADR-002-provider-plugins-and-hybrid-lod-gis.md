@@ -642,10 +642,13 @@ tile URLs). `ProviderPoolPanel.razor` and `MapContainer.razor.cs` are unchanged.
     left running.
   - **Bytes:** all of Bahia (z5.3) is 2.0 MB decoded or about 477 KB gzip, against a 9.4 MB WFS page that holds only
     10,000 features (about 4.7× decoded). z8 is 14.4 MB decoded with a 12 s cold first draw.
-  - **Not met:** the ≥ 10× state-wide target, because COELBA runs the default LOD policy (dense types discrete from low
-    zooms) with no raster tier. For the same reason the Leaflet split falls back to the bounded GeoJSON page.
-  - **Open follow-up:** apply the XD01-439 calibration's per-type thresholds, plus optionally a low-zoom raster tier,
-    to the silo, then re-measure.
+  - **Before calibration:** the ≥ 10× state-wide target was not met with the default LOD policy (dense types discrete
+    from low zooms).
+  - **After applying the XD01-439 calibration** (9 types switched to vector at z10–15, aggregates below, no raster tier;
+    `${COMPANY}.tiles.env`, PR #213): all of Bahia is 422 KB decoded, about **22×** smaller than a WFS page, so the
+    target is met; z8 is 1.37 MB with a 3.3 s cold first draw.
+  - **Still open:** the Leaflet split keeps the bounded GeoJSON fallback, because the calibration recommends no raster
+    tier. A silo is viewed from tiles in MapLibre mode.
 
 ### As built — summary
 
