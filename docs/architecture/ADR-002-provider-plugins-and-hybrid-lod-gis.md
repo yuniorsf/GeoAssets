@@ -634,8 +634,18 @@ tile URLs). `ProviderPoolPanel.razor` and `MapContainer.razor.cs` are unchanged.
   three raster layers (kernel and CEMAR zooms 0–12, COELBA 0–11), every PNG fetched with the bearer, COELBA's refresh
   swapped only its layer, and its removal left the other two.
 - **Not done**: a tile-only silo feature can be clicked and hovered but not selected as an overlay — the entry holds no
-  features to read by id, and `IAssetProvider.GetById` is synchronous; the measurement on the real COELBA silo is
-  XD01-485.
+  features to read by id, and `IAssetProvider.GetById` is synchronous.
+- **Measured on the real COELBA silo (XD01-485, `docs/perf/XD01-485-silo-hybrid-tiles.md`)**: 4,169,154 features, a
+  signed-in Chrome, through the gateway.
+  - **What works:** MapLibre draws COELBA from `/silos/coelba.local/tiles/…` next to the kernel's `/tiles/…`, with
+    distinct URLs and no cache mix-up. Unknown silos get a gateway 404. Silo memory peaked at 343 MiB, with no query
+    left running.
+  - **Bytes:** all of Bahia (z5.3) is 2.0 MB decoded or about 477 KB gzip, against a 9.4 MB WFS page that holds only
+    10,000 features (about 4.7× decoded). z8 is 14.4 MB decoded with a 12 s cold first draw.
+  - **Not met:** the ≥ 10× state-wide target, because COELBA runs the default LOD policy (dense types discrete from low
+    zooms) with no raster tier. For the same reason the Leaflet split falls back to the bounded GeoJSON page.
+  - **Open follow-up:** apply the XD01-439 calibration's per-type thresholds, plus optionally a low-zoom raster tier,
+    to the silo, then re-measure.
 
 ### As built — summary
 
