@@ -243,7 +243,7 @@ error="invalid_token", error_description="The issuer '(null)' is invalid"`. A `4
 
 The gateway (`apps/GeoAssets.Gateway`) sends a request whose `X-Tenant-Domain` header names a configured silo to that silo:
 `Destinations:GeoAssets:Silos:<tenant domain>` = its base address (`appsettings.json`; XD01-289). This covers
-`/api/geoassets/**`, the kernel catch-all `/api/**`, `/wms` and `/wfs`. Any other request (no header, or an unlisted
+`/api/geoassets/**`, the kernel catch-all `/api/**`, `/wms`, `/wfs` and `/tiles/**`. Any other request (no header, or an unlisted
 domain) goes to the shared kernel, never to a silo. The deploy/server gateway reads the silos from the git-ignored
 `deploy/distributor-silo/gateway-silos.env` (its `env_file`, optional):
 
@@ -258,6 +258,26 @@ docker compose -f deploy/docker-compose.yaml up -d --no-deps gateway
 
 # Check: the silo answers through the gateway.
 curl -fsS -H 'X-Tenant-Domain: coelba.local' http://127.0.0.1:8090/api/identity/organizations -H "Authorization: Bearer $TOKEN" | jq length
+```
+
+**Tiles at a silo's own path (XD01-483).** Each silo of the file also gets a path route:
+`/silos/<tenant domain>/tiles/**` goes to that silo's `/tiles/**`. The gateway removes the prefix and sends it as
+`X-Forwarded-Prefix: /silos/<tenant domain>` (overwriting any value the caller sent; every other route drops a caller's).
+The silo's `style.json` then writes every tile URL under the prefix
+(`http://127.0.0.1:8090/silos/coelba.local/tiles/assets/{v}/{z}/{x}/{y}.mvt`, the raster tier's `.png`, keyed
+`/tiles/sources/...`), so the browser cache and MapLibre keep each silo's tiles apart from the kernel's and from every
+other silo's. The path names the silo, so the request needs no `X-Tenant-Domain` header. Any other `/silos/**` path, such
+as an unlisted domain or a listed domain's `/api/**`, gets a 404 from the gateway and never reaches the kernel. The routes
+use the `RateLimiting:Tiles` bucket, and the bearer token goes through untouched, as on every route.
+
+The silo writes the prefix into tile URLs only when the request comes from a trusted peer:
+`GeoAssets:ForwardedPrefix:TrustedNetworks` (CIDR) or `:TrustedProxies` (IP). Without one, the silo ignores the prefix.
+`docker-compose.yaml` sets the network from `GATEWAY_TRUSTED_NETWORK`, default `172.16.0.0/12` (Docker's default bridge
+pools). `geoassets_default` must fall inside it, so check with
+`docker network inspect geoassets_default --format '{{json .IPAM.Config}}'`.
+
+```bash
+curl -fsS http://127.0.0.1:8090/silos/coelba.local/tiles/style.json -H "Authorization: Bearer $TOKEN" | jq '.sources[].tiles'
 ```
 
 Every `up` of deploy/server, or of `deploy/docker-compose.yaml`, reads the file again, so a redeploy keeps the silo routes

@@ -16,6 +16,7 @@ public static class TileServiceExtensions
     /// <see cref="TileVersionSync"/> when <see cref="AddTileVersionSharing"/> registered it; without it the versions are this
     /// process's alone, as before. <see cref="KeyedTileSources"/> (XD01-459) lists the plugins' keyed tile sources from these
     /// services once they are complete, its first resolution, and <see cref="KeyedTileSourceReport"/> logs them once the host starts.
+    /// <see cref="ForwardedPrefixTrust"/> from <c>GeoAssets:ForwardedPrefix</c> (XD01-483; invalid values fail here) unless registered.
     /// </summary>
     public static IServiceCollection AddTileServing(this IServiceCollection services, IConfiguration configuration)
     {
@@ -23,6 +24,7 @@ public static class TileServiceExtensions
         ArgumentNullException.ThrowIfNull(configuration);
 
         var options = TileServingOptions.From(configuration);
+        var forwardedPrefixTrust = ForwardedPrefixTrust.From(configuration);
         services.TryAddSingleton(TimeProvider.System);
         services.AddSingleton(options);
         services.TryAddSingleton<ILodPolicy>(options.Lod);
@@ -30,6 +32,7 @@ public static class TileServiceExtensions
         services.TryAddSingleton<ITileCache>(new MemoryTileCache(options.CacheMaxBytes));
         services.TryAddSingleton(_ => new TileVersions());
         services.TryAddSingleton(_ => KeyedTileSources.From(services));
+        services.TryAddSingleton(forwardedPrefixTrust);
         services.AddHostedService<KeyedTileSourceReport>();
         services.AddSingleton(sp => new TileServing(
             options,

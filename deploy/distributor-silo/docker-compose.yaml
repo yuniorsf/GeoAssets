@@ -42,6 +42,10 @@ services:
       # Every imported feature belongs to the company's organization: a signed-in user assigned to it (PUT
       # /api/identity/users/{id}) reads it through WMS, WFS, tiles and the feature routes (XD01-471). See the README.
       GeoAssets__Tenancy__OrganizationFromMembership: "true"
+      # XD01-483: the gateway's /silos/${TENANT_DOMAIN}/tiles/** route sends X-Forwarded-Prefix, and style.json writes its
+      # tile URLs under it only when the request comes from this network. It must contain geoassets_default's subnet
+      # (`docker network inspect geoassets_default`). Blank: the prefix is ignored, and the silo's tile URLs are /tiles/...
+      GeoAssets__ForwardedPrefix__TrustedNetworks__0: ${GATEWAY_TRUSTED_NETWORK-172.16.0.0/12}
       # The kernel API's own CIAM registration (the deploy/server .env values), so a token for the kernel API — a
       # GeoAssets.ServiceCaller client-credentials token of tools/GeoAssets.Tools.NetworkImport — is valid on every silo.
       AzureAdCiam__Instance: ${AzureAdCiam__Instance:-}
