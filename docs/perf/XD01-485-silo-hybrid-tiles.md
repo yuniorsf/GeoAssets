@@ -102,10 +102,10 @@ Silo memory stayed under about 350 MiB, and no query was left running.
   - **≥ 10× fewer bytes at state-wide zooms, after calibration:** all of Bahia is 422 KB decoded against a 9.4 MB WFS
     page, about **22×**, and the tiles show the whole network where WFS shows 10,000 features. z8 is about 7× smaller,
     with a 3.3 s cold first draw.
-- **Not met: the Leaflet modes.** They still draw the silo through the bounded GeoJSON page, because the calibration
-  recommends no raster tier, so the Leaflet split has none to use. MapLibre mode is the way to view a large silo from
-  tiles. A raster tier forced below the calibrated budgets would render over-dense tiles on the server; that is a
-  separate decision.
+- **Leaflet modes: out of scope by decision (2026-11-29).** Silos are drawn from tiles in MapLibre mode only, always.
+  The Leaflet modes keep the bounded GeoJSON page, because the calibration recommends no raster tier, and none is to be
+  forced below the calibrated budgets (it would render over-dense tiles on the server). To view a large silo from tiles,
+  use MapLibre mode.
 
 ## Before the calibration: why, and what would change it
 
