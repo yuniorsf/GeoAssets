@@ -8,7 +8,7 @@ import {
     fromMapLibreZoom, LIBRARIES, rasterTierOf, tileStyleInfo, withoutHiddenIds, tileBoundsOf, tileVertices, isTileSource,
     LOCAL_LIBRARIES, librariesFor, PACK_PROTOCOL, packTileTemplate, parsePackTileUrl, mvtLayerNames, packVectorLayers,
     toArrayBuffer, isRepeatedContextMenu, SILO_ID_PREFIX, isTenantDomain, tileSetKeyOf, scopedTileId, unscopeTileId,
-    scopeTileStyle, siloTilesScope, siloStyleUrl, tokenSetFor
+    scopeTileStyle, siloTilesScope, siloStyleUrl, tokenSetFor, createTileSet, isTileLayerOff
 } from '../../apps/GeoAssets.Shared/wwwroot/js/geoassets.maplibre.js';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -418,4 +418,26 @@ test('the bearer goes to the most specific tile set whose scope holds the URL, a
     assert.equal(tokenSetFor([wide, coelba], 'https://gw/tiles/x.mvt'), wide);
     assert.equal(tokenSetFor([], 'https://gw/tiles/x.mvt'), null);
     assert.equal(tokenSetFor([{ key: '', tokenScope: null }], 'https://gw/tiles/x.mvt'), null);
+});
+
+// XD01-486: the kernel's tiles are drawn only while a kernel entry is on the map (HybridLodMapLayerRenderer shows them).
+test('a tile set starts hidden, the kernel\'s as a silo\'s, until showTileLayers', () => {
+    const kernel = createTileSet({}, '', null, null);
+    const silo = createTileSet({}, 'coelba.local', null, null);
+    assert.equal(kernel.tilesHidden, true);
+    assert.equal(silo.tilesHidden, true);
+    assert.equal(kernel.readOnly, false);
+    assert.equal(silo.readOnly, true);
+});
+
+test('a hidden set takes every layer off, the raster one too; a shown set only its hidden types', () => {
+    const vector = { id: 'geoassets-t-point', type: 'circle', source: 'geoassets', 'source-layer': 't' };
+    const raster = { id: 'geoassets-raster', type: 'raster', source: 'geoassets-raster' };
+    const set = createTileSet({}, '', null, null);
+    assert.equal(isTileLayerOff(set, vector, new Set()), true);
+    assert.equal(isTileLayerOff(set, raster, new Set()), true);
+    set.tilesHidden = false;
+    assert.equal(isTileLayerOff(set, vector, new Set()), false);
+    assert.equal(isTileLayerOff(set, raster, new Set(['t'])), false);
+    assert.equal(isTileLayerOff(set, vector, new Set(['t'])), true);
 });
