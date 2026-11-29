@@ -6,7 +6,8 @@ namespace GeoAssets.Shared.Interfaces;
 /// <see cref="IMapInterop"/>, as <see cref="IMapSelectionInterop"/> is, so its doubles stay untouched.
 /// <list type="bullet">
 ///   <item><see cref="Services.MapRenderMode.MapLibre"/>: the style's vector and raster layers, which
-///   <c>geoassets.maplibre.js</c> loads when the map registers its handlers.</item>
+///   <c>geoassets.maplibre.js</c> loads when the map registers its handlers but keeps off until
+///   <see cref="ShowTileLayersAsync(string)"/> (XD01-486): a map without a kernel entry draws none of the kernel's tiles.</item>
 ///   <item>The Leaflet modes, with <see cref="Services.MapInteropOptions.LeafletTileSplit"/>: one XYZ layer of the style's
 ///   raster tiles over the zooms of its raster tier (the interim split), each tile fetched with the bearer token
 ///   <c>MapContainer.GetTileAccessFromJs</c> answers and shown as an object URL — the token is never in a URL.</item>

@@ -826,9 +826,10 @@ function allTileLayers(state) {
 
 /**
  * One tile style on the map: the kernel's (key '', the map's own styleUrl) or a silo's (XD01-484). Its token is asked
- * for its style URL and sent only under its tokenScope.
+ * for its style URL and sent only under its tokenScope. Hidden until showTileLayers: the kernel's tiles are drawn only
+ * while a kernel entry is on the map (XD01-486), though its style is read at registerHandlers.
  */
-function createTileSet(state, key, styleUrl, tokenScope) {
+export function createTileSet(state, key, styleUrl, tokenScope) {
     return {
         key, styleUrl, tokenScope,
         readOnly: key !== '',
@@ -836,7 +837,7 @@ function createTileSet(state, key, styleUrl, tokenScope) {
         tileStyle: null,            // as on the map: a silo's ids scoped (scopeTileStyle)
         tileVersion: null,
         tileLayers: [],
-        tilesHidden: false,         // hideTileLayers (XD01-436)
+        tilesHidden: true,          // until showTileLayers; hideTileLayers again (XD01-436, XD01-486)
         hiddenTileIds: [],          // setHiddenTileFeatures: ids whose tile copy is filtered out (XD01-436)
         styleLoad: null,
         unauthorizedRetry: false,
@@ -1098,15 +1099,21 @@ function hiddenTypes(state) {
     return hidden;
 }
 
+/**
+ * Whether a tile layer is off: every layer of a hidden set (not shown yet, or hideTileLayers — XD01-436/486), the raster
+ * one too; otherwise a layer of a hidden type.
+ */
+export function isTileLayerOff(set, layer, hiddenTypes) {
+    return set.tilesHidden || (!!layer['source-layer'] && hiddenTypes.has(layer['source-layer']));
+}
+
 function applyVisibility(state) {
     const map = state.map;
     const hidden = hiddenTypes(state);
     state.featureLayers.forEach(def => { if (map.getLayer(def.id)) map.setFilter(def.id, featureFilter(state, def)); });
     state.tileSets.forEach(set => set.tileLayers.forEach(layer => {
         if (!map.getLayer(layer.id)) return;
-        // hideTileLayers (XD01-436) takes every tile layer of its set off, the raster one too; a type hidden takes off its own.
-        const off = set.tilesHidden || (!!layer['source-layer'] && hidden.has(layer['source-layer']));
-        map.setLayoutProperty(layer.id, 'visibility', off ? 'none' : 'visible');
+        map.setLayoutProperty(layer.id, 'visibility', isTileLayerOff(set, layer, hidden) ? 'none' : 'visible');
     }));
 }
 
@@ -1519,7 +1526,7 @@ function setView(divId, lat, lon, zoom) {
     _maps[divId]?.map.jumpTo({ center: [lon, lat], zoom: toMapLibreZoom(zoom) });
 }
 
-/** Gives the map its .NET reference, reports the view as it settles and reads the kernel's tile style. */
+/** Gives the map its .NET reference, reports the view as it settles and reads the kernel's tile style (drawn hidden until showTileLayers). */
 function registerHandlers(divId, dotNetRef) {
     const state = _maps[divId];
     if (!state) return;
