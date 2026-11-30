@@ -48,6 +48,17 @@ public sealed class MapInteropService : IMapInterop, IMapSelectionInterop, IMapT
     /// <summary>Where <c>geoassets.maplibre.js</c> is imported from (the RCL's static web assets).</summary>
     public const string MapLibreModuleUrl = "./_content/GeoAssets.Shared/js/geoassets.maplibre.js";
 
+    /// <summary>The first 16 hex digits of <c>geoassets.maplibre.js</c>'s SHA-256, computed at build time (XD01-487).</summary>
+    public const string MapLibreModuleHash = MapLibreModuleVersion.Hash;
+
+    /// <summary>
+    /// The module specifier <c>geoassets.maplibre.js</c> is imported with: <see cref="MapLibreModuleUrl"/> with <c>?v=</c>
+    /// <see cref="MapLibreModuleHash"/> when <paramref name="versioned"/> (<see cref="MapLibreOptions.VersionedModuleUrl"/>,
+    /// XD01-487), so a browser holding a previous build's copy fetches the new one; as it is otherwise.
+    /// </summary>
+    public static string MapLibreModuleSpecifier(bool versioned) =>
+        versioned ? $"{MapLibreModuleUrl}?v={MapLibreModuleHash}" : MapLibreModuleUrl;
+
     private readonly IJSRuntime _js;
     private readonly IAssetProvider _repo;
     private readonly MapInteropOptions _options;
@@ -620,10 +631,10 @@ public sealed class MapInteropService : IMapInterop, IMapSelectionInterop, IMapT
         return await _js.InvokeAsync<TValue>($"{MapLibreNamespace}.{function}", args);
     }
 
-    /// <summary>Imports <see cref="MapLibreModuleUrl"/> once; a failed import is retried by the next call.</summary>
+    /// <summary>Imports <see cref="MapLibreModuleSpecifier"/> once; a failed import is retried by the next call.</summary>
     private async Task EnsureMapLibreLoadedAsync()
     {
-        var load = _mapLibreLoad ??= _js.InvokeVoidAsync("import", MapLibreModuleUrl).AsTask();
+        var load = _mapLibreLoad ??= _js.InvokeVoidAsync("import", MapLibreModuleSpecifier(_mapLibreOptions.VersionedModuleUrl)).AsTask();
         try
         {
             await load;

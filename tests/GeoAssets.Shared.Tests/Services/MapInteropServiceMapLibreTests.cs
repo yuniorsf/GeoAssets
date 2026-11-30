@@ -67,8 +67,50 @@ public sealed class MapInteropServiceMapLibreTests
             "GeoAssetsMapLibre.setLayerVisibility",
             "GeoAssetsMapLibre.clearAllFeatures",
             "GeoAssetsMapLibre.setFeatureStates");
-        js.Calls[0].Args.Should().Equal(MapInteropService.MapLibreModuleUrl);
+        js.Calls[0].Args.Should().Equal(MapInteropService.MapLibreModuleUrl + "?v=" + MapInteropService.MapLibreModuleHash);
         js.Calls[1].Args.Should().Equal(Div, "type-a", false);
+    }
+
+    [Fact]
+    public async Task MapLibre_mode_imports_the_bare_module_url_when_the_url_is_not_versioned()
+    {
+        var js = new RecordingJsRuntime();
+        await using var sut = Sut(js, mapLibre: new MapLibreOptions { VersionedModuleUrl = false });
+
+        await sut.ClearAllFeaturesAsync(Div);
+
+        js.Calls[0].Identifier.Should().Be("import");
+        js.Calls[0].Args.Should().Equal(MapInteropService.MapLibreModuleUrl);
+    }
+
+    [Fact]
+    public void MapLibreOptions_version_the_module_url_by_default() =>
+        new MapLibreOptions().VersionedModuleUrl.Should().BeTrue();
+
+    [Fact]
+    public void MapLibreModuleHash_is_the_first_16_hex_digits_of_the_SHA256_of_the_module_file()
+    {
+        var root = new DirectoryInfo(AppContext.BaseDirectory);
+        while (root is not null && !File.Exists(Path.Combine(root.FullName, "GeoAssets.sln")))
+            root = root.Parent;
+        root.Should().NotBeNull("the repository root holds GeoAssets.sln");
+        var file = Path.Combine(root!.FullName, "apps", "GeoAssets.Shared", "wwwroot", "js", "geoassets.maplibre.js");
+
+        var expected = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(file)))[..16];
+
+        MapInteropService.MapLibreModuleHash.Should().MatchRegex("^[0-9a-f]{16}$").And.Be(expected);
+    }
+
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    public void MapLibreModuleSpecifier_appends_the_hash_only_when_versioned(bool versioned, bool expectHash)
+    {
+        var expected = expectHash
+            ? MapInteropService.MapLibreModuleUrl + "?v=" + MapInteropService.MapLibreModuleHash
+            : MapInteropService.MapLibreModuleUrl;
+
+        MapInteropService.MapLibreModuleSpecifier(versioned).Should().Be(expected);
     }
 
     [Fact]
