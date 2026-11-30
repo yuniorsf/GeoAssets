@@ -9,6 +9,9 @@ public partial class AssetForm
 {
     [Parameter] public GeoFeature? Feature { get; set; }
     [Parameter] public bool IsNew { get; set; }
+
+    /// <summary>Shows the feature without saving it (XD01-495): the active entry — a silo without write access — may not.</summary>
+    [Parameter] public bool ReadOnly { get; set; }
     [Parameter] public EventCallback<GeoFeature> OnSave { get; set; }
     [Parameter] public EventCallback OnCancel { get; set; }
 
@@ -113,7 +116,8 @@ public partial class AssetForm
 
     private async Task HandleSave()
     {
-        if (Feature is null) return;
+        // XD01-495: a read-only form changes nothing — not even the held feature's timestamps or links.
+        if (Feature is null || ReadOnly) return;
         var now = Clock.GetUtcNow().UtcDateTime;
         Feature.Properties.UpdatedAt = now;
         if (IsNew)

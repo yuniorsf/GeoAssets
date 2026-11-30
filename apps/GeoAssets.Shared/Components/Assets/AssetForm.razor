@@ -18,6 +18,8 @@
 
         <EditForm Model="@Feature.Properties" OnValidSubmit="HandleSave">
             <DataAnnotationsValidator />
+            @* XD01-495: read-only, the inputs can't change the held feature either. *@
+            <fieldset disabled="@ReadOnly">
 
             <div class="form-group">
                 <label>@L["assets.name"]</label>
@@ -74,8 +76,13 @@
                 </div>
             }
 
+            </fieldset>
+
             <div class="form-actions">
-                <button class="btn btn-primary" type="submit">@L["assets.save"]</button>
+                @if (!ReadOnly)
+                {
+                    <button class="btn btn-primary" type="submit">@L["assets.save"]</button>
+                }
                 <button class="btn btn-secondary" type="button" @onclick="Cancel">@L["assets.cancel"]</button>
             </div>
         </EditForm>

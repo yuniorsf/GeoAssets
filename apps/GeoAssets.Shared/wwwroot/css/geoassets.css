@@ -2197,3 +2197,14 @@ textarea.form-control { resize: vertical; min-height: 70px; }
 .order-target-work-count-over { color: var(--danger); }
 
 .order-target-work-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+
+/* XD01-495: a feature write the server refused (rolled back), over the top of the map until dismissed. */
+.map-write-rejected {
+    position: absolute;
+    top: 0.75rem;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 1000;
+    max-width: min(36rem, calc(100% - 2rem));
+    margin: 0;
+}

@@ -237,7 +237,14 @@ public partial class MapContainer
     [JSInvokable("OnFeatureEditedFromJs")]
     public async Task OnFeatureEditedFromJs(string featureId, string geometryJson)
     {
-        var feature = Repository.GetById(featureId);
+        // XD01-495: a silo's feature may be held only by its server (tiles, a bounded page): read it whole first; a silo
+        // without write access is never written.
+        if (!FeatureEditing.CanEdit(Repository))
+        {
+            Logger.LogDebug("OnFeatureEditedFromJs — the active entry may not edit, id={Id}", featureId);
+            return;
+        }
+        var feature = await FeatureEditing.FindAsync(Repository, featureId);
         if (feature is null)
         {
             Logger.LogWarning("OnFeatureEditedFromJs — feature not found id={Id}", featureId);
