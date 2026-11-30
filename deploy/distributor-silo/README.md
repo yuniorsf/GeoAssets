@@ -438,8 +438,8 @@ The entry is read-only. Its REST calls carry `X-Tenant-Domain`, and it loads no 
 - **MapLibre mode** (`MapInterop:RenderMode=MapLibre`): it draws the silo from its vector tiles, next to the kernel's
   and any other silo's.
 - **Leaflet modes:** they draw the silo through the bounded `features/bounds` GeoJSON page. Viewing a silo from tiles
-  is MapLibre-only by decision (XD01-485): no raster tier is forced for the Leaflet split, whose code path only uses a
-  raster tier when the calibration itself recommends one.
+  is MapLibre-only by decision (XD01-485), enforced since XD01-489: even with `MapInterop:LeafletTileSplit` on, a
+  Leaflet map never reads a silo's tile style and draws none of its tiles, whatever its calibration recommends.
 
 Measured on COELBA in `docs/perf/XD01-485-silo-hybrid-tiles.md` and on CEMAR in
 `docs/perf/XD01-485-cemar-silo-tiles.md`. Calibrate the silo's LOD thresholds (`/silos/{d}/tiles/lod-calibration`,

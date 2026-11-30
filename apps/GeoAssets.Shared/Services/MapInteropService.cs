@@ -442,12 +442,13 @@ public sealed class MapInteropService : IMapInterop, IMapSelectionInterop, IMapT
         return _mapLibre ? CallAsync("setHiddenTileFeatures", divId, featureIds) : Task.CompletedTask;
     }
 
-    // ── A distributor silo's tile layers (XD01-484) ───────────────────────────
+    // ── A distributor silo's tile layers (XD01-484) — MapLibre only (XD01-485, XD01-489) ──
+    // In the Leaflet modes a silo draws no tiles: its style is never read, and the calls with a tenantDomain do nothing.
 
     public async Task<MapTileStyleInfo?> ShowTileLayersAsync(string divId, string? tenantDomain)
     {
         if (tenantDomain is null) return await ShowTileLayersAsync(divId);
-        if (SiloTileStyleUrl(tenantDomain) is not { } styleUrl) return null;
+        if (!_mapLibre || SiloTileStyleUrl(tenantDomain) is not { } styleUrl) return null;
 
         var info = await CallAsync<MapTileStyleInfo?>("showTileLayers", divId, styleUrl.AbsoluteUri, tenantDomain);
         EnsureSiloRefresher(tenantDomain).Attach(divId);
@@ -457,6 +458,7 @@ public sealed class MapInteropService : IMapInterop, IMapSelectionInterop, IMapT
     public Task HideTileLayersAsync(string divId, string? tenantDomain)
     {
         if (tenantDomain is null) return HideTileLayersAsync(divId);
+        if (!_mapLibre) return Task.CompletedTask;
         if (_siloRefreshers.TryGetValue(tenantDomain, out var refresher)) refresher.Detach(divId);
         return CallAsync("hideTileLayers", divId, tenantDomain);
     }
@@ -669,19 +671,12 @@ public sealed class MapInteropService : IMapInterop, IMapSelectionInterop, IMapT
         return refresher;
     }
 
+    /// <summary>Re-reads a silo's style — only ever attached in MapLibre mode (<see cref="ShowTileLayersAsync(string, string?)"/>).</summary>
     private async Task RefreshSiloTileStyleAsync(string divId, string tenantDomain, CancellationToken cancellationToken)
     {
         var startedAt = _timeProvider.GetUtcNow();
-        string? version;
-        if (_mapLibre)
-        {
-            await EnsureMapLibreLoadedAsync();
-            version = await _js.InvokeAsync<string?>($"{MapLibreNamespace}.refreshTileStyle", cancellationToken, [divId, tenantDomain]);
-        }
-        else
-        {
-            version = await _js.InvokeAsync<string?>($"{LeafletNamespace}.refreshTileStyle", cancellationToken, [divId, tenantDomain]);
-        }
+        await EnsureMapLibreLoadedAsync();
+        var version = await _js.InvokeAsync<string?>($"{MapLibreNamespace}.refreshTileStyle", cancellationToken, [divId, tenantDomain]);
         TileStyleRefreshed?.Invoke(this, new MapTileStyleRefreshedEventArgs(divId, version, startedAt, tenantDomain));
     }
 

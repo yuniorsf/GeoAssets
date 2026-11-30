@@ -616,10 +616,12 @@ tile URLs). `ProviderPoolPanel.razor` and `MapContainer.razor.cs` are unchanged.
   `siloTilesScope` = `{gateway}/silos/{domain}/tiles/`, and `showTileLayers` refuses a silo style outside it. Hit tests,
   states, visibility and snapping span every set; a double-click on a silo's tile selects and never starts an edit.
   `hideTileLayers(divId, domain)` removes that silo's sources and layers and forgets the set; the kernel's only hides.
-- **Leaflet split (`geoassets.js`)**: `state.siloTiles` beside `state.kernelTiles`, each its own `AuthenticatedXyzLayer`
-  of its raster tier (its own zooms) fetched with its own token into object URLs; a silo's raster template must be under
-  its style's directory, else no layer. Elsewhere the renderer draws the entry's bounded `features/bounds` page
-  (`X-Tenant-Domain` on), as for the kernel.
+- **Leaflet modes: no silo tiles (XD01-485 decision, enforced by XD01-489)**: `HybridLodMapLayerRenderer.CanRender`
+  declines a silo entry unless the map is in MapLibre mode, whatever `LeafletTileSplit` says, so its style is never
+  read and `VectorFeatureMapLayerRenderer` draws its bounded `features/bounds` page (`X-Tenant-Domain` on). The silo
+  overloads of `MapInteropService` call no JS outside MapLibre, and the Leaflet split in `geoassets.js` is the kernel's
+  only (`state.kernelTiles`; a call with a `tenantDomain` does nothing). XD01-484 had first drawn a silo's raster tier
+  in the split (`state.siloTiles`); that path was removed.
 - **Refresh**: `MapInteropService` keeps one `MapTileStyleRefresher` per silo, attached to a map on its first show and
   detached on hide/destroy, re-reading every `StyleRefreshInterval` only (`refreshTileStyle(divId, domain)`) — this
   client's writes go to the kernel's refresher alone, since a silo entry writes nothing.
@@ -630,9 +632,8 @@ tile URLs). `ProviderPoolPanel.razor` and `MapContainer.razor.cs` are unchanged.
   refresh moved only its source to `c-e1-0.2`, the kernel's then only its own to `k-e1-0.2`, CEMAR's stayed `m-e1-0.1`;
   removing COELBA removed its sources and layers and left the other two drawn; every gateway `GET` (styles and tiles)
   carried the bearer, a keyed raster source on another origin was fetched with none (and no preflight asking for one),
-  no token was in any URL, and a silo style on another origin or another silo's path was refused. The Leaflet split:
-  three raster layers (kernel and CEMAR zooms 0–12, COELBA 0–11), every PNG fetched with the bearer, COELBA's refresh
-  swapped only its layer, and its removal left the other two.
+  no token was in any URL, and a silo style on another origin or another silo's path was refused. (The Leaflet split
+  of silos verified then was removed by XD01-489.)
 - **Not done**: a tile-only silo feature can be clicked and hovered but not selected as an overlay — the entry holds no
   features to read by id, and `IAssetProvider.GetById` is synchronous.
 - **Measured on the real COELBA silo (XD01-485, `docs/perf/XD01-485-silo-hybrid-tiles.md`)**: 4,169,154 features, a

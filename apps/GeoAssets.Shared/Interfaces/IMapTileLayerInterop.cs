@@ -44,7 +44,8 @@ public interface IMapTileLayerInterop
     event EventHandler<MapTileStyleRefreshedEventArgs>? TileStyleRefreshed;
 
     /// <summary><see cref="ShowTileLayersAsync(string)"/> for the silo <paramref name="tenantDomain"/>'s style (XD01-484);
-    /// null = the kernel's.</summary>
+    /// null = the kernel's. A silo's tiles are drawn in <see cref="Services.MapRenderMode.MapLibre"/> only (XD01-485, XD01-489): in
+    /// the Leaflet modes the silo calls read no style and answer null / do nothing.</summary>
     Task<MapTileStyleInfo?> ShowTileLayersAsync(string divId, string? tenantDomain) =>
         tenantDomain is null ? ShowTileLayersAsync(divId) : Task.FromResult<MapTileStyleInfo?>(null);
 

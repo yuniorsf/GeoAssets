@@ -205,16 +205,17 @@ public sealed class MapInteropServiceTileLayerTests
             .Select(c => c.Args[1]).Should().Equal("coelba.local");
     }
 
-    [Fact]
-    public async Task Leaflet_shows_and_refreshes_a_silos_raster_tiles_through_its_namespace()
+    [Theory]
+    [InlineData(MapRenderMode.Leaflet)]
+    [InlineData(MapRenderMode.Canvas)]
+    public async Task Leaflet_draws_no_silo_tiles_calls_no_JS_and_re_reads_no_silo_style(MapRenderMode mode)
     {
         var js = new RecordingJsRuntime();
-        js.Results["GeoAssets.refreshTileStyle"] = "coelba-e7-0.2";
         var time = new FakeTimeProvider();
         await using var sut = new MapInteropService(js, new TestAssetProvider(),
             Options.Create(new MapInteropOptions
             {
-                RenderMode = MapRenderMode.Canvas,
+                RenderMode = mode,
                 LeafletTileSplit = true,
                 MapLibre = new MapLibreOptions { StyleRefreshInterval = TimeSpan.FromMinutes(1) }
             }),
@@ -222,15 +223,28 @@ public sealed class MapInteropServiceTileLayerTests
         var raised = new List<MapTileStyleRefreshedEventArgs>();
         sut.TileStyleRefreshed += (_, e) => raised.Add(e);
 
-        await sut.ShowTileLayersAsync(Div, "coelba.local");
+        var shown = await sut.ShowTileLayersAsync(Div, "coelba.local");
         await sut.SetHiddenTileFeaturesAsync(Div, ["c"], "coelba.local");
-        time.Advance(TimeSpan.FromMinutes(1));
-        await sut.DestroyMapAsync(Div);
-        time.Advance(TimeSpan.FromMinutes(1));
+        await sut.HideTileLayersAsync(Div, "coelba.local");
+        time.Advance(TimeSpan.FromMinutes(2));
 
-        js.Identifiers.Should().Equal("GeoAssets.showTileLayers", "GeoAssets.refreshTileStyle", "GeoAssets.destroyMap");
-        js.Calls[0].Args.Should().Equal(Div, SiloStyleUrl, "coelba.local");
-        js.Calls[1].Args.Should().Equal(Div, "coelba.local");
-        raised.Should().ContainSingle().Which.TenantDomain.Should().Be("coelba.local");
+        shown.Should().BeNull("a silo is drawn from its tiles in MapLibre only (XD01-485)");
+        js.Calls.Should().BeEmpty();
+        raised.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Leaflet_split_still_shows_the_kernels_tiles_through_the_tenant_overload()
+    {
+        var info = new MapTileStyleInfo("abc-e1-0.1", 0, 13, 9);
+        var js = new RecordingJsRuntime();
+        js.Results["GeoAssets.showTileLayers"] = info;
+        await using var sut = Sut(js, new TestAssetProvider(), MapRenderMode.Canvas, new FakeTimeProvider());
+
+        var shown = await sut.ShowTileLayersAsync(Div, (string?)null);
+
+        shown.Should().Be(info);
+        js.Identifiers.Should().Equal("GeoAssets.showTileLayers");
+        js.Calls[0].Args.Should().Equal(Div, StyleUrl);
     }
 }
