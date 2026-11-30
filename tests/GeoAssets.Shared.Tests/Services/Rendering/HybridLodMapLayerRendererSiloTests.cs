@@ -20,7 +20,9 @@ namespace GeoAssets.Shared.Tests.Services.Rendering;
 /// (<see cref="IRemoteAssetProvider.TenantDomain"/>) on the gateway's origin, draws it from that silo's own style
 /// (<c>{gateway}/silos/{tenantDomain}/tiles/style.json</c>), and keeps every style on the map apart — the kernel's and
 /// each silo's tiles, <c>{v}</c>, overlay and hidden tile copies — so they coexist and are refreshed and removed on their
-/// own. The kernel's calls are the ones it made before.
+/// own. The kernel's calls are the ones it made before. In the Leaflet modes a silo entry is declined whatever
+/// <see cref="MapInteropOptions.LeafletTileSplit"/> says (XD01-489) — its style is never read — so
+/// <see cref="VectorFeatureMapLayerRenderer"/> draws its bounded <c>features/bounds</c> page.
 /// </summary>
 public sealed class HybridLodMapLayerRendererSiloTests
 {
@@ -92,7 +94,33 @@ public sealed class HybridLodMapLayerRendererSiloTests
         Renderer(withGateway: false, styleUrl: "https://gw.example/tiles/style.json").CanRender(new KernelLayerProvider())
             .Should().BeTrue("the kernel's entry is taken as before");
         Renderer(MapRenderMode.Canvas).CanRender(Silo(Coelba)).Should().BeFalse();
-        Renderer(MapRenderMode.Canvas, split: true).CanRender(Silo(Coelba)).Should().BeTrue();
+        Renderer(MapRenderMode.Canvas, split: true).CanRender(Silo(Coelba))
+            .Should().BeFalse("a silo is drawn from its tiles in MapLibre only (XD01-485)");
+    }
+
+    [Theory]
+    [InlineData(MapRenderMode.Leaflet, false)]
+    [InlineData(MapRenderMode.Leaflet, true)]
+    [InlineData(MapRenderMode.Canvas, false)]
+    [InlineData(MapRenderMode.Canvas, true)]
+    public void Declines_a_silo_entry_in_every_Leaflet_mode_even_with_the_tile_split(MapRenderMode mode, bool split)
+    {
+        using var renderer = Renderer(mode, split);
+
+        renderer.CanRender(Silo(Coelba)).Should().BeFalse();
+        renderer.CanRender(new ValidatingAssetProvider(Silo(Coelba))).Should().BeFalse();
+        renderer.CanRender(new KernelLayerProvider()).Should().Be(split, "the kernel's entry is taken with the tile split only");
+    }
+
+    [Fact]
+    public void Leaflet_split_never_reads_a_silos_style()
+    {
+        _tiles.SiloInfo[Coelba] = new MapTileStyleInfo("coelba-e7-0.1", 0, 11, 9);
+        using var renderer = Renderer(MapRenderMode.Leaflet, split: true);
+
+        renderer.CanRender(Silo(Coelba)).Should().BeFalse();
+
+        _map.Calls.Should().NotContain(c => c.Contains("@" + Coelba, StringComparison.Ordinal));
     }
 
     [Theory]
@@ -184,44 +212,6 @@ public sealed class HybridLodMapLayerRendererSiloTests
 
         _tiles.Refreshed(Div, "abc-e1-0.2", _time.GetUtcNow());
         _map.Calls.Should().Equal("hidden:[]", "remove:a");
-    }
-
-    [Fact]
-    public async Task Leaflet_split_re_reads_only_the_refreshed_silos_raster_tier()
-    {
-        _tiles.Info = new MapTileStyleInfo("abc-e1-0.1", 0, 13, 9);
-        _tiles.SiloInfo[Coelba] = new MapTileStyleInfo("coelba-e7-0.1", 0, 11, 9);
-        _tiles.SiloInfo[Cemar] = new MapTileStyleInfo("cemar-e2-0.1", 0, 13, 9);
-        var kernel = new KernelLayerProvider().With(Pole("a"));
-        var coelba = Silo(Coelba).With(Pole("c"));
-        var cemar = Silo(Cemar).With(Pole("m"));
-        using var renderer = Renderer(MapRenderMode.Leaflet, split: true);
-        await renderer.RenderAsync(Request(kernel));
-        await renderer.RenderAsync(Request(coelba));
-        await renderer.RenderAsync(Request(cemar));
-        _map.Calls.Clear();
-
-        _tiles.Refreshed(Div, "coelba-e7-0.2", _time.GetUtcNow(), Coelba);
-
-        _map.Calls.Should().Equal("show-tiles@coelba.local");
-    }
-
-    [Theory]
-    [InlineData(10, false)]
-    [InlineData(11, false)]
-    [InlineData(12, true)]
-    public async Task Leaflet_split_draws_a_silo_from_its_raster_tier_and_its_bounded_page_elsewhere(int zoom, bool fetches)
-    {
-        _tiles.SiloInfo[Coelba] = new MapTileStyleInfo("coelba-e7-0.1", 0, 11, 9);
-        var coelba = Silo(Coelba);
-        using var renderer = Renderer(MapRenderMode.Canvas, split: true);
-        await renderer.RenderAsync(Request(coelba));
-        var readsBefore = coelba.BoundsReads;
-
-        await renderer.RenderViewportAsync(Request(coelba), new ViewportQuery(new BoundingBox(-38.6, -13.05, -38.4, -12.8), zoom));
-
-        (coelba.BoundsReads > readsBefore).Should().Be(fetches, "the silo's raster tier ends at its own zoom 11");
-        _tiles.SiloHidden.Should().BeEmpty();
     }
 
     // ── Removal ───────────────────────────────────────────────────────────────

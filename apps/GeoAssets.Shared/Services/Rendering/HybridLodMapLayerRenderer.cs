@@ -22,7 +22,9 @@ namespace GeoAssets.Shared.Services.Rendering;
 /// <see cref="IMapTileLayerInterop"/>. Anything else it declines, and <see cref="VectorFeatureMapLayerRenderer"/> draws it.
 /// A provider of a distributor silo (<see cref="IRemoteAssetProvider.TenantDomain"/>, XD01-484) is drawn the same way from
 /// <i>its</i> style, <see cref="SiloStyleUrl"/> (<c>{gateway}/silos/{tenantDomain}/tiles/style.json</c>, XD01-483), when its
-/// address is on the gateway's origin. Each style is drawn on its own: the map's entries are grouped by the style they are
+/// address is on the gateway's origin — in <see cref="MapRenderMode.MapLibre"/> only (XD01-485, XD01-489): in the Leaflet
+/// modes it is declined whatever <see cref="MapInteropOptions.LeafletTileSplit"/> says, its style is never read, and
+/// <see cref="VectorFeatureMapLayerRenderer"/> draws its bounded <c>features/bounds</c> page. Each style is drawn on its own: the map's entries are grouped by the style they are
 /// drawn from (the kernel's, or one silo's), and each group has its own tile layers, <c>{v}</c>, overlay and hidden tile
 /// copies — the kernel and any number of silos coexist, and removing a group's last entry takes only its tiles off.
 /// It asks first in the chain (<see cref="MapLayerRendererPrecedence.Refining"/>). While the style can't be read it draws
@@ -40,7 +42,7 @@ namespace GeoAssets.Shared.Services.Rendering;
 /// tile copy shows again first and its overlay goes, unless it is still selected.
 /// </para>
 /// <para>
-/// <b>Leaflet (the interim split).</b> At the zooms of the style's raster tier (<see cref="MapTileStyleInfo.IsRasterZoom"/>)
+/// <b>Leaflet (the interim split, the kernel's entry only).</b> At the zooms of the style's raster tier (<see cref="MapTileStyleInfo.IsRasterZoom"/>)
 /// the raster tiles are drawn and no feature is fetched — only the selected and written ones, as an overlay (a raster
 /// can't hide one feature, so until the next <c>{v}</c> its old drawing may show under it). At every other zoom, and
 /// with no raster tier at all, the features are drawn exactly as <see cref="VectorFeatureMapLayerRenderer"/> draws them.
@@ -119,6 +121,7 @@ public sealed partial class HybridLodMapLayerRenderer : IProviderMapLayerRendere
             return false;
 
         var tenantDomain = TenantDomainOf(provider);
+        if (tenantDomain is not null && !_mapLibre) return false;
         var styleUrl = tenantDomain is null ? _styleUrl : SiloStyleUrl(tenantDomain);
         return styleUrl is not null && IsServedBy(address, styleUrl);
     }
