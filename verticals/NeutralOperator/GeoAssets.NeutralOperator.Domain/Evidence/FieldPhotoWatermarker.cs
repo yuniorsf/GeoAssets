@@ -37,6 +37,7 @@ public static class FieldPhotoWatermarker
 
         var watermarkText = BuildWatermarkText(metadata);
         new Drawables()
+            .Font(FieldPhotoWatermarkFont.FilePath)
             .FontPointSize(18)
             .FillColor(MagickColors.White)
             .StrokeColor(MagickColors.Black)

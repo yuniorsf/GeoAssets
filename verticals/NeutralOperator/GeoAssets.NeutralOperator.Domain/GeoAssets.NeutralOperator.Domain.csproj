@@ -13,4 +13,11 @@
     <ProjectReference Include="..\..\..\core\GeoAssets.Core\GeoAssets.Core.csproj" />
   </ItemGroup>
 
+  <!-- XD01-490: the watermark's font travels inside the assembly (FieldPhotoWatermarkFont), so it draws on hosts without
+       system fonts; its license ships next to the assembly. -->
+  <ItemGroup>
+    <EmbeddedResource Include="Evidence\Fonts\DejaVuSans.ttf" LogicalName="GeoAssets.NeutralOperator.Domain.Evidence.Fonts.DejaVuSans.ttf" />
+    <None Include="Evidence\Fonts\LICENSE-DejaVu.txt" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>
