@@ -17,6 +17,13 @@ namespace GeoAssets.Shared.Services;
 /// in <c>Index.razor</c>'s <c>OnInitializedAsync</c> (XD01-84) — a Scoped service is never
 /// instantiated by DI registration alone, so something has to ask for it to start the
 /// <see cref="IProviderPool.EntryAdded"/> subscription.
+///
+/// It also takes a removed entry's tile layer off the map (<see cref="IProviderPool.EntryRemoved"/>): a Project open,
+/// discard or close empties the pool with <see cref="IProviderPool.ClearAll"/> and reconnects its providers as new
+/// entries with new ids, so a WMS layer keyed by the old id would otherwise stay on the map for good, beyond the reach
+/// of the pool panel's show/hide toggle. Discrete vector features need no such step — the map's next render drops
+/// what no entry draws. Additions and removals run one after another, so an old entry's removal never interleaves
+/// with its replacement's drawing.
 /// </summary>
 public sealed class ProviderConnectionMapRenderer : IDisposable
 {
@@ -25,6 +32,7 @@ public sealed class ProviderConnectionMapRenderer : IDisposable
     private readonly ICurrentMapContext _mapContext;
     private readonly ProviderMapLayerRendererChain _renderers;
     private readonly ILogger<ProviderConnectionMapRenderer> _logger;
+    private Task _pending = Task.CompletedTask;
 
     public ProviderConnectionMapRenderer(
         IProviderPool pool,
@@ -39,17 +47,33 @@ public sealed class ProviderConnectionMapRenderer : IDisposable
         _renderers  = renderers;
         _logger     = logger;
 
-        _pool.EntryAdded += OnEntryAdded;
+        _pool.EntryAdded   += OnEntryAdded;
+        _pool.EntryRemoved += OnEntryRemoved;
     }
 
-    // EntryAdded is a synchronous EventHandler<T>, but rendering is async — fire-and-forget
-    // with its own try/catch, since there's no caller here to propagate an exception to.
-    private void OnEntryAdded(object? sender, ProviderEntry entry) => _ = RenderConnectedProviderAsync(entry);
+    // EntryAdded/EntryRemoved are synchronous EventHandler<T>s, but rendering is async — queued
+    // fire-and-forget, each step with its own try/catch, since there's no caller here to propagate an exception to.
+    private void OnEntryAdded(object? sender, ProviderEntry entry) => Enqueue(() => RenderConnectedProviderAsync(entry));
+
+    private void OnEntryRemoved(object? sender, ProviderEntry entry) => Enqueue(() => RemoveTileLayerAsync(entry));
+
+    // Runs at once when nothing is pending, so a draw that completes synchronously still does.
+    private void Enqueue(Func<Task> step) =>
+        _pending = _pending.IsCompleted ? step() : ThenAsync(_pending, step);
+
+    private static async Task ThenAsync(Task previous, Func<Task> step)
+    {
+        await previous;
+        await step();
+    }
 
     private async Task RenderConnectedProviderAsync(ProviderEntry entry)
     {
         try
         {
+            // An entry restored hidden (or closed) from a Project stays off the map until it is shown.
+            if (!entry.IsOpen || !entry.IsEnabled) return;
+
             var renderer = _renderers.Resolve(entry.Provider);
             if (renderer is null)
             {
@@ -72,6 +96,19 @@ public sealed class ProviderConnectionMapRenderer : IDisposable
         catch (Exception ex)
         {
             _logger.LogError(ex, "Failed to render newly-connected provider '{Name}' onto the map", entry.Name);
+        }
+    }
+
+    private async Task RemoveTileLayerAsync(ProviderEntry entry)
+    {
+        try
+        {
+            if (_renderers.Resolve(entry.Provider) is not { ClearedWithFeatures: false } renderer) return;
+            await renderer.RemoveAsync(MapLayerRenderRequest.For(_mapContext.MapDivId, entry));
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to take removed provider '{Name}' off the map", entry.Name);
         }
     }
 
@@ -99,5 +136,9 @@ public sealed class ProviderConnectionMapRenderer : IDisposable
         return any ? [minLon, minLat, maxLon, maxLat] : null;
     }
 
-    public void Dispose() => _pool.EntryAdded -= OnEntryAdded;
+    public void Dispose()
+    {
+        _pool.EntryAdded   -= OnEntryAdded;
+        _pool.EntryRemoved -= OnEntryRemoved;
+    }
 }

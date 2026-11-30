@@ -90,4 +90,11 @@ public interface IProviderPool
     /// initial map layer — doesn't double-fire on unrelated mutations.
     /// </summary>
     event EventHandler<ProviderEntry>? EntryAdded;
+
+    /// <summary>
+    /// Fires for each entry <see cref="Remove"/> or <see cref="ClearAll"/> takes out of the pool, with that entry,
+    /// after it is gone. A listener that drew an entry's layer keyed by its id (a WMS tile layer) takes it off the
+    /// map here — once the entry is gone nothing else knows that id, and a reconnected entry gets a new one.
+    /// </summary>
+    event EventHandler<ProviderEntry>? EntryRemoved;
 }

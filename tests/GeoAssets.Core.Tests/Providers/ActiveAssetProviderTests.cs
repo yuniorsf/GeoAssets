@@ -626,6 +626,7 @@ public class ActiveAssetProviderTests
         public void ClearAll() { }
         public event EventHandler? Changed;
         public event EventHandler<ProviderEntry>? EntryAdded { add { } remove { } }
+        public event EventHandler<ProviderEntry>? EntryRemoved { add { } remove { } }
         public void RaiseChanged() => Changed?.Invoke(this, EventArgs.Empty);
     }
 
