@@ -294,6 +294,19 @@ export function siloStyleUrl(gatewayBaseUrl, tenantDomain) {
     return scope ? scope + 'style.json' : null;
 }
 
+/**
+ * The token scope of a WMS layer: its GetMap URL without the query, so its tiles (the same URL plus GetMap's
+ * parameters) are under it and nothing of the kernel's /tiles/ is.
+ */
+export function wmsTokenScope(wmsUrl) {
+    try {
+        const u = new URL(wmsUrl);
+        return u.origin + u.pathname;
+    } catch {
+        return null;
+    }
+}
+
 /** The tile set among `sets` whose token scope `url` is under — the most specific one — or null: who sends a token. */
 export function tokenSetFor(sets, url) {
     let best = null;
@@ -767,7 +780,7 @@ const UNAUTHORIZED_REFRESH_HOLD_MS = 10 * 1000;
 
 function transformRequest(ctx, url) {
     const state = ctx.state;
-    const set = state ? tokenSetFor(state.tileSets.values(), url) : null;
+    const set = state ? tokenSetFor([...state.tileSets.values(), ...state.wmsAccess.values()], url) : null;
     if (set && set.tileAccess) {
         const access = set.tileAccess.current();
         if (access && access.accessToken) {
@@ -1462,6 +1475,7 @@ async function initializeMap(divId, lat, lon, zoom, _renderMode, options) {
             dotNetRef: null,
             gatewayBaseUrl: options?.gatewayBaseUrl ? new URL(options.gatewayBaseUrl, document.baseURI).href : null,
             tileSets: new Map(),        // '' → the kernel's tile set; a silo's tenant domain → its own (XD01-484)
+            wmsAccess: new Map(),       // layerId → the token scope of addWmsLayer's layer (createWmsAccess)
             pendingEdit: null,          // { id, until }: a tile-only feature double-clicked, edited once its overlay arrives
             pendingPan: null,           // { id, until }: panToFeature of a feature neither drawn nor rendered yet
             tokenUse: new Map(),        // tile URL → the token answer transformRequest sent it with
@@ -1499,7 +1513,7 @@ async function initializeMap(divId, lat, lon, zoom, _renderMode, options) {
         if (state.longPressContextMenu) bindLongPress(state);
         map.on('zoomend', () => { if (state.zoomRanges.size > 0) applyVisibility(state); });
         map.on('error', e => {
-            const set = e?.error?.status === 401 ? tileSetOfSource(state, e.sourceId) : null;
+            const set = e?.error?.status === 401 ? (tileSetOfSource(state, e.sourceId) || wmsAccessOfSource(state, e.sourceId)) : null;
             if (set) onTileUnauthorized(state, set, e.error.url);
         });
         _maps[divId] = state;
@@ -1808,17 +1822,41 @@ function removeRasterLayer(divId, layerId) {
     const entry = state?.rasterLayers.get(layerId);
     if (!entry) return;
     state.rasterLayers.delete(layerId);
+    state.wmsAccess.delete(layerId);
     if (!entry.sourceId) return;
     if (state.map.getLayer(entry.sourceId)) state.map.removeLayer(entry.sourceId);
     if (state.map.getSource(entry.sourceId)) state.map.removeSource(entry.sourceId);
 }
 
 /**
- * A WMS layer on the EPSG:3857 grid. This app's own WMS (under the gateway) answers EPSG:4326 only, so it is not
- * drawn — the kernel's features come from its tiles in this mode — and neither is a distributor silo's (a layer with a
- * tenant domain, XD01-473).
+ * A WMS layer's token, asked of .NET for its URL (MapContainer.GetTileAccessFromJs, as the Leaflet modes ask it) and sent
+ * by transformRequest only under its GetMap URL (wmsTokenScope). Shaped as a tile set for onTileUnauthorized: a refused
+ * tile asks a new token and the source's tiles again (reloadTileSources over its one source).
  */
-function addWmsLayer(divId, layerId, wmsBaseUrl, options) {
+function createWmsAccess(state, wmsUrl, sourceId, tiles) {
+    return {
+        tokenScope: wmsTokenScope(wmsUrl),
+        tileAccess: createTileAccess(state, wmsUrl),
+        tileStyle: { sources: { [sourceId]: { tiles } } },
+        unauthorizedRetry: false,
+        lastUnauthorizedRefresh: 0,
+        retriedWith: null
+    };
+}
+
+/** The WMS layer whose raster source is `sourceId`, as a token scope — or null. */
+function wmsAccessOfSource(state, sourceId) {
+    if (typeof sourceId !== 'string' || !sourceId.startsWith(XYZ_PREFIX)) return null;
+    return state.wmsAccess.get(sourceId.slice(XYZ_PREFIX.length)) || null;
+}
+
+/**
+ * A WMS layer on the EPSG:3857 grid (GetMap with SRS/CRS EPSG:3857 and {bbox-epsg-3857}) — this app's own WMS under the
+ * gateway answers it too. Its tiles carry the caller's bearer token when .NET has one for its URL; the token is asked
+ * before the source is added, so the first tiles already carry it. A distributor silo's WMS (a layer with a tenant
+ * domain, XD01-473) is drawn in the Leaflet modes only.
+ */
+async function addWmsLayer(divId, layerId, wmsBaseUrl, options) {
     const state = _maps[divId];
     if (!state || state.rasterLayers.has(layerId)) return;
     const url = new URL(wmsBaseUrl, document.baseURI).href;
@@ -1827,12 +1865,17 @@ function addWmsLayer(divId, layerId, wmsBaseUrl, options) {
         state.rasterLayers.set(layerId, { sourceId: null });
         return;
     }
-    if (state.gatewayBaseUrl && isUnder(url, state.gatewayBaseUrl)) {
-        warnOnce('wms-kernel', 'the kernel\'s WMS (EPSG:4326 only) is not drawn; its features come from /tiles/style.json.');
-        state.rasterLayers.set(layerId, { sourceId: null });
-        return;
-    }
-    addRasterLayer(state, layerId, [wmsTileUrl(url, options)], { maxZoom: options?.maxZoom, opacity: options?.opacity, attribution: options?.attribution });
+    const pending = { sourceId: null };
+    state.rasterLayers.set(layerId, pending);    // idempotent while the token is asked
+    const sourceId = XYZ_PREFIX + layerId;
+    const tiles = [wmsTileUrl(url, options)];
+    const access = createWmsAccess(state, url, sourceId, tiles);
+    state.wmsAccess.set(layerId, access);
+    await access.tileAccess.get();
+    // Removed (or the map destroyed) while the token was asked: nothing to draw.
+    if (_maps[divId] !== state || state.rasterLayers.get(layerId) !== pending) return;
+    state.rasterLayers.delete(layerId);
+    addRasterLayer(state, layerId, tiles, { maxZoom: options?.maxZoom, opacity: options?.opacity, attribution: options?.attribution });
 }
 
 // ─── Public API: offline map packs (XD01-460) ────────────────────────────────────────────────────────────────────────

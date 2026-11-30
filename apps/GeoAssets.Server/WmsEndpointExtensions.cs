@@ -27,6 +27,10 @@ namespace GeoAssets.Server;
 ///   <item><term>GetFeatureInfo</term><description>JSON properties for features at a clicked pixel.</description></item>
 /// </list>
 ///
+/// A box is in EPSG:4326 (longitude/latitude degrees) unless the request's <c>SRS</c> (1.1.1) or <c>CRS</c> (1.3.0) names
+/// Web Mercator — <c>EPSG:3857</c> or its old alias <c>EPSG:900913</c> — in projected meters: the grid MapLibre asks a
+/// raster source of (<c>{bbox-epsg-3857}</c>), so the map's MapLibre render mode draws this WMS too.
+///
 /// All operations here are read-only, so the whole endpoint requires only
 /// <c>features:read</c> (XD01-15) — external GIS clients (QGIS etc.) authenticate the same
 /// way any other caller does: a bearer token on the request.
@@ -102,6 +106,7 @@ public static class WmsEndpointExtensions
                 new XElement("Name",  $"geoassets:feature:{t.Id}"),
                 new XElement("Title", t.Name),
                 new XElement("SRS",   "EPSG:4326"),
+                new XElement("SRS",   "EPSG:3857"),
                 BboxElement(-180, -90, 180, 90)));
 
         var doc = new XDocument(
@@ -129,6 +134,7 @@ public static class WmsEndpointExtensions
                         new XElement("Title",   "GeoAssets Features"),
                         new XElement("Abstract","All features stored in this GeoAssets instance"),
                         new XElement("SRS",     "EPSG:4326"),
+                        new XElement("SRS",     "EPSG:3857"),
                         BboxElement(-180, -90, 180, 90),
                         subLayers))));
 
@@ -162,13 +168,17 @@ public static class WmsEndpointExtensions
     private static async Task<IResult> HandleGetMapAsync(
         Func<string, string> param, IAssetRenderQuery renderer, CancellationToken ct)
     {
-        if (!TryParseBbox(param("BBOX"), out var minLon, out var minLat, out var maxLon, out var maxLat))
+        if (!TryParseBbox(param("BBOX"), out var minX, out var minY, out var maxX, out var maxY))
             return Results.BadRequest("Invalid or missing BBOX. Expected: minLon,minLat,maxLon,maxLat");
 
         if (!int.TryParse(param("WIDTH"), CultureInfo.InvariantCulture,  out var width)  || width  <= 0 || width  > 4096)
             return Results.BadRequest("Invalid or missing WIDTH.");
         if (!int.TryParse(param("HEIGHT"), CultureInfo.InvariantCulture, out var height) || height <= 0 || height > 4096)
             return Results.BadRequest("Invalid or missing HEIGHT.");
+
+        var webMercator = IsWebMercator(param);
+        if (webMercator && !(maxX > minX && maxY > minY))
+            return Results.BadRequest("Invalid BBOX. Expected an EPSG:3857 box: minX,minY,maxX,maxY with minX < maxX and minY < maxY.");
 
         var transparent = param("TRANSPARENT").Equals("TRUE", StringComparison.OrdinalIgnoreCase);
 
@@ -178,11 +188,26 @@ public static class WmsEndpointExtensions
             ? layerParam["geoassets:feature:".Length..]
             : null;
 
-        var options = new RenderQueryOptions { AssetTypeId = assetTypeId, Zoom = ZoomOf(maxLon - minLon, width) };
-        var bbox = new BoundingBox(minLon, minLat, maxLon, maxLat);
+        BoundingBox bbox;
+        PixelTransform pixels;
+        int? zoom;
+        if (webMercator)
+        {
+            bbox   = WebMercator.Unproject(new MercatorBounds(minX, minY, maxX, maxY));
+            pixels = PixelTransform.WebMercator(minX, maxY, (maxX - minX) / width, (maxY - minY) / height);
+            zoom   = ZoomOf((maxX - minX) / (2 * WebMercator.HalfWorldSize) * 360.0, width);
+        }
+        else
+        {
+            bbox   = new BoundingBox(minX, minY, maxX, maxY);
+            pixels = PixelTransform.LonLat(bbox, width, height);
+            zoom   = ZoomOf(maxX - minX, width);
+        }
+
+        var options = new RenderQueryOptions { AssetTypeId = assetTypeId, Zoom = zoom };
         var rows = await renderer.GetRenderableAsync(bbox, options, ct).ConfigureAwait(false);
 
-        var pngBytes = SkiaFeaturePainter.RenderPng(rows, width, height, PixelTransform.LonLat(bbox, width, height), transparent);
+        var pngBytes = SkiaFeaturePainter.RenderPng(rows, width, height, pixels, transparent);
         return Results.Bytes(pngBytes, "image/png");
     }
 
@@ -191,7 +216,7 @@ public static class WmsEndpointExtensions
     private static async Task<IResult> HandleGetFeatureInfoAsync(
         Func<string, string> param, IAssetRenderQuery renderer, CancellationToken ct)
     {
-        if (!TryParseBbox(param("BBOX"), out var minLon, out var minLat, out var maxLon, out var maxLat))
+        if (!TryParseBbox(param("BBOX"), out var minX, out var minY, out var maxX, out var maxY))
             return Results.BadRequest("Invalid or missing BBOX.");
 
         if (!int.TryParse(param("WIDTH"), CultureInfo.InvariantCulture,  out var width)  || width  <= 0) return Results.BadRequest("Invalid WIDTH.");
@@ -199,13 +224,17 @@ public static class WmsEndpointExtensions
         if (!int.TryParse(param("I"), CultureInfo.InvariantCulture,      out var pixelI))                return Results.BadRequest("Missing I (pixel column).");
         if (!int.TryParse(param("J"), CultureInfo.InvariantCulture,      out var pixelJ))                return Results.BadRequest("Missing J (pixel row).");
 
-        var clickLon = minLon + (double)pixelI / width  * (maxLon - minLon);
-        var clickLat = maxLat - (double)pixelJ / height * (maxLat - minLat);
-        var tolLon   = (maxLon - minLon) * 0.01;
-        var tolLat   = (maxLat - minLat) * 0.01;
+        // The clicked pixel and a tolerance of 1 % of the box around it, in the box's own coordinates.
+        var clickX = minX + (double)pixelI / width  * (maxX - minX);
+        var clickY = maxY - (double)pixelJ / height * (maxY - minY);
+        var tolX   = (maxX - minX) * 0.01;
+        var tolY   = (maxY - minY) * 0.01;
+        var around = IsWebMercator(param)
+            ? WebMercator.Unproject(new MercatorBounds(clickX - tolX, clickY - tolY, clickX + tolX, clickY + tolY))
+            : BoundingBox.Around(clickX, clickY, tolX, tolY);
 
         var maxCount = int.TryParse(param("FEATURE_COUNT"), CultureInfo.InvariantCulture, out var fc) ? fc : 1;
-        var rows     = await renderer.GetFeatureInfoAsync(BoundingBox.Around(clickLon, clickLat, tolLon, tolLat), maxCount, ct).ConfigureAwait(false);
+        var rows     = await renderer.GetFeatureInfoAsync(around, maxCount, ct).ConfigureAwait(false);
 
         return Results.Json(new
         {
@@ -221,6 +250,17 @@ public static class WmsEndpointExtensions
     }
 
     // ── Helpers ───────────────────────────────────────────────────────────────
+
+    /// <summary>
+    /// Whether the request's box is in Web Mercator meters: its <c>SRS</c> (WMS 1.1.1) or <c>CRS</c> (1.3.0) is
+    /// <c>EPSG:3857</c> or <c>EPSG:900913</c>. Any other value, or none, keeps EPSG:4326 degrees, as before.
+    /// </summary>
+    private static bool IsWebMercator(Func<string, string> param)
+    {
+        var srs = param("SRS");
+        if (srs.Length == 0) srs = param("CRS");
+        return srs.Trim().ToUpperInvariant() is "EPSG:3857" or "EPSG:900913";
+    }
 
     /// <summary>
     /// The map zoom a GetMap request draws at (XD01-430), from its scale: the Web Mercator zoom whose 256-px tiles span

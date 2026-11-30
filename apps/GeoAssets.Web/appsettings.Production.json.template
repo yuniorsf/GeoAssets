@@ -26,6 +26,10 @@
     "ApiBaseUrl": "${GEOASSETS_GATEWAY_URL}/api/projects"
   },
 
+  "MapInterop": {
+    "RenderMode": "${GEOASSETS_MAP_RENDER_MODE}"
+  },
+
   "Observability": {
     "ExportEnabled": "${GEOASSETS_TELEMETRY_EXPORT}",
     "AzureMonitor": {

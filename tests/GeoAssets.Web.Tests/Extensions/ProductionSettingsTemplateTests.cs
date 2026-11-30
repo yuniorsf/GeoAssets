@@ -34,8 +34,9 @@ public sealed class ProductionSettingsTemplateTests
 
     private const string AppInsightsConnectionString = "InstrumentationKey=00000000-0000-0000-0000-000000000000;IngestionEndpoint=https://ingest.example.test/";
 
-    private static string Rendered(string appInsightsConnectionString = AppInsightsConnectionString, string telemetryExport = "false") => Template()
+    private static string Rendered(string appInsightsConnectionString = AppInsightsConnectionString, string telemetryExport = "false", string renderMode = "MapLibre") => Template()
         .Replace("${GEOASSETS_TELEMETRY_EXPORT}", telemetryExport, StringComparison.Ordinal)
+        .Replace("${GEOASSETS_MAP_RENDER_MODE}", renderMode, StringComparison.Ordinal)
         .Replace("${GEOASSETS_GATEWAY_URL}", GatewayUrl, StringComparison.Ordinal)
         .Replace("${GEOASSETS_IPBILLING_SERVER_URL}", IpBillingUrl, StringComparison.Ordinal)
         .Replace("${GEOASSETS_APPINSIGHTS_CONNECTION_STRING}", appInsightsConnectionString, StringComparison.Ordinal)
@@ -69,7 +70,8 @@ public sealed class ProductionSettingsTemplateTests
         Placeholder.Matches(Template()).Select(m => m.Groups["name"].Value).Distinct(StringComparer.Ordinal)
             .Should().BeEquivalentTo(
                 "GEOASSETS_GATEWAY_URL", "GEOASSETS_IPBILLING_SERVER_URL", "GEOASSETS_APPINSIGHTS_CONNECTION_STRING", "GEOASSETS_TELEMETRY_EXPORT",
-                "GEOASSETS_CIAM_AUTHORITY", "GEOASSETS_CIAM_CLIENT_ID", "GEOASSETS_API_SCOPE", "GEOASSETS_IPBILLING_API_SCOPE");
+                "GEOASSETS_CIAM_AUTHORITY", "GEOASSETS_CIAM_CLIENT_ID", "GEOASSETS_API_SCOPE", "GEOASSETS_IPBILLING_API_SCOPE",
+                "GEOASSETS_MAP_RENDER_MODE");
     }
 
     [Theory]
@@ -98,6 +100,28 @@ public sealed class ProductionSettingsTemplateTests
         var dockerfile = File.ReadAllText(Path.Combine(Root(), "apps", "GeoAssets.Web", "Dockerfile"));
 
         dockerfile.Should().Contain("GEOASSETS_TELEMETRY_EXPORT=false");
+    }
+
+    [Theory]
+    [InlineData("MapLibre")]
+    [InlineData("Canvas")]
+    public void TheMapRenderMode_RendersFromItsVariable_AsAModeTheMapKnows(string renderMode)
+    {
+        using var document = JsonDocument.Parse(Rendered(renderMode: renderMode));
+
+        var rendered = ValueOf(document.RootElement, "MapInterop:RenderMode");
+        rendered.Should().Be(renderMode);
+        Enum.TryParse<GeoAssets.Shared.Services.MapRenderMode>(rendered, ignoreCase: true, out _).Should().BeTrue();
+    }
+
+    [Fact]
+    public void TheWebContainer_DefaultsTheMapRenderModeToMapLibre()
+    {
+        var dockerfile = File.ReadAllText(Path.Combine(Root(), "apps", "GeoAssets.Web", "Dockerfile"));
+        var compose = File.ReadAllText(Path.Combine(Root(), "deploy", "web", "docker-compose.yaml"));
+
+        dockerfile.Should().Contain("GEOASSETS_MAP_RENDER_MODE=MapLibre");
+        compose.Should().Contain("GEOASSETS_MAP_RENDER_MODE: ${GEOASSETS_MAP_RENDER_MODE:-MapLibre}");
     }
 
     [Theory]
