@@ -214,7 +214,11 @@ public static class GeoAssetsRestApiExtensions
 
     private static void MapFeatureWrites(IEndpointRouteBuilder routes, string prefix, JsonSerializerOptions opts)
     {
-        MapSingleFeatureWrites(routes, prefix, opts);
+        // A distributor silo (XD01-493): the single-feature writes are decided on, and executed in, its owning organization.
+        if (routes.ServiceProvider.GetService<SiloTenancy>() is { } silo)
+            MapSiloFeatureWrites(routes, prefix, opts, silo);
+        else
+            MapSingleFeatureWrites(routes, prefix, opts);
         MapBulkFeatureWrites(routes, prefix, opts);
     }
 
@@ -279,6 +283,30 @@ public static class GeoAssetsRestApiExtensions
             return Results.NoContent();
         })
             .RequireAuthorization("features:delete");
+    }
+
+    /// <summary>
+    /// The single-feature writes on a silo (<see cref="SiloFeatureWrites"/>). The route asks only for an authenticated
+    /// caller: <see cref="OrganizationResourceAccess"/> decides with the permission held at home or on the owning
+    /// organization (a scoped-role grant's), which a home-permission route policy would refuse first.
+    /// </summary>
+    private static void MapSiloFeatureWrites(IEndpointRouteBuilder routes, string prefix, JsonSerializerOptions opts, SiloTenancy silo)
+    {
+        routes.MapGet($"{prefix}/features/write-access", (HttpContext http, OrganizationResourceAccess access) =>
+                SiloFeatureWrites.AccessAsync(http, silo, access))
+            .RequireAuthorization();
+
+        routes.MapPost($"{prefix}/features", (HttpRequest req, OrganizationResourceAccess access, IOrganizationCatalogFactory catalogs) =>
+                SiloFeatureWrites.CreateAsync(req, silo, access, catalogs, prefix, opts))
+            .RequireAuthorization();
+
+        routes.MapPut($"{prefix}/features/{{id}}", (string id, HttpRequest req, OrganizationResourceAccess access, IOrganizationCatalogFactory catalogs) =>
+                SiloFeatureWrites.UpdateAsync(id, req, silo, access, catalogs, opts))
+            .RequireAuthorization();
+
+        routes.MapDelete($"{prefix}/features/{{id}}", (string id, HttpContext http, OrganizationResourceAccess access, IOrganizationCatalogFactory catalogs) =>
+                SiloFeatureWrites.DeleteAsync(id, http, silo, access, catalogs))
+            .RequireAuthorization();
     }
 
     private static void MapBulkFeatureWrites(IEndpointRouteBuilder routes, string prefix, JsonSerializerOptions opts)

@@ -46,6 +46,11 @@ services:
       # Every imported feature belongs to the company's organization: a signed-in user assigned to it (PUT
       # /api/identity/users/{id}) reads it through WMS, WFS, tiles and the feature routes (XD01-471). See the README.
       GeoAssets__Tenancy__OrganizationFromMembership: "true"
+      # XD01-493: the company's organization id (Organizations."Id" of this silo's database). Set, the single-feature
+      # writes (POST/PUT/DELETE /api/geoassets/features) are allowed to its members with features:edit/delete and to
+      # other organizations only through an active OrganizationGrant, and are written as that organization. Blank: the
+      # writes behave as on the kernel.
+      GeoAssets__Tenancy__SiloOrganizationId: ${SILO_ORGANIZATION_ID:-}
       # XD01-483: the gateway's /silos/${TENANT_DOMAIN}/tiles/** route sends X-Forwarded-Prefix, and style.json writes its
       # tile URLs under it only when the request comes from this network. It must contain geoassets_default's subnet
       # (`docker network inspect geoassets_default`). Blank: the prefix is ignored, and the silo's tile URLs are /tiles/...
