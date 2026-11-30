@@ -161,6 +161,24 @@ curl -fsS http://127.0.0.1:8180/api/identity/organizations -H "Authorization: Be
 Create the organization in the silo, not in the shared kernel. The silo's identity database is its own. Re-running the
 `POST` with the same slug fails on the unique slug index, so look the id up with the `GET` above.
 
+### Feature edits: the owning organization and grants (XD01-493)
+
+Set `SILO_ORGANIZATION_ID` in the silo env file to that id and recreate the silo. Then `POST`, `PUT` and
+`DELETE /api/geoassets/features` are decided on, and written as, the company's organization:
+
+- **Its members** edit with `features:edit` and delete with `features:delete`.
+- **Another organization's users** (a contractor) edit only through an active `OrganizationGrant` from the company's
+  organization, in this silo's own identity database (`PUT /api/identity/organization-grants`). A grant with a `ScopeId`
+  reaches only features whose `scopeId` attribute is one of its scopes; a feature can't be moved out of its scope.
+- **Everyone else** gets `403`: no permission, no organization, or a token whose organization disagrees with the
+  user's membership (XD01-492).
+- **The written feature is always the company's.** It is stamped with the company's organization whoever writes it,
+  passes the database's row-level security as that organization, and advances that organization's tile `{v}` in
+  `style.json`.
+
+Blank, the edits behave as on the kernel. Bulk writes (`features/bulk`, `features/load`, `DELETE /features`) are not
+changed by it; bulk loading stays the network-import CLI's.
+
 ## Credentials: the `GeoAssets.ServiceCaller` registration
 
 The CLI calls the kernel's bulk import (`POST /api/geoassets/organizations/{orgId}/feature-imports/{importId}/chunks|complete`)

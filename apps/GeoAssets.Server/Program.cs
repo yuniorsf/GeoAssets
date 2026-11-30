@@ -180,6 +180,10 @@ builder.Services.AddScoped<ITenantOrganizationScope, TenantOrganizationScope>();
 // UseCallerMembershipOrganization below).
 builder.Services.AddCallerMembershipOrganization();
 
+// A distributor silo's owning organization (XD01-493): its single-feature writes are decided on, and written in, it.
+if (SiloTenancy.Read(builder.Configuration) is { } siloTenancy)
+    builder.Services.AddSingleton(siloTenancy);
+
 // AuthZ bridge (XD01-13) — lets endpoints declare .RequireAuthorization("SomePolicyName")
 // (matching an AppPolicy.Name row) and get evaluated against IGeoAuthorizationService,
 // the same policy engine the Blazor client already uses.
