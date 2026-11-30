@@ -14,8 +14,9 @@ namespace GeoAssets.Provider.Rest.Tests;
 /// <summary>
 /// XD01-484 — the <c>rest</c> plugin's optional tenant domain: the distributor silo the gateway routes the entry's requests
 /// to. Each request of that entry carries <c>X-Tenant-Domain</c> (and no other entry's does), the entry names its silo for
-/// the map (<see cref="IRemoteAssetProvider.TenantDomain"/>), never loads the silo's catalog and drops every write; blank
-/// is the kernel, as before; anything but a host name is refused at create.
+/// the map (<see cref="IRemoteAssetProvider.TenantDomain"/>), never loads the silo's catalog and — without write access
+/// (XD01-494: the silo's <c>features/write-access</c> answer, read at connect) — drops every write; blank is the kernel, as
+/// before; anything but a host name is refused at create.
 /// </summary>
 public sealed class RestProviderTenantDomainTests
 {
@@ -134,13 +135,18 @@ public sealed class RestProviderTenantDomainTests
 
         provider.GetAll().Should().BeEmpty();
         handler.Requests.Select(r => r.RequestUri!.AbsolutePath).Should().BeEquivalentTo(
-            "/api/geoassets/asset-types", "/api/geoassets/layers", "/api/geoassets/layer-rules");
+            "/api/geoassets/asset-types", "/api/geoassets/layers", "/api/geoassets/layer-rules",
+            "/api/geoassets/features/write-access");
     }
 
-    [Fact]
-    public async Task ASilosEntry_IsReadOnly_ItDropsEveryWriteAndSendsNothing()
+    [Theory]
+    [InlineData(HttpStatusCode.Forbidden)]
+    [InlineData(HttpStatusCode.NotFound)]
+    public async Task ASilosEntry_WithoutWriteAccess_IsReadOnly_ItDropsEveryWriteAndSendsNothing(HttpStatusCode writeAccess)
     {
-        var handler = new FakeHttpMessageHandler(_ => EmptyArray());
+        var handler = new FakeHttpMessageHandler(request => request.RequestUri!.AbsolutePath.EndsWith("/features/write-access", StringComparison.Ordinal)
+            ? new HttpResponseMessage(writeAccess)
+            : EmptyArray());
         var provider = await new RestProviderFactory(new FakeHttpClientFactory(handler)).CreateAsync(Gateway, "coelba.local");
         var sent = handler.Requests.Count;
         var raised = 0;
@@ -168,6 +174,7 @@ public sealed class RestProviderTenantDomainTests
         provider.GetAssetTypes().Should().HaveCount(types);
         raised.Should().Be(0);
         handler.Requests.Should().HaveCount(sent, "nothing reaches the silo");
+        ((ISiloWriteAccessSource)provider).WriteAccess.Should().Be(SiloFeatureWriteAccess.None);
         provider.GetRenderCapabilities().Should().Be(RestAssetProvider.SiloCapabilities);
         RestAssetProvider.SiloCapabilities.HasFlag(ProviderRenderCapabilities.InteractiveEditing).Should().BeFalse();
         RestAssetProvider.SiloCapabilities.HasFlag(ProviderRenderCapabilities.VectorImport).Should().BeFalse();

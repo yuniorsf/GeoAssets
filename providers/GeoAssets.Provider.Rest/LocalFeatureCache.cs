@@ -134,6 +134,17 @@ internal sealed class LocalFeatureCache
         }
     }
 
+    /// <summary>
+    /// Removes the feature if held and raises <see cref="FeatureDeleted"/> either way (XD01-494): a silo's feature drawn only
+    /// from its tiles is not held, but its tile copy must still be hidden once deleted.
+    /// </summary>
+    public void DeleteAndNotify(string id)
+    {
+        _features.Remove(id);
+        FeatureDeleted?.Invoke(this, id);
+        CollectionChanged?.Invoke(this, EventArgs.Empty);
+    }
+
     public void Clear()
     {
         _features.Clear();
