@@ -19,10 +19,21 @@ public abstract class LocalizedComponentBase : ComponentBase, IDisposable
 {
     [Inject] protected IJsonStringLocalizer L { get; set; } = null!;
 
-    protected override void OnInitialized()
+    private bool _subscribed;
+
+    /// <summary>
+    /// Subscribes once, before the first <c>OnInitialized</c> (XD01-488): a component that overrides
+    /// <c>OnInitialized</c> without calling the base still re-renders when the translations arrive.
+    /// </summary>
+    public override Task SetParametersAsync(ParameterView parameters)
     {
-        base.OnInitialized();
-        L.LocalizationChanged += OnLocalizationChanged;
+        if (!_subscribed)
+        {
+            L.LocalizationChanged += OnLocalizationChanged;
+            _subscribed = true;
+        }
+
+        return base.SetParametersAsync(parameters);
     }
 
     private void OnLocalizationChanged(object? sender, EventArgs e) =>
@@ -36,7 +47,10 @@ public abstract class LocalizedComponentBase : ComponentBase, IDisposable
 
     protected virtual void Dispose(bool disposing)
     {
-        if (disposing)
+        if (disposing && _subscribed)
+        {
             L.LocalizationChanged -= OnLocalizationChanged;
+            _subscribed = false;
+        }
     }
 }
