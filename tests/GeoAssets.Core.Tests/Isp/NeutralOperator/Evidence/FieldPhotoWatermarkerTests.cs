@@ -72,4 +72,38 @@ public class FieldPhotoWatermarkerTests
 
         distortion.Should().BeGreaterThan(0, "the watermark must visibly burn pixels, not just add metadata");
     }
+
+    // ── The embedded font (XD01-490) ──────────────────────────────────────────
+
+    [Fact]
+    public void WatermarkFont_IsTheEmbeddedDejaVuSans_WrittenOnceUnderItsContentHash()
+    {
+        var embedded = FieldPhotoWatermarkFont.ReadEmbedded();
+        var path = FieldPhotoWatermarkFont.FilePath;
+
+        embedded.Take(4).Should().Equal([0x00, 0x01, 0x00, 0x00], "it is a TrueType font");
+        File.ReadAllBytes(path).Should().Equal(embedded);
+        Path.GetFileName(path).Should().MatchRegex("^DejaVuSans-[0-9a-f]{16}\\.ttf$");
+        FieldPhotoWatermarkFont.FilePath.Should().Be(path, "the font is written once per process");
+    }
+
+    [Fact]
+    public void WatermarkFont_LicenseShipsNextToTheAssembly()
+    {
+        var license = Path.Combine(AppContext.BaseDirectory, "Evidence", "Fonts", "LICENSE-DejaVu.txt");
+
+        File.Exists(license).Should().BeTrue();
+        File.ReadAllText(license).Should().Contain("Bitstream Vera Fonts Copyright").And.Contain("DejaVu changes are in public domain");
+    }
+
+    [Fact]
+    public void BurnWatermark_DrawsTheSameTextWhateverTheHostsFonts()
+    {
+        var first = FieldPhotoWatermarker.BurnWatermark(CreateSyntheticPhotoBytes(), Metadata);
+        var second = FieldPhotoWatermarker.BurnWatermark(CreateSyntheticPhotoBytes(), Metadata);
+
+        using var firstImage = new MagickImage(first);
+        using var secondImage = new MagickImage(second);
+        firstImage.Compare(secondImage, ErrorMetric.Absolute).Should().Be(0, "one embedded font draws the same pixels every time");
+    }
 }
