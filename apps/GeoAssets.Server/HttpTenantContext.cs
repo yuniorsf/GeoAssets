@@ -1,5 +1,6 @@
 using GeoAssets.Core.Interfaces;
 using GeoAssets.Identity.Authentication;
+using GeoAssets.Identity.Authorization.Services;
 
 namespace GeoAssets.Server;
 
@@ -13,7 +14,10 @@ namespace GeoAssets.Server;
 ///
 /// A caller whose token carries no organization but whose identity record does — <paramref name="membership"/>, resolved
 /// only when <c>GeoAssets:Tenancy:OrganizationFromMembership</c> is on (XD01-471) — has that organization, exactly as if
-/// the token carried it.
+/// the token carried it. Both come from <see cref="ICallerOrganizationResolver"/> (XD01-492), the organization the
+/// authorization context and the resource checks use: <c>UseCallerMembershipOrganization</c> refuses a request whose token
+/// and identity record disagree before this is read, and records the membership. Unlike authorization, the data scope
+/// takes the membership only with that setting on.
 ///
 /// A caller whose token carries no organization (a <c>GeoAssets.ServiceCaller</c> service principal, or a message
 /// consumer with no user at all) resolves to the organization kernel code entered in <paramref name="organizationScope"/>

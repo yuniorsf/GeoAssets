@@ -34,6 +34,20 @@ public class RequireOrganizationAuthorizationHandlerTests
         Permissions = [],
     };
 
+    private static AuthorizationContext CtxFor(Guid? recordOrganizationId, CallerOrganization organization) => new()
+    {
+        User = new AppUser
+        {
+            ExternalObjectId = "oid",
+            CreatedAt = new DateTime(2026, 1, 15, 0, 0, 0, DateTimeKind.Utc),
+            OrganizationId = recordOrganizationId,
+        },
+        Roles = [],
+        Claims = [],
+        Permissions = [],
+        Organization = organization,
+    };
+
     private static RequireOrganizationAuthorizationHandler Sut(Func<AuthorizationContext> resolve) =>
         new(new FakeAuthorizationService(resolve));
 
@@ -63,6 +77,43 @@ public class RequireOrganizationAuthorizationHandlerTests
         // (this handler isn't consulted on the auth/token path), and only a request that
         // actually reaches an endpoint gated by this requirement gets denied.
         var handler = Sut(() => CtxFor(null));
+        var requirement = new RequireOrganizationRequirement();
+        var context = Context(requirement);
+
+        await handler.HandleAsync(context);
+
+        context.HasSucceeded.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task HandleRequirementAsync_TokenOrganizationWithoutARecordOrganization_Succeeds_XD01_492()
+    {
+        var handler = Sut(() => CtxFor(null, new CallerOrganization(Guid.NewGuid(), CallerOrganizationSource.Token)));
+        var requirement = new RequireOrganizationRequirement();
+        var context = Context(requirement);
+
+        await handler.HandleAsync(context);
+
+        context.HasSucceeded.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task HandleRequirementAsync_TokenAndRecordDisagree_DoesNotSucceed_XD01_492()
+    {
+        // The record names an organization, but the token names another: the caller has none.
+        var handler = Sut(() => CtxFor(Guid.NewGuid(), new CallerOrganization(null, CallerOrganizationSource.Mismatch)));
+        var requirement = new RequireOrganizationRequirement();
+        var context = Context(requirement);
+
+        await handler.HandleAsync(context);
+
+        context.HasSucceeded.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task HandleRequirementAsync_InactiveMemberResolvedToNone_DoesNotSucceed_XD01_492()
+    {
+        var handler = Sut(() => CtxFor(Guid.NewGuid(), CallerOrganization.None));
         var requirement = new RequireOrganizationRequirement();
         var context = Context(requirement);
 

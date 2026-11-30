@@ -693,4 +693,190 @@ public class GeoAuthorizationServiceTests
         ctx.RolesOn(HomeOrg).Should().Equal("Supervisor");
         ctx.PermissionsOn(HomeOrg).Should().Equal("serviceorders:read");
     }
+
+    // ── The caller's organization and its claim (XD01-492) ──────────────────
+
+    /// <summary>A Supervisor (<c>features:edit</c>) whose token names <paramref name="tokenOrganizationId"/>
+    /// (<see cref="Guid.Empty"/> = none) and whose identity record names <paramref name="recordOrganizationId"/>.</summary>
+    private static (GeoAuthorizationService Sut, FakePolicyRepository Policies) OrganizationSut(
+        Guid tokenOrganizationId, Guid? recordOrganizationId, IReadOnlyList<UserClaim>? storedClaims = null, bool isActive = true)
+    {
+        var user = ProvisionedUser("user-1");
+        user.OrganizationId = recordOrganizationId;
+        user.IsActive = isActive;
+        var roleRepo = new FakeRoleRepository();
+        roleRepo.AddRole("Supervisor", "features:edit");
+        var policies = new FakePolicyRepository();
+        var sut = new GeoAuthorizationService(
+            new FakeCurrentUserAccessor(new CurrentUser("user-1", "a@example.com", "Ada", ["Supervisor"], tokenOrganizationId)),
+            new FakeUserRepository(user),
+            new FakeUserClaimRepository(storedClaims ?? []),
+            policies,
+            roleRepo,
+            TimeProvider.System);
+        return (sut, policies);
+    }
+
+    private static string D(Guid organizationId) => organizationId.ToString("D", System.Globalization.CultureInfo.InvariantCulture);
+
+    private static IEnumerable<UserClaim> OrganizationClaims(AuthorizationContext ctx) =>
+        ctx.Claims.Where(c => string.Equals(c.Type, GeoClaimTypes.OrganizationId, StringComparison.OrdinalIgnoreCase));
+
+    private static AppPolicy OrganizationPolicy(Guid organizationId) => new()
+    {
+        Name         = "MembersOf" + D(organizationId),
+        Operator     = PolicyOperator.All,
+        Requirements = [new PolicyRequirement { Type = RequirementType.Claim, Value = GeoClaimTypes.OrganizationId, ClaimValue = D(organizationId) }],
+    };
+
+    [Fact]
+    public async Task TokenOrganization_IsTheCallersOrganization_AndProjectedAsItsClaim()
+    {
+        var (sut, _) = OrganizationSut(Coelba, recordOrganizationId: null);
+
+        var ctx = await sut.GetAuthorizationContextAsync();
+
+        ctx.Organization.Should().Be(new CallerOrganization(Coelba, CallerOrganizationSource.Token));
+        ctx.OrganizationId.Should().Be(Coelba);
+        var claim = OrganizationClaims(ctx).Should().ContainSingle().Subject;
+        claim.Type.Should().Be(GeoClaimTypes.OrganizationId);
+        claim.Value.Should().Be(D(Coelba));
+        claim.UserId.Should().Be(ctx.User.Id);
+    }
+
+    [Fact]
+    public async Task TokenOrganizationEqualToTheRecords_IsTheTokens_AndProjected()
+    {
+        var (sut, _) = OrganizationSut(HomeOrg, HomeOrg);
+
+        var ctx = await sut.GetAuthorizationContextAsync();
+
+        ctx.Organization.Should().Be(new CallerOrganization(HomeOrg, CallerOrganizationSource.Token));
+        OrganizationClaims(ctx).Should().ContainSingle().Which.Value.Should().Be(D(HomeOrg));
+    }
+
+    [Fact]
+    public async Task MembershipOrganization_IsTheCallersOrganization_AndProjectedAsItsClaim()
+    {
+        var (sut, _) = OrganizationSut(Guid.Empty, HomeOrg);
+
+        var ctx = await sut.GetAuthorizationContextAsync();
+
+        ctx.Organization.Should().Be(new CallerOrganization(HomeOrg, CallerOrganizationSource.Membership));
+        OrganizationClaims(ctx).Should().ContainSingle().Which.Value.Should().Be(D(HomeOrg));
+    }
+
+    [Fact]
+    public async Task TokenAndRecordDisagree_NoOrganization_AndNoClaim()
+    {
+        var (sut, _) = OrganizationSut(Coelba, HomeOrg);
+
+        var ctx = await sut.GetAuthorizationContextAsync();
+
+        ctx.Organization.Source.Should().Be(CallerOrganizationSource.Mismatch);
+        ctx.OrganizationId.Should().BeNull();
+        OrganizationClaims(ctx).Should().BeEmpty();
+        // Neither organization is home: the home roles stay where they were assigned, and no token moves them.
+        ctx.HasPermissionOn(HomeOrg, "features:edit").Should().BeFalse();
+        ctx.HasPermissionOn(Coelba, "features:edit").Should().BeFalse();
+        (await sut.HasClaimAsync(GeoClaimTypes.OrganizationId)).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task InactiveMemberWithoutATokenOrganization_NoOrganization_AndNoClaim()
+    {
+        var (sut, _) = OrganizationSut(Guid.Empty, HomeOrg, isActive: false);
+
+        var ctx = await sut.GetAuthorizationContextAsync();
+
+        ctx.Organization.Should().BeSameAs(CallerOrganization.None);
+        OrganizationClaims(ctx).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task StoredOrganizationClaim_IsDropped_AndReplacedByTheResolvedOne()
+    {
+        var stored = new List<UserClaim>
+        {
+            new() { Type = "GEOASSETS:Organization_Id", Value = D(ThirdOrg) },
+            new() { Type = GeoClaimTypes.OrganizationId, Value = D(Coelba) },
+            new() { Type = "zone", Value = "north" },
+        };
+        var (sut, _) = OrganizationSut(Guid.Empty, HomeOrg, stored);
+
+        var ctx = await sut.GetAuthorizationContextAsync();
+
+        OrganizationClaims(ctx).Should().ContainSingle().Which.Value.Should().Be(D(HomeOrg));
+        ctx.HasClaim(GeoClaimTypes.OrganizationId, D(ThirdOrg)).Should().BeFalse();
+        ctx.HasClaim(GeoClaimTypes.OrganizationId, D(Coelba)).Should().BeFalse();
+        ctx.HasClaim("zone", "north").Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task StoredOrganizationClaim_IsDropped_EvenWhenNothingResolves()
+    {
+        var stored = new List<UserClaim> { new() { Type = GeoClaimTypes.OrganizationId, Value = D(ThirdOrg) } };
+        var (sut, _) = OrganizationSut(Guid.Empty, recordOrganizationId: null, stored);
+
+        var ctx = await sut.GetAuthorizationContextAsync();
+
+        OrganizationClaims(ctx).Should().BeEmpty();
+        (await sut.HasClaimAsync(GeoClaimTypes.OrganizationId)).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task HasClaimAsync_OrganizationClaim_MatchesOnlyTheResolvedOrganization()
+    {
+        var (sut, _) = OrganizationSut(Coelba, recordOrganizationId: null);
+
+        (await sut.HasClaimAsync(GeoClaimTypes.OrganizationId, D(Coelba))).Should().BeTrue();
+        (await sut.HasClaimAsync(GeoClaimTypes.OrganizationId, D(Coelba).ToUpperInvariant())).Should().BeTrue();
+        (await sut.HasClaimAsync(GeoClaimTypes.OrganizationId)).Should().BeTrue();
+        (await sut.HasClaimAsync(GeoClaimTypes.OrganizationId, D(HomeOrg))).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task ClaimPolicyOnTheOrganization_HoldsForTheResolvedOrganizationOnly()
+    {
+        var (sut, policies) = OrganizationSut(Guid.Empty, HomeOrg);
+        policies.AddPolicy(OrganizationPolicy(HomeOrg));
+        policies.AddPolicy(OrganizationPolicy(Coelba));
+
+        (await sut.EvaluatePolicyAsync(OrganizationPolicy(HomeOrg).Name)).Should().BeTrue();
+        (await sut.EvaluatePolicyAsync(OrganizationPolicy(Coelba).Name)).Should().BeFalse();
+        (await sut.EvaluatePolicyAsync(OrganizationPolicy(HomeOrg))).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task ClaimPolicyOnTheOrganization_TokenOrganization_Holds()
+    {
+        var (sut, _) = OrganizationSut(Coelba, recordOrganizationId: null);
+
+        (await sut.EvaluatePolicyAsync(OrganizationPolicy(Coelba))).Should().BeTrue();
+        (await sut.EvaluatePolicyAsync(OrganizationPolicy(HomeOrg))).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task ClaimPolicyOnTheOrganization_Mismatch_HoldsForNeither()
+    {
+        var (sut, _) = OrganizationSut(Coelba, HomeOrg);
+
+        (await sut.EvaluatePolicyAsync(OrganizationPolicy(Coelba))).Should().BeFalse();
+        (await sut.EvaluatePolicyAsync(OrganizationPolicy(HomeOrg))).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task TokenOrganizationWithoutARecordOrganization_IsHomeForTheHomePermissions()
+    {
+        var (sut, _) = OrganizationSut(Coelba, recordOrganizationId: null);
+        IGeoAuthorizationService service = sut;
+
+        var ctx = await sut.GetAuthorizationContextAsync();
+
+        ctx.HasPermissionOn(Coelba, "features:edit").Should().BeTrue();
+        ctx.RolesOn(Coelba).Should().Equal("Supervisor");
+        ctx.HasPermissionOn(HomeOrg, "features:edit").Should().BeFalse();
+        (await service.HasPermissionOnAsync(Coelba, "features:edit")).Should().BeTrue();
+        (await service.IsInRoleOnAsync(Coelba, "Supervisor")).Should().BeTrue();
+    }
 }

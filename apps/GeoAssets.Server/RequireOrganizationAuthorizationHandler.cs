@@ -34,7 +34,9 @@ public sealed class RequireOrganizationAuthorizationHandler(
 
         var authContext = await authorizationService.GetAuthorizationContextAsync().ConfigureAwait(false);
 
-        if (authContext.User.OrganizationId is not null)
+        // XD01-492: the caller's organization as every other check sees it — a token claim counts, a token/membership
+        // mismatch does not.
+        if (authContext.OrganizationId is not null)
             context.Succeed(requirement);
     }
 }

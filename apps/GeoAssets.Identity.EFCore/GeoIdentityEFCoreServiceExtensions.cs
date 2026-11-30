@@ -54,6 +54,7 @@ public static class GeoIdentityEFCoreServiceExtensions
         services.AddScoped<IPendingInvitationRepository, EFPendingInvitationRepository>();
 
         services.AddScoped<IGeoAuthorizationService, GeoAuthorizationService>();
+        services.AddScoped<ICallerOrganizationResolver, CallerOrganizationResolver>();
 
         return services;
     }
