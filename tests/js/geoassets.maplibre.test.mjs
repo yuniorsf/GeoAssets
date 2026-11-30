@@ -8,7 +8,7 @@ import {
     fromMapLibreZoom, LIBRARIES, rasterTierOf, tileStyleInfo, withoutHiddenIds, tileBoundsOf, tileVertices, isTileSource,
     LOCAL_LIBRARIES, librariesFor, PACK_PROTOCOL, packTileTemplate, parsePackTileUrl, mvtLayerNames, packVectorLayers,
     toArrayBuffer, isRepeatedContextMenu, SILO_ID_PREFIX, isTenantDomain, tileSetKeyOf, scopedTileId, unscopeTileId,
-    scopeTileStyle, siloTilesScope, siloStyleUrl, tokenSetFor, createTileSet, isTileLayerOff
+    scopeTileStyle, siloTilesScope, siloStyleUrl, tokenSetFor, createTileSet, isTileLayerOff, wmsTokenScope
 } from '../../apps/GeoAssets.Shared/wwwroot/js/geoassets.maplibre.js';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -440,4 +440,18 @@ test('a hidden set takes every layer off, the raster one too; a shown set only i
     assert.equal(isTileLayerOff(set, vector, new Set()), false);
     assert.equal(isTileLayerOff(set, raster, new Set(['t'])), false);
     assert.equal(isTileLayerOff(set, vector, new Set(['t'])), true);
+});
+
+test('wmsTokenScope: the GetMap URL without its query; the kernel\'s WMS tiles get its token, its /tiles/ do not', () => {
+    assert.equal(wmsTokenScope('https://gw/wms'), 'https://gw/wms');
+    assert.equal(wmsTokenScope('https://gw/wms?map=x'), 'https://gw/wms');
+    assert.equal(wmsTokenScope('not a url'), null);
+
+    const kernel = { tokenScope: tokenScopeOf('https://gw/tiles/style.json') };
+    const wms = { tokenScope: wmsTokenScope('https://gw/wms') };
+    const tile = wmsTileUrl('https://gw/wms', {}).replace('{bbox-epsg-3857}', '0,0,1,1');
+    assert.ok(tile.includes('SRS=EPSG%3A3857'));
+    assert.equal(tokenSetFor([kernel, wms], tile), wms);
+    assert.equal(tokenSetFor([kernel, wms], 'https://gw/tiles/assets/v/1/2/3.mvt'), kernel);
+    assert.equal(tokenSetFor([kernel, wms], 'https://elsewhere/wms?SERVICE=WMS'), null);
 });

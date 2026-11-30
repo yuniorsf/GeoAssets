@@ -47,13 +47,24 @@ public sealed class PixelTransform
     /// edge (<see cref="Core.Rendering.WebMercator.Project(double, double)"/>).
     /// </summary>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="metersPerPixel"/> is not a positive finite number.</exception>
-    public static PixelTransform WebMercator(double originX, double originY, double metersPerPixel)
+    public static PixelTransform WebMercator(double originX, double originY, double metersPerPixel) =>
+        WebMercator(originX, originY, metersPerPixel, metersPerPixel);
+
+    /// <summary>
+    /// The Web Mercator plane at <paramref name="metersPerPixelX"/> across and <paramref name="metersPerPixelY"/> down —
+    /// what a WMS GetMap in EPSG:3857 draws when its box and image differ in aspect — with the image's top-left corner at
+    /// the projected point (<paramref name="originX"/>, <paramref name="originY"/>).
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">A resolution is not a positive finite number.</exception>
+    public static PixelTransform WebMercator(double originX, double originY, double metersPerPixelX, double metersPerPixelY)
     {
-        if (!double.IsFinite(metersPerPixel) || metersPerPixel <= 0)
-            throw new ArgumentOutOfRangeException(nameof(metersPerPixel), metersPerPixel, "The resolution must be a positive finite number.");
+        if (!double.IsFinite(metersPerPixelX) || metersPerPixelX <= 0)
+            throw new ArgumentOutOfRangeException(nameof(metersPerPixelX), metersPerPixelX, "The resolution must be a positive finite number.");
+        if (!double.IsFinite(metersPerPixelY) || metersPerPixelY <= 0)
+            throw new ArgumentOutOfRangeException(nameof(metersPerPixelY), metersPerPixelY, "The resolution must be a positive finite number.");
 
         return new PixelTransform(
-            lon => (float)((Core.Rendering.WebMercator.Project(lon, 0).X - originX) / metersPerPixel),
-            lat => (float)((originY - Core.Rendering.WebMercator.Project(0, lat).Y) / metersPerPixel));
+            lon => (float)((Core.Rendering.WebMercator.Project(lon, 0).X - originX) / metersPerPixelX),
+            lat => (float)((originY - Core.Rendering.WebMercator.Project(0, lat).Y) / metersPerPixelY));
     }
 }

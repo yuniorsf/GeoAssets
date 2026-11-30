@@ -156,4 +156,131 @@ public class ProviderConnectionMapRendererTests
         act.Should().NotThrow();
         map.FitCalls.Should().BeEmpty();
     }
+
+    [Fact]
+    public async Task ClearAll_TakesEveryWmsLayerOffTheMap_SoAReconnectedEntryLeavesNoOrphan()
+    {
+        // Regression: opening/discarding a Project empties the pool with ClearAll and reconnects its
+        // providers as new entries (new ids). The old entry's WMS layer used to stay drawn, and the pool
+        // panel's show/hide toggle — which only knows the new id — could never take it off the map.
+        var pool = new ProviderPool();
+        var map = new LayerRecordingMapInterop();
+        using var sut = Sut(pool, map, RealChain(map));
+        pool.Add("States", new FakeWmsLayerProvider());
+
+        pool.ClearAll();
+        var reconnected = pool.RestoreEntry("States", new FakeWmsLayerProvider(), 0, isOpen: true, isEnabled: true, isActive: true);
+        // What the pool panel's hide toggle does for the entry it lists.
+        pool.Disable(reconnected.Id);
+        await new WmsMapLayerRenderer(map).RemoveAsync(MapLayerRenderRequest.For("my-map", reconnected));
+
+        var drawn = map.WmsAdds.Select(a => (a.DivId, a.LayerId)).ToList();
+        drawn.Should().HaveCount(2);
+        drawn.Except(map.WmsRemoves).Should().BeEmpty("no WMS layer may stay on the map once its entry is hidden");
+    }
+
+    [Fact]
+    public void ClearAll_TakesTheRemovedWmsLayerOff_BeforeItsReplacementIsDrawn()
+    {
+        var pool = new ProviderPool();
+        var map = new LayerRecordingMapInterop();
+        using var sut = Sut(pool, map, RealChain(map));
+        var before = pool.Add("States", new FakeWmsLayerProvider());
+
+        pool.ClearAll();
+        pool.RestoreEntry("States", new FakeWmsLayerProvider(), 0, isOpen: true, isEnabled: true, isActive: true);
+
+        map.WmsRemoves.Should().ContainSingle().Which.Should().Be(("my-map", before.Id.ToString()));
+        map.WmsAdds.Should().HaveCount(2);
+    }
+
+    [Fact]
+    public void RestoreEntry_Hidden_IsNotDrawn()
+    {
+        // A Project saved with an entry switched off reconnects it disabled: drawing it anyway put a
+        // layer on the map that the panel showed as hidden.
+        var pool = new ProviderPool();
+        var map = new LayerRecordingMapInterop();
+        using var sut = Sut(pool, map, RealChain(map));
+
+        pool.RestoreEntry("States", new FakeWmsLayerProvider(), 0, isOpen: true, isEnabled: false, isActive: true);
+        pool.RestoreEntry("Closed", new FakeWmsLayerProvider(), 1, isOpen: false, isEnabled: true, isActive: false);
+
+        map.WmsAdds.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void EntryRemoved_VectorEntry_TouchesNothing()
+    {
+        // Discrete features are dropped by the map's own next render; removing them here by id could
+        // erase the same features a reconnected entry just drew.
+        var pool = new ProviderPool();
+        var map = new LayerRecordingMapInterop();
+        using var sut = Sut(pool, map, RealChain(map));
+        pool.Add("Local", new FakeLayerProvider(NewFeature()));
+
+        pool.ClearAll();
+
+        map.RemovedFeatures.Should().BeEmpty();
+        map.WmsRemoves.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task EntryRemoved_WhileADrawIsPending_RemovesOnlyAfterTheDrawCompletes()
+    {
+        var pool = new ProviderPool();
+        var map = new LayerRecordingMapInterop();
+        var renderer = new GatedTileRenderer();
+        using var sut = Sut(pool, map, new ProviderMapLayerRendererChain([renderer]));
+
+        var entry = pool.Add("States", new FakeWmsLayerProvider());
+        pool.ClearAll();
+
+        renderer.Events.Should().Equal("render-start");
+        renderer.Release.SetResult();
+        await renderer.Removed.Task.WaitAsync(Patience);
+
+        renderer.Events.Should().Equal("render-start", "render-end", $"remove:{entry.Id}");
+    }
+
+    [Fact]
+    public void Dispose_UnsubscribesFromEntryRemoved()
+    {
+        var pool = new ProviderPool();
+        var map = new LayerRecordingMapInterop();
+        var sut = Sut(pool, map, RealChain(map));
+        pool.Add("States", new FakeWmsLayerProvider());
+
+        sut.Dispose();
+        pool.ClearAll();
+
+        map.WmsRemoves.Should().BeEmpty();
+    }
+
+    /// <summary>A tile renderer whose draw waits on <see cref="Release"/>, recording the order of its calls.</summary>
+    private sealed class GatedTileRenderer : IProviderMapLayerRenderer
+    {
+        public List<string> Events { get; } = [];
+        public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource Removed { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public bool ClearedWithFeatures => false;
+        public bool CanRender(IAssetProvider provider) => true;
+
+        public async Task<int> RenderAsync(MapLayerRenderRequest request, CancellationToken cancellationToken = default)
+        {
+            lock (Events) Events.Add("render-start");
+            await Release.Task;
+            lock (Events) Events.Add("render-end");
+            return 0;
+        }
+
+        public Task RemoveAsync(MapLayerRenderRequest request, CancellationToken cancellationToken = default)
+        {
+            lock (Events) Events.Add($"remove:{request.Entry.Id}");
+            Removed.TrySetResult();
+            return Task.CompletedTask;
+        }
+
+        public Task<int> RenderViewportAsync(MapLayerRenderRequest request, ViewportQuery viewport, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+    }
 }

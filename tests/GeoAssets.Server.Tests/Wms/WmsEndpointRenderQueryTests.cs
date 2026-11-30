@@ -250,6 +250,114 @@ public sealed class WmsEndpointRenderQueryTests
         host.Query.Infos.Should().ContainSingle().Which.MaxCount.Should().Be(1);
     }
 
+    // ── EPSG:3857 (the grid MapLibre asks a raster source of) ─────────────────
+
+    /// <summary>A MapLibre raster tile's GetMap: z/x/y's Web Mercator box ({bbox-epsg-3857}), 256 px.</summary>
+    private static Uri MercatorTileUri(int z, int x, int y, string request = "REQUEST=GetMap&FORMAT=image/png&TRANSPARENT=TRUE", string srsKey = "SRS", string srs = "EPSG:3857")
+    {
+        var size = 2 * WebMercator.HalfWorldSize / Math.Pow(2, z);
+        var minX = -WebMercator.HalfWorldSize + (x * size);
+        var maxY = WebMercator.HalfWorldSize - (y * size);
+        return new Uri(string.Create(
+            CultureInfo.InvariantCulture,
+            $"/wms?SERVICE=WMS&VERSION=1.1.1&{request}&LAYERS=geoassets:feature&{srsKey}={srs}&BBOX={minX},{maxY - size},{minX + size},{maxY}&WIDTH=256&HEIGHT=256"),
+            UriKind.Relative);
+    }
+
+    [Theory]
+    [InlineData("SRS", "EPSG:3857")]
+    [InlineData("CRS", "EPSG:3857")]
+    [InlineData("SRS", "epsg:900913")]
+    public async Task GetMap_WebMercatorBox_AsksForItsLonLatBox_AtTheTilesZoom(string srsKey, string srs)
+    {
+        await using var host = await HostAsync();
+
+        // Tile 5/11/17 covers part of north-eastern Brazil.
+        using var response = await host.Client.GetAsync(MercatorTileUri(5, 11, 17, srsKey: srsKey, srs: srs));
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var (bbox, options) = host.Query.Renders.Should().ContainSingle().Subject;
+        var expected = TileAddressBox(5, 11, 17);
+        bbox.MinLon.Should().BeApproximately(expected.MinLon, 1e-9);
+        bbox.MaxLon.Should().BeApproximately(expected.MaxLon, 1e-9);
+        bbox.MinLat.Should().BeApproximately(expected.MinLat, 1e-9);
+        bbox.MaxLat.Should().BeApproximately(expected.MaxLat, 1e-9);
+        options.Zoom.Should().Be(5, "a 256 px tile of zoom z spans the world's width / 2^z, as a Leaflet tile of zoom z");
+    }
+
+    [Fact]
+    public async Task GetMap_WebMercatorBox_PaintsAFeatureAtItsProjectedPixel()
+    {
+        await using var host = await HostAsync();
+        // Tile 5/11/17's projected centre, in degrees.
+        var box = TileAddressBox(5, 11, 17);
+        var (_, northY) = WebMercator.Project(0, box.MaxLat);
+        var (_, southY) = WebMercator.Project(0, box.MinLat);
+        var midLat = WebMercator.Unproject(0, (northY + southY) / 2).Latitude;
+        host.Query.Features.Add(new RenderableFeature("pole", "Pole", "type", new GeoPoint((box.MinLon + box.MaxLon) / 2, midLat), "#ff0000"));
+
+        using var response = await host.Client.GetAsync(MercatorTileUri(5, 11, 17));
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        using var bitmap = SKBitmap.Decode(await response.Content.ReadAsByteArrayAsync());
+        var painted = bitmap.GetPixel(128, 128);
+        painted.Alpha.Should().BeGreaterThan(0, "the tile's projected centre is its middle pixel — not the middle latitude's");
+        painted.Red.Should().BeGreaterThan(200);
+        bitmap.GetPixel(5, 5).Alpha.Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData("0,0,0,100")]
+    [InlineData("100,0,0,100")]
+    public async Task GetMap_WebMercatorBoxWithoutArea_IsABadRequest(string bbox)
+    {
+        await using var host = await HostAsync();
+
+        using var response = await host.Client.GetAsync(new Uri($"/wms?SERVICE=WMS&REQUEST=GetMap&SRS=EPSG:3857&BBOX={bbox}&WIDTH=256&HEIGHT=256", UriKind.Relative));
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        host.Query.Renders.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task GetFeatureInfo_WebMercatorBox_AsksAroundTheClickedPixelsLonLat()
+    {
+        await using var host = await HostAsync();
+
+        using var response = await host.Client.GetAsync(MercatorTileUri(5, 11, 17, "REQUEST=GetFeatureInfo&I=128&J=128"));
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var box = TileAddressBox(5, 11, 17);
+        var (west, north) = WebMercator.Project(box.MinLon, box.MaxLat);
+        var (east, south) = WebMercator.Project(box.MaxLon, box.MinLat);
+        var click = WebMercator.Unproject((west + east) / 2, (north + south) / 2);
+        var asked = host.Query.Infos.Should().ContainSingle().Subject.Bbox;
+        ((asked.MinLon + asked.MaxLon) / 2).Should().BeApproximately(click.Longitude, 1e-6);
+        ((asked.MinLat + asked.MaxLat) / 2).Should().BeApproximately(click.Latitude, 0.01);
+        asked.MinLat.Should().BeLessThan(click.Latitude);
+        asked.MaxLat.Should().BeGreaterThan(click.Latitude);
+    }
+
+    [Fact]
+    public async Task GetCapabilities_OffersEpsg3857AlongsideEpsg4326()
+    {
+        await using var host = await HostAsync();
+
+        using var response = await host.Client.GetAsync(new Uri("/wms?SERVICE=WMS&REQUEST=GetCapabilities", UriKind.Relative));
+
+        var xml = await response.Content.ReadAsStringAsync();
+        xml.Should().Contain("<SRS>EPSG:4326</SRS>").And.Contain("<SRS>EPSG:3857</SRS>");
+    }
+
+    /// <summary>The longitude/latitude box of the Web Mercator tile z/x/y.</summary>
+    private static BoundingBox TileAddressBox(int z, int x, int y)
+    {
+        var size = 2 * WebMercator.HalfWorldSize / Math.Pow(2, z);
+        var minX = -WebMercator.HalfWorldSize + (x * size);
+        var maxY = WebMercator.HalfWorldSize - (y * size);
+        return WebMercator.Unproject(new MercatorBounds(minX, maxY - size, minX + size, maxY));
+    }
+
     [Theory]
     [InlineData("REQUEST=GetMap&FORMAT=image/png")]
     [InlineData("REQUEST=GetFeatureInfo&I=10&J=10")]

@@ -13,6 +13,7 @@ public sealed class ProviderPool : IProviderPool
 
     public event EventHandler? Changed;
     public event EventHandler<ProviderEntry>? EntryAdded;
+    public event EventHandler<ProviderEntry>? EntryRemoved;
 
     public IReadOnlyList<ProviderEntry> All    => _entries;
     public ProviderEntry                Active => _entries.First(e => e.IsActive);
@@ -159,12 +160,16 @@ public sealed class ProviderPool : IProviderPool
         if (entry is null || entry.IsActive) return;
         _entries.Remove(entry);
         Changed?.Invoke(this, EventArgs.Empty);
+        EntryRemoved?.Invoke(this, entry);
     }
 
     public void ClearAll()
     {
+        ProviderEntry[] removed = [.. _entries];
         _entries.Clear();
         Changed?.Invoke(this, EventArgs.Empty);
+        foreach (var entry in removed)
+            EntryRemoved?.Invoke(this, entry);
     }
 
     private ProviderEntry? Find(Guid id) => _entries.FirstOrDefault(e => e.Id == id);

@@ -651,6 +651,54 @@ public class ProviderPoolTests
         act.Should().NotThrow();
     }
 
+    [Fact]
+    public void ClearAll_FiresEntryRemovedForEveryEntry_AfterTheyAreGone()
+    {
+        // A WMS tile layer is keyed by its entry's id: a Project open/discard empties the pool and
+        // reconnects as new entries, so the map has to hear which ids went or their layers stay drawn.
+        var sut = new ProviderPool();
+        var a = sut.Add("A", Provider());
+        var b = sut.Add("B", Provider());
+        sut.SetActive(a.Id);
+        var removed = new List<ProviderEntry>();
+        var poolSizes = new List<int>();
+        sut.EntryRemoved += (_, entry) => { removed.Add(entry); poolSizes.Add(sut.All.Count); };
+
+        sut.ClearAll();
+
+        removed.Should().Equal(a, b);
+        poolSizes.Should().OnlyContain(count => count == 0);
+    }
+
+    [Fact]
+    public void Remove_FiresEntryRemovedWithTheRemovedEntry()
+    {
+        var sut = new ProviderPool();
+        sut.Add("A", Provider());
+        var b = sut.Add("B", Provider());
+        ProviderEntry? received = null;
+        sut.EntryRemoved += (_, entry) => received = entry;
+
+        sut.Remove(b.Id);
+
+        received.Should().BeSameAs(b);
+    }
+
+    [Fact]
+    public void Remove_ActiveOrUnknownEntry_DoesNotFireEntryRemoved()
+    {
+        var sut = new ProviderPool();
+        var a = sut.Add("A", Provider());
+        sut.SetActive(a.Id);
+        var fired = 0;
+        sut.EntryRemoved += (_, _) => fired++;
+
+        sut.Remove(a.Id);
+        sut.Remove(Guid.NewGuid());
+
+        fired.Should().Be(0);
+    }
+
     // ── ToPersistedEntries ────────────────────────────────────────────────────
 
     [Fact]

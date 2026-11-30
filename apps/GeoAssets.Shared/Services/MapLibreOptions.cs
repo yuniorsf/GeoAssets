@@ -9,9 +9,9 @@ namespace GeoAssets.Shared.Services;
 /// <b>What the MapLibre mode does not do as the Leaflet modes do</b> — each degrades explicitly (a one-time
 /// <c>console.warn</c> naming the call) and never throws:
 /// <list type="bullet">
-///   <item><c>AddWmsLayerAsync</c> requests EPSG:3857 tiles (<c>{bbox-epsg-3857}</c>), the only grid MapLibre draws; a WMS
-///   layer of this app's own server (under <see cref="ApiScopeRoutes.BaseUrl"/>), which answers EPSG:4326 only, is not
-///   drawn — the kernel's features come from <c>/tiles/style.json</c> instead.</item>
+///   <item><c>AddWmsLayerAsync</c> requests EPSG:3857 tiles (<c>{bbox-epsg-3857}</c>), the only grid MapLibre draws — this
+///   app's own WMS answers that grid too, with the caller's token asked of <c>GetTileAccessFromJs</c> as in the Leaflet
+///   modes; a WMS layer with a tenant domain (a distributor silo's) is not drawn.</item>
 ///   <item>A resolved style's <c>IconUrl</c> is drawn as the circle of its color (no sprite or image is loaded).</item>
 ///   <item>Feature states and the highlight change color, opacity and width only, as in WebGL mode.</item>
 ///   <item>Reference layers draw no labels (the style has no glyphs).</item>

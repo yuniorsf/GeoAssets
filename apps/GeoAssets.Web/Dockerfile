@@ -29,6 +29,8 @@ FROM nginxinc/nginx-unprivileged:1.31.7-alpine@sha256:b5047b9b76845eac124358373c
 # GeoAssetsIpBillingServer:ApiScope) come from the environment too, since the image never contains the git-ignored
 # appsettings.Local.json (and Production doesn't read it); they default to appsettings.json's placeholders (the
 # IP-billing scope to blank, i.e. the kernel's scope), so an unconfigured container fails sign-in visibly.
+# GEOASSETS_MAP_RENDER_MODE is MapInterop:RenderMode — MapLibre by default in the container (the kernel's tiles, and its
+# WMS in EPSG:3857); Leaflet, Canvas or WebGL to draw with Leaflet instead.
 COPY --from=build --chown=101:101 /app/site/ /usr/share/nginx/
 COPY apps/GeoAssets.Web/nginx.conf /etc/nginx/conf.d/default.conf
 COPY apps/GeoAssets.Web/appsettings.Production.json.template /etc/nginx/templates/appsettings.Production.json.template
@@ -40,7 +42,8 @@ ENV NGINX_ENVSUBST_OUTPUT_DIR=/usr/share/nginx/html \
     GEOASSETS_CIAM_AUTHORITY=https://YOUR_TENANT_SUBDOMAIN.ciamlogin.com/YOUR_CIAM_TENANT_ID \
     GEOASSETS_CIAM_CLIENT_ID=YOUR_WEB_CLIENT_ID \
     GEOASSETS_API_SCOPE=api://YOUR_SERVER_API_CLIENT_ID/access_as_user \
-    GEOASSETS_IPBILLING_API_SCOPE=
+    GEOASSETS_IPBILLING_API_SCOPE= \
+    GEOASSETS_MAP_RENDER_MODE=MapLibre
 EXPOSE 8080
 USER 101
 # nginx's graceful shutdown signal (SIGTERM is its fast shutdown), the same as the base image's.
