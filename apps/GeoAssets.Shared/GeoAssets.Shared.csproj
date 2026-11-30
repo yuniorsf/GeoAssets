@@ -28,4 +28,24 @@
     <AdditionalFiles Include="$(MSBuildThisFileDirectory)..\..\BannedSymbols.Browser.txt" Visible="false" />
   </ItemGroup>
 
+  <!-- XD01-487: geoassets.maplibre.js's content hash, compiled in as MapLibreModuleVersion.Hash, so the Web imports the
+       module at ?v=<hash> and a browser fetches it again exactly when it changed. Rewritten only when the hash changes. -->
+  <Target Name="GenerateMapLibreModuleVersion" BeforeTargets="CoreCompile">
+    <PropertyGroup>
+      <_MapLibreModuleVersionFile>$(IntermediateOutputPath)MapLibreModuleVersion.g.cs</_MapLibreModuleVersionFile>
+    </PropertyGroup>
+    <GetFileHash Files="$(MSBuildThisFileDirectory)wwwroot/js/geoassets.maplibre.js" Algorithm="SHA256" HashEncoding="hex">
+      <Output TaskParameter="Hash" PropertyName="_MapLibreModuleHash" />
+    </GetFileHash>
+    <ItemGroup>
+      <_MapLibreModuleVersionLine Include="// &lt;auto-generated/&gt;" />
+      <_MapLibreModuleVersionLine Include="namespace GeoAssets.Shared.Services { internal static class MapLibreModuleVersion { internal const string Hash = &quot;$(_MapLibreModuleHash.Substring(0, 16).ToLowerInvariant())&quot;%3B } }" />
+    </ItemGroup>
+    <WriteLinesToFile File="$(_MapLibreModuleVersionFile)" Lines="@(_MapLibreModuleVersionLine)" Overwrite="true" WriteOnlyWhenDifferent="true" />
+    <ItemGroup>
+      <Compile Include="$(_MapLibreModuleVersionFile)" />
+      <FileWrites Include="$(_MapLibreModuleVersionFile)" />
+    </ItemGroup>
+  </Target>
+
 </Project>

@@ -111,6 +111,14 @@ public sealed class MapLibreOptions
     /// </summary>
     public bool LongPressContextMenu { get; set; }
 
+    /// <summary>
+    /// Whether <c>geoassets.maplibre.js</c> is imported at <c>?v=</c> its content hash
+    /// (<see cref="MapInteropService.MapLibreModuleSpecifier"/>, XD01-487), so a browser that cached a previous build's
+    /// module fetches the new one on the first load after a deploy. On by default (the Web). MAUI turns it off: its
+    /// BlazorWebView serves no file at a URL with a query string, and its files come with the app.
+    /// </summary>
+    public bool VersionedModuleUrl { get; set; } = true;
+
     /// <summary>Throws when an interval is negative.</summary>
     public static void EnsureValid(MapLibreOptions options)
     {

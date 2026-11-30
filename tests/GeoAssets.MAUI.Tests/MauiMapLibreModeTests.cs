@@ -143,6 +143,22 @@ public sealed class MauiMapLibreModeTests : IDisposable
         chain.Resolve(new ValidatingAssetProvider(pack)).Should().BeOfType<LocalVectorTileMapLayerRenderer>();
     }
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData("true")]
+    [InlineData("false")]
+    public async Task MapLibre_NeverVersionsTheModuleUrl_BlazorWebViewServesNoFileAtAQueryString(string? configured)
+    {
+        var configuration = configured is null
+            ? Configuration(("MapInterop:RenderMode", "MapLibre"))
+            : Configuration(("MapInterop:RenderMode", "MapLibre"), ("MapInterop:MapLibre:VersionedModuleUrl", configured));
+
+        await using var provider = Compose(configuration);
+        await using var scope = provider.CreateAsyncScope();
+
+        scope.ServiceProvider.GetRequiredService<IOptions<MapInteropOptions>>().Value.MapLibre.VersionedModuleUrl.Should().BeFalse();
+    }
+
     [Fact]
     public async Task MapLibre_KeepsWhatIsConfigured()
     {

@@ -15,7 +15,9 @@ namespace GeoAssets.MAUI.Extensions;
 ///   (<see cref="MapLibreHostPage"/>);</item>
 ///   <item>MapLibre and terra-draw load from the copies bundled under <c>wwwroot/</c><see cref="LibraryBaseUrl"/>
 ///   (<see cref="MapLibreOptions.LibraryBaseUrl"/>), unless configured otherwise, and a long press opens a feature's
-///   context menu (<see cref="MapLibreOptions.LongPressContextMenu"/>) unless configured off;</item>
+///   context menu (<see cref="MapLibreOptions.LongPressContextMenu"/>) unless configured off; the module is imported
+///   without the Web's <c>?v=</c> (<see cref="MapLibreOptions.VersionedModuleUrl"/> off, always — BlazorWebView serves no
+///   file at a URL with a query string, XD01-487);</item>
 ///   <item><see cref="MapInteropService"/> is also registered as <see cref="IMapTileLayerInterop"/> — the kernel's entry is
 ///   drawn from its tiles (<c>HybridLodMapLayerRenderer</c>) — and as <see cref="IMapLocalVectorTileLayerInterop"/> — an
 ///   offline vector pack is drawn from its tiles (<c>LocalVectorTileMapLayerRenderer</c>).</item>
@@ -53,6 +55,7 @@ internal static class MauiMapLibreServiceCollectionExtensions
             o.MapLibre ??= new MapLibreOptions();
             if (string.IsNullOrWhiteSpace(o.MapLibre.LibraryBaseUrl)) o.MapLibre.LibraryBaseUrl = LibraryBaseUrl;
             if (!longPressConfigured) o.MapLibre.LongPressContextMenu = true;
+            o.MapLibre.VersionedModuleUrl = false;
         });
 
         services.AddScoped<IMapTileLayerInterop>(sp => sp.GetRequiredService<MapInteropService>());
