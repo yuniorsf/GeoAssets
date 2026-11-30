@@ -360,6 +360,9 @@ Through the gateway, add `--tenant-domain coelba.local` and use `--kernel-url ht
 `<scope-prefix>/<region>/<layer>` (for example `coelba/METROPOLITANA/REDE_MT`). Keep one `--scope-prefix` per company.
 Import the other regions one `--regions` value at a time, each with its own `--import-id`.
 
+After the last import, calibrate the silo's tiles and apply the result: see **Apply a calibration** and **When to
+calibrate again** under [From the silo's own tiles](#from-the-silos-own-tiles-xd01-482-xd01-483-xd01-484).
+
 ## View the network: WMS (QGIS) and the map
 
 Every imported feature belongs to the company's organization, and a caller sees only its organization's features plus
@@ -438,14 +441,16 @@ The entry is read-only. Its REST calls carry `X-Tenant-Domain`, and it loads no 
   is MapLibre-only by decision (XD01-485): no raster tier is forced for the Leaflet split, whose code path only uses a
   raster tier when the calibration itself recommends one.
 
-Measured on COELBA in `docs/perf/XD01-485-silo-hybrid-tiles.md`. Calibrate the silo's LOD thresholds
-(`/silos/{d}/tiles/lod-calibration`, XD01-439) before relying on low-zoom tiles: with the default policy, z8 tiles are
-heavy.
+Measured on COELBA in `docs/perf/XD01-485-silo-hybrid-tiles.md` and on CEMAR in
+`docs/perf/XD01-485-cemar-silo-tiles.md`. Calibrate the silo's LOD thresholds (`/silos/{d}/tiles/lod-calibration`,
+XD01-439) before relying on low-zoom tiles. With the default policy, COELBA's z8 tiles are heavy, and CEMAR draws
+nothing state-wide.
 
 **Apply a calibration.**
 
 1. Call `GET /silos/coelba.local/tiles/lod-calibration` with a token that has `features:read` and
-   `organizations:edit`.
+   `organizations:edit`. Use the token of a user in the company's organization: the calibration measures only the
+   caller's own organization, so a `GeoAssets.ServiceCaller` token measures nothing.
 2. Its `configuration` lists keys such as `GeoAssets:Tiles:Lod:Layers:<assetTypeId>:VectorFromZoom`. Write each one as
    an environment variable in `deploy/distributor-silo/coelba.tiles.env`, with `__` for `:`, for example
    `GeoAssets__Tiles__Lod__Layers__<id>__VectorFromZoom=12`.
@@ -454,6 +459,21 @@ heavy.
 The compose file loads `${COMPANY}.tiles.env` into the container when it exists. It is git-ignored, like every `*.env`
 here. The silo env file itself only fills the compose file's `${…}`, so a `GeoAssets__Tiles__…` line there never reaches
 the kernel. An invalid threshold or an unknown key stops the kernel at startup.
+
+**When to calibrate again.** The thresholds follow how densely each asset type fills a tile, which changes only when
+the data changes shape. There is no need to run the calibration on a schedule. Run it again, and apply what changed,
+after:
+
+- **An import:** a new region, or any large load. For example, CEMAR's network fits in a few tiles today; once the rest
+  of Maranhão is imported, its low-zoom densities change completely.
+- **A new asset type gets features.** Thresholds are keyed by asset type id, so a type missing from
+  `<company>.tiles.env` stays on the default policy.
+- **A change to the tile budgets or LOD defaults** (`GeoAssets:Tiles:Calibration:*`, the per-tile limits). The
+  recommendations are computed against them.
+
+Day-to-day edits, a silo recreate and an image upgrade need no new calibration: the thresholds stay in
+`<company>.tiles.env`. Checking for drift costs little (8 s on CEMAR, 32 s on COELBA) and only reads data. Every asset
+type in the answer carries `changed`, and when none is `true` the applied thresholds still fit.
 
 ## Add the next company (CEMAR, CEPISA)
 
@@ -468,6 +488,7 @@ docker compose -f deploy/distributor-silo/docker-compose.yaml --env-file deploy/
 echo 'Destinations__GeoAssets__Silos__cemar.local=http://geoasset-server-cemar:8080' >> deploy/distributor-silo/gateway-silos.env
 docker compose -f deploy/server/docker-compose.yaml up -d --no-deps gateway
 # then the organization (slug cemar) on http://127.0.0.1:8181, and the CLI with that port and organization id
+# last, after the import: calibrate (see "Apply a calibration") into deploy/distributor-silo/cemar.tiles.env
 ```
 
 | Company | `COMPANY` | `SILO_PORT` | Tenant domain | Profile (`--profile`) |
