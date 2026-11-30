@@ -29,10 +29,15 @@ namespace GeoAssets.Provider.Rest;
 /// its own tiles: its client sends <see cref="Core.Providers.TenantDomain.Header"/> on every request, it never loads the
 /// catalog (a silo answers <c>GET features</c> of a large organization with <c>422 catalog.enumeration-limit</c>) — only
 /// the asset types, layers and layer rules its features are styled with, the features themselves coming one bounded
-/// <c>features/bounds</c> page per viewport — and it drops every write, sending nothing to the silo, as a WFS entry does.
-/// It declares <see cref="SiloCapabilities"/>.
+/// <c>features/bounds</c> page per viewport. It edits only what the silo's <c>write-access</c> answer allows (XD01-494,
+/// <see cref="WriteAccess"/>, read at connect): then it declares <see cref="ProviderRenderCapabilities.InteractiveEditing"/>
+/// on top of <see cref="SiloCapabilities"/>, its single-feature writes are confirmed and rolled back when refused
+/// (<see cref="IConfirmedFeatureWriter"/>), and a feature is read whole by id (<see cref="IRemoteFeatureReader"/>). Every
+/// other write — bulk adds, loads, clears, asset types, layers, layer rules — it still drops, sending nothing, and it never
+/// declares <see cref="ProviderRenderCapabilities.VectorImport"/>.
 /// </summary>
-public sealed class RestAssetProvider : IAssetProvider, ISyncProvider, IProviderCapabilities, IRemoteAssetProvider, IDisposable
+public sealed partial class RestAssetProvider : IAssetProvider, ISyncProvider, IProviderCapabilities, IRemoteAssetProvider,
+    IConfirmedFeatureWriter, IRemoteFeatureReader, ISiloWriteAccessSource, IDisposable
 {
     /// <summary>What a GeoAssets server's features can be drawn as and do (XD01-436).</summary>
     public const ProviderRenderCapabilities Capabilities =
@@ -40,7 +45,9 @@ public sealed class RestAssetProvider : IAssetProvider, ISyncProvider, IProvider
         | ProviderRenderCapabilities.VectorTiles
         | ProviderRenderCapabilities.HybridLod;
 
-    /// <summary>What a distributor silo's entry declares (XD01-484): <see cref="Capabilities"/> without editing or import.</summary>
+    /// <summary>What a distributor silo's entry declares (XD01-484): <see cref="Capabilities"/> without editing or import —
+    /// plus <see cref="ProviderRenderCapabilities.InteractiveEditing"/> when its <see cref="WriteAccess"/> allows a write
+    /// (XD01-494).</summary>
     public const ProviderRenderCapabilities SiloCapabilities =
         Capabilities & ~(ProviderRenderCapabilities.InteractiveEditing | ProviderRenderCapabilities.VectorImport);
 
@@ -71,7 +78,10 @@ public sealed class RestAssetProvider : IAssetProvider, ISyncProvider, IProvider
         _tenantDomain = tenantDomain;
     }
 
-    public ProviderRenderCapabilities RenderCapabilities => IsSilo ? SiloCapabilities : Capabilities;
+    public ProviderRenderCapabilities RenderCapabilities =>
+        !IsSilo ? Capabilities
+        : CanWriteSomething ? SiloCapabilities | ProviderRenderCapabilities.InteractiveEditing
+        : SiloCapabilities;
 
     public Uri? BaseAddress => _http.BaseAddress;
 
@@ -117,6 +127,7 @@ public sealed class RestAssetProvider : IAssetProvider, ISyncProvider, IProvider
         var rules    = await _http.GetFromJsonAsync<LayerRule[]> ("layer-rules", _opts, ct).ConfigureAwait(false) ?? [];
 
         _cache.LoadAll(features);
+        if (IsSilo) await RefreshWriteAccessAsync(ct).ConfigureAwait(false);
         // Every server type the cache lacks, built-in ones included: a seeded type such as the pole carries the roles
         // that resolve an order type's targets on the client (XD01-368). The generic defaults the cache already holds
         // are not added twice.
@@ -131,7 +142,7 @@ public sealed class RestAssetProvider : IAssetProvider, ISyncProvider, IProvider
 
     // ── Reads — served from local cache ───────────────────────────────────
 
-    public GeoFeature?                              GetById(string id)                              => _cache.GetById(id);
+    public GeoFeature?                              GetById(string id)                              => Local(id);
     public IReadOnlyList<GeoFeature>                GetAll()                                        => _cache.GetAll();
     public IReadOnlyList<GeoFeature>                GetByAssetType(string assetTypeId)             => _cache.GetByAssetType(assetTypeId);
     public IReadOnlyList<GeoFeature>                Search(string query)                            => _cache.Search(query);
@@ -285,12 +296,16 @@ public sealed class RestAssetProvider : IAssetProvider, ISyncProvider, IProvider
     public IReadOnlyList<Layer>                     GetLayers()                                     => _cache.GetLayers();
     public IReadOnlyList<LayerRule>                 GetLayerRules(Guid assetTypeId)                 => _cache.GetLayerRules(assetTypeId);
 
-    // ── Writes — cache-first + fire-and-forget HTTP sync (a silo's entry drops them, XD01-484) ──
+    // ── Writes — cache-first + fire-and-forget HTTP sync (a silo's entry: confirmed single-feature writes only, XD01-494) ──
 
     public void Add(GeoFeature feature)
     {
         ArgumentNullException.ThrowIfNull(feature);
-        if (IsSilo) return;
+        if (IsSilo)
+        {
+            if (MayWrite(FeatureWriteKind.Add, feature)) _ = AddAsync(feature);
+            return;
+        }
         _cache.Add(feature);
         _ = _http.PostAsJsonAsync("features", feature, _opts);
     }
@@ -298,7 +313,11 @@ public sealed class RestAssetProvider : IAssetProvider, ISyncProvider, IProvider
     public void Update(GeoFeature feature)
     {
         ArgumentNullException.ThrowIfNull(feature);
-        if (IsSilo) return;
+        if (IsSilo)
+        {
+            if (MayWrite(FeatureWriteKind.Update, feature)) _ = UpdateAsync(feature);
+            return;
+        }
         _cache.Update(feature);
         _ = _http.PutAsJsonAsync($"features/{feature.Id}", feature, _opts);
     }
@@ -313,7 +332,11 @@ public sealed class RestAssetProvider : IAssetProvider, ISyncProvider, IProvider
 
     public void Delete(string id)
     {
-        if (IsSilo) return;
+        if (IsSilo)
+        {
+            if (MayWrite(FeatureWriteKind.Delete, Local(id))) _ = DeleteAsync(id);
+            return;
+        }
         _cache.Delete(id);
         _ = _http.DeleteAsync(new Uri($"features/{id}", UriKind.RelativeOrAbsolute));
     }
