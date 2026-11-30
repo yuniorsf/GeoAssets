@@ -12,9 +12,20 @@
 @inject NavigationManager Navigation
 
 <main class="map-area" style="@(Hidden ? "display:none" : null)">
-    <DrawToolbar @ref="_drawToolbar"
-                 MapDivId="@_mapDivId"
-                 OnDrawModeChanged="OnDrawModeChanged" />
+    @if (CanEditActive)
+    {
+        <DrawToolbar @ref="_drawToolbar"
+                     MapDivId="@_mapDivId"
+                     OnDrawModeChanged="OnDrawModeChanged" />
+    }
+
+    @if (_writeRejection is not null)
+    {
+        <div class="alert alert-danger alert-dismissible map-write-rejected" role="alert">
+            @_writeRejection
+            <button type="button" class="btn-close" aria-label="@L["map.dismiss"]" @onclick="DismissWriteRejection"></button>
+        </div>
+    }
 
     <MapContainer @ref="_mapContainer"
                   DivId="@_mapDivId"
@@ -44,6 +55,7 @@
             <AssetForm @ref="_assetForm"
                        Feature="@Selection.Selected"
                        IsNew="@Selection.IsNew"
+                       ReadOnly="@(!CanEditActive)"
                        OnSave="OnFeatureSaved"
                        OnCancel="ClosePanel"
                        OnMultiCandidateFound="OnMultiCandidateFound" />
@@ -56,6 +68,8 @@
                 X="_contextX"
                 Y="_contextY"
                 ShowSave="Selection.Selected?.Id == _contextFeatureId"
+                CanEdit="CanEditActive"
+                CanDelete="CanDeleteActive"
                 FeatureId="@_contextFeatureId"
                 OnFeatureAction="ContextMenuFeatureAction"
                 OnEdit="ContextMenuEdit"

@@ -920,5 +920,8 @@
   "offlinePacks.inUseByActive": "“{0}” is your active collection, so it was not deleted. Make another collection active first.",
   "offlinePacks.alreadyGone": "“{0}” was already removed from this device.",
   "offlinePacks.loadError": "The offline maps could not be read: {0}",
-  "offlinePacks.deleteError": "“{0}” could not be deleted: {1}"
+  "offlinePacks.deleteError": "“{0}” could not be deleted: {1}",
+  "map.writeRejected": "The change was not saved: the server refused it. The map shows the saved version again.",
+  "map.writeRejectedReason": "The change was not saved: {0} The map shows the saved version again.",
+  "map.dismiss": "Dismiss"
 }

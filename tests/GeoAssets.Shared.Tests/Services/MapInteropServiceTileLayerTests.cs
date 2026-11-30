@@ -139,7 +139,7 @@ public sealed class MapInteropServiceTileLayerTests
         shown.Should().Be(info);
         sut.SiloTileStyleUrl("coelba.local").Should().Be(new Uri(SiloStyleUrl));
         js.Identifiers.Should().Equal("import", "GeoAssetsMapLibre.showTileLayers", "GeoAssetsMapLibre.setHiddenTileFeatures", "GeoAssetsMapLibre.hideTileLayers");
-        js.Calls[1].Args.Should().Equal(Div, SiloStyleUrl, "coelba.local");
+        js.Calls[1].Args.Should().Equal(Div, SiloStyleUrl, "coelba.local", true);
         js.Calls[2].Args[2].Should().Be("coelba.local");
         js.Calls[3].Args.Should().Equal(Div, "coelba.local");
     }
@@ -246,5 +246,162 @@ public sealed class MapInteropServiceTileLayerTests
         shown.Should().Be(info);
         js.Identifiers.Should().Equal("GeoAssets.showTileLayers");
         js.Calls[0].Args.Should().Equal(Div, StyleUrl);
+    }
+
+    // ── Editing a silo's features (XD01-495) ──────────────────────────────────
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task MapLibre_shows_a_silos_tiles_read_only_unless_its_entry_may_edit(bool editable, bool readOnly)
+    {
+        var js = new RecordingJsRuntime();
+        await using var sut = Sut(js, new TestAssetProvider(), MapRenderMode.MapLibre, new FakeTimeProvider());
+
+        await sut.ShowTileLayersAsync(Div, "coelba.local", editable);
+
+        js.Calls[1].Identifier.Should().Be("GeoAssetsMapLibre.showTileLayers");
+        js.Calls[1].Args.Should().Equal(Div, SiloStyleUrl, "coelba.local", readOnly);
+    }
+
+    [Fact]
+    public async Task The_two_argument_silo_show_keeps_its_tiles_read_only()
+    {
+        var js = new RecordingJsRuntime();
+        await using var sut = Sut(js, new TestAssetProvider(), MapRenderMode.MapLibre, new FakeTimeProvider());
+
+        await sut.ShowTileLayersAsync(Div, "coelba.local");
+
+        js.Calls.Where(c => string.Equals(c.Identifier, "GeoAssetsMapLibre.showTileLayers", StringComparison.Ordinal))
+            .Should().ContainSingle().Which.Args.Should().Equal(Div, SiloStyleUrl, "coelba.local", true);
+    }
+
+    [Fact]
+    public async Task The_three_argument_show_of_the_kernel_is_its_own_show()
+    {
+        var js = new RecordingJsRuntime();
+        await using var sut = Sut(js, new TestAssetProvider(), MapRenderMode.MapLibre, new FakeTimeProvider());
+
+        await sut.ShowTileLayersAsync(Div, null, editable: true);
+
+        js.Calls[1].Args.Should().Equal(Div, StyleUrl);
+    }
+
+    [Theory]
+    [InlineData(MapRenderMode.Leaflet)]
+    [InlineData(MapRenderMode.Canvas)]
+    public async Task Leaflet_shows_no_silo_tiles_even_editable_and_calls_no_JS(MapRenderMode mode)
+    {
+        var js = new RecordingJsRuntime();
+        var time = new FakeTimeProvider();
+        await using var sut = Sut(js, new TestAssetProvider(), mode, time);
+
+        var shown = await sut.ShowTileLayersAsync(Div, "coelba.local", editable: true);
+        sut.NotifyTileWrite("coelba.local");
+        time.Advance(TimeSpan.FromSeconds(5));
+
+        shown.Should().BeNull();
+        js.Calls.Should().BeEmpty();
+    }
+
+    private static IEnumerable<(string Identifier, object?[] Args)> Refreshes(RecordingJsRuntime js) =>
+        js.Calls.Where(c => string.Equals(c.Identifier, "GeoAssetsMapLibre.refreshTileStyle", StringComparison.Ordinal));
+
+    [Fact]
+    public async Task A_silo_write_re_reads_that_silos_style_after_the_write_delay_and_nothing_else()
+    {
+        var js = new RecordingJsRuntime();
+        js.Results["GeoAssetsMapLibre.refreshTileStyle"] = "coelba-e7-0.2";
+        var time = new FakeTimeProvider();
+        await using var sut = Sut(js, new TestAssetProvider(), MapRenderMode.MapLibre, time);
+        var raised = new List<MapTileStyleRefreshedEventArgs>();
+        sut.TileStyleRefreshed += (_, e) => raised.Add(e);
+        await sut.InitializeMapAsync(Div, 0, 0, 3);
+        await sut.ShowTileLayersAsync(Div, "coelba.local", editable: true);
+        await sut.ShowTileLayersAsync(Div, "cemar.local", editable: true);
+
+        sut.NotifyTileWrite("coelba.local");
+        time.Advance(TimeSpan.FromMilliseconds(999));
+        Refreshes(js).Should().BeEmpty("the re-read waits WriteRefreshDelay for the server to commit");
+
+        time.Advance(TimeSpan.FromMilliseconds(1));
+
+        Refreshes(js).Select(c => c.Args).Should().ContainSingle().Which.Should().Equal(Div, "coelba.local");
+        raised.Should().ContainSingle().Which.TenantDomain.Should().Be("coelba.local");
+        raised[0].Version.Should().Be("coelba-e7-0.2");
+
+        time.Advance(TimeSpan.FromMinutes(5));
+        Refreshes(js).Should().ContainSingle("one write is one re-read");
+    }
+
+    [Fact]
+    public async Task A_burst_of_silo_writes_is_one_re_read_and_the_domain_matches_ignoring_case()
+    {
+        var js = new RecordingJsRuntime();
+        var time = new FakeTimeProvider();
+        await using var sut = Sut(js, new TestAssetProvider(), MapRenderMode.MapLibre, time);
+        await sut.InitializeMapAsync(Div, 0, 0, 3);
+        await sut.ShowTileLayersAsync(Div, "coelba.local", editable: true);
+
+        sut.NotifyTileWrite("coelba.local");
+        time.Advance(TimeSpan.FromMilliseconds(500));
+        sut.NotifyTileWrite("COELBA.local");
+        time.Advance(TimeSpan.FromMilliseconds(999));
+        Refreshes(js).Should().BeEmpty();
+        time.Advance(TimeSpan.FromMilliseconds(1));
+
+        Refreshes(js).Should().ContainSingle().Which.Args.Should().Equal(Div, "coelba.local");
+    }
+
+    [Fact]
+    public async Task A_kernel_write_notice_re_reads_the_kernels_style_only()
+    {
+        var js = new RecordingJsRuntime();
+        var time = new FakeTimeProvider();
+        await using var sut = Sut(js, new TestAssetProvider(), MapRenderMode.MapLibre, time);
+        var raised = new List<MapTileStyleRefreshedEventArgs>();
+        sut.TileStyleRefreshed += (_, e) => raised.Add(e);
+        await sut.InitializeMapAsync(Div, 0, 0, 3);
+        await sut.ShowTileLayersAsync(Div, "coelba.local", editable: true);
+
+        sut.NotifyTileWrite(null);
+        time.Advance(TimeSpan.FromSeconds(1));
+
+        Refreshes(js).Should().ContainSingle().Which.Args.Should().Equal(Div);
+        raised.Should().ContainSingle().Which.TenantDomain.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_write_notice_for_a_silo_never_shown_or_already_hidden_re_reads_nothing()
+    {
+        var js = new RecordingJsRuntime();
+        var time = new FakeTimeProvider();
+        await using var sut = Sut(js, new TestAssetProvider(), MapRenderMode.MapLibre, time);
+        var raised = new List<MapTileStyleRefreshedEventArgs>();
+        sut.TileStyleRefreshed += (_, e) => raised.Add(e);
+        await sut.InitializeMapAsync(Div, 0, 0, 3);
+        await sut.ShowTileLayersAsync(Div, "coelba.local", editable: true);
+        await sut.HideTileLayersAsync(Div, "coelba.local");
+
+        sut.NotifyTileWrite("cemar.local");
+        sut.NotifyTileWrite("coelba.local");
+        time.Advance(TimeSpan.FromMinutes(1));
+
+        Refreshes(js).Should().BeEmpty();
+        raised.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_write_notice_before_any_map_or_show_does_nothing()
+    {
+        var js = new RecordingJsRuntime();
+        var time = new FakeTimeProvider();
+        await using var sut = Sut(js, new TestAssetProvider(), MapRenderMode.MapLibre, time);
+
+        sut.NotifyTileWrite(null);
+        sut.NotifyTileWrite("coelba.local");
+        time.Advance(TimeSpan.FromMinutes(1));
+
+        js.Calls.Should().BeEmpty();
     }
 }

@@ -8,7 +8,8 @@ import {
     fromMapLibreZoom, LIBRARIES, rasterTierOf, tileStyleInfo, withoutHiddenIds, tileBoundsOf, tileVertices, isTileSource,
     LOCAL_LIBRARIES, librariesFor, PACK_PROTOCOL, packTileTemplate, parsePackTileUrl, mvtLayerNames, packVectorLayers,
     toArrayBuffer, isRepeatedContextMenu, SILO_ID_PREFIX, isTenantDomain, tileSetKeyOf, scopedTileId, unscopeTileId,
-    scopeTileStyle, siloTilesScope, siloStyleUrl, tokenSetFor, createTileSet, isTileLayerOff, wmsTokenScope
+    scopeTileStyle, siloTilesScope, siloStyleUrl, tokenSetFor, createTileSet, isTileLayerOff, wmsTokenScope,
+    tileSetReadOnly
 } from '../../apps/GeoAssets.Shared/wwwroot/js/geoassets.maplibre.js';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -428,6 +429,34 @@ test('a tile set starts hidden, the kernel\'s as a silo\'s, until showTileLayers
     assert.equal(silo.tilesHidden, true);
     assert.equal(kernel.readOnly, false);
     assert.equal(silo.readOnly, true);
+});
+
+// XD01-495: a silo's tiles are editable only when showTileLayers says its entry may edit (readOnly false).
+test('tileSetReadOnly: the kernel\'s never; a silo\'s unless readOnly is exactly false', () => {
+    const cases = [
+        ['', undefined, false],
+        ['', true, false],
+        ['', false, false],
+        ['', null, false],
+        ['coelba.local', undefined, true],
+        ['coelba.local', null, true],
+        ['coelba.local', true, true],
+        ['coelba.local', false, false],
+        ['coelba.local', 0, true],
+        ['coelba.local', 'false', true]
+    ];
+    for (const [key, readOnly, expected] of cases)
+        assert.equal(tileSetReadOnly(key, readOnly), expected, `${JSON.stringify(key)} / ${String(readOnly)}`);
+});
+
+test('createTileSet: a silo\'s set starts read-only, the kernel\'s editable, whatever showTileLayers says later', () => {
+    assert.equal(createTileSet({}, 'coelba.local', 'https://gw/silos/coelba.local/tiles/style.json', null).readOnly, true);
+    assert.equal(createTileSet({}, '', 'https://gw/tiles/style.json', null).readOnly, false);
+    const silo = createTileSet({}, 'coelba.local', null, null);
+    silo.readOnly = tileSetReadOnly(silo.key, false);
+    assert.equal(silo.readOnly, false, 'an editable show makes it editable');
+    silo.readOnly = tileSetReadOnly(silo.key, undefined);
+    assert.equal(silo.readOnly, true, 'a later show without the flag makes it read-only again');
 });
 
 test('a hidden set takes every layer off, the raster one too; a shown set only its hidden types', () => {

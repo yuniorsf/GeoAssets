@@ -49,6 +49,23 @@ public interface IMapTileLayerInterop
     Task<MapTileStyleInfo?> ShowTileLayersAsync(string divId, string? tenantDomain) =>
         tenantDomain is null ? ShowTileLayersAsync(divId) : Task.FromResult<MapTileStyleInfo?>(null);
 
+    /// <summary>
+    /// <see cref="ShowTileLayersAsync(string, string?)"/> telling the map whether the silo's tile features may be edited
+    /// (XD01-495): <paramref name="editable"/> — the silo entry's <c>InteractiveEditing</c>, from its write access — makes a
+    /// double-click on its tiles start an edit, as on the kernel's; otherwise it only selects. Ignored for the kernel's.
+    /// </summary>
+    Task<MapTileStyleInfo?> ShowTileLayersAsync(string divId, string? tenantDomain, bool editable) =>
+        ShowTileLayersAsync(divId, tenantDomain);
+
+    /// <summary>
+    /// Tells the style of the silo <paramref name="tenantDomain"/> (null = the kernel's) that this client wrote one of its
+    /// features (XD01-495), so it is re-read after <c>WriteRefreshDelay</c> and the write's tiles replace its overlay — a
+    /// silo's style is otherwise re-read only periodically.
+    /// </summary>
+    void NotifyTileWrite(string? tenantDomain)
+    {
+    }
+
     /// <summary><see cref="HideTileLayersAsync(string)"/> for the silo <paramref name="tenantDomain"/>'s layers, which
     /// are taken off the map with their sources (XD01-484); null = the kernel's.</summary>
     Task HideTileLayersAsync(string divId, string? tenantDomain) =>

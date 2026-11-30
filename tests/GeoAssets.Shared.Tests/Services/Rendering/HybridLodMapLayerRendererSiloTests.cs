@@ -288,4 +288,256 @@ public sealed class HybridLodMapLayerRendererSiloTests
         coelba.GetAllCalls.Should().Be(1);
         kernel.GetAllCalls.Should().Be(0, "the kernel's style is still read");
     }
+
+    // ── Editing a silo's features (XD01-495) ──────────────────────────────────
+
+    private static KernelLayerProvider EditableSilo(string domain) => new(KernelLayerProvider.Kernel, "https://gw.example/api/geoassets/", domain);
+
+    [Fact]
+    public async Task A_silos_tiles_are_shown_editable_only_when_its_entry_may_edit()
+    {
+        using var renderer = Renderer();
+
+        await renderer.RenderAsync(Request(Silo(Coelba).With(Pole("c"))));
+        await renderer.RenderAsync(Request(EditableSilo(Cemar).With(Pole("m"))));
+        await renderer.RenderAsync(Request(new ValidatingAssetProvider(EditableSilo("enel.local"))));
+        await renderer.RenderAsync(Request(new KernelLayerProvider().With(Pole("k"))));
+
+        _tiles.SiloShows.Should().Equal((Coelba, false), (Cemar, true), ("enel.local", true));
+        _map.Calls.Should().Contain("show-tiles", "the kernel's style is shown with the call it always made");
+    }
+
+    [Fact]
+    public async Task A_silo_with_one_editable_entry_among_read_only_ones_is_shown_editable()
+    {
+        using var renderer = Renderer();
+        var readOnly = Silo(Coelba).With(Pole("c"));
+        var editable = EditableSilo(Coelba).With(Pole("d"));
+
+        await renderer.RenderAsync(Request(readOnly));
+        await renderer.RenderAsync(Request(editable));
+        await renderer.RemoveAsync(Request(editable));
+        await renderer.RenderAsync(Request(readOnly));
+
+        _tiles.SiloShows.Should().Equal((Coelba, false), (Coelba, true), (Coelba, false));
+    }
+
+    [Fact]
+    public async Task A_silo_write_asks_for_that_silos_style_to_be_re_read_a_kernel_write_does_not()
+    {
+        var kernel = new KernelLayerProvider().With(Pole("k"));
+        var coelba = EditableSilo(Coelba).With(Pole("c"), Pole("d"));
+        using var renderer = Renderer();
+        await renderer.RenderAsync(Request(kernel));
+        await renderer.RenderAsync(Request(coelba));
+
+        kernel.Update(Pole("k"));
+        _tiles.NotifiedWrites.Should().BeEmpty("the kernel's style already follows the active repository's writes");
+
+        coelba.Update(Pole("c"));
+        coelba.Add(Pole("e"));
+        coelba.Delete("d");
+
+        _tiles.NotifiedWrites.Should().Equal(Coelba, Coelba, Coelba);
+    }
+
+    [Fact]
+    public async Task A_rejected_write_shows_the_tile_copy_again_and_takes_its_overlay_off()
+    {
+        var coelba = EditableSilo(Coelba).With(Pole("c"));
+        using var renderer = Renderer();
+        await renderer.RenderAsync(Request(coelba));
+        coelba.Update(Pole("c"));
+        _map.Calls.Should().EndWith(["render:c", "hidden@coelba.local:[c]"]);
+        _map.Calls.Clear();
+
+        coelba.Reject("c");
+
+        _map.Calls.Should().Equal("hidden@coelba.local:[]", "remove:c");
+        _tiles.SiloHidden[(Div, Coelba)].Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_rejected_delete_shows_the_tile_copy_again()
+    {
+        var coelba = EditableSilo(Coelba).With(Pole("c"));
+        using var renderer = Renderer();
+        await renderer.RenderAsync(Request(coelba));
+        coelba.Delete("c");
+        _tiles.SiloHidden[(Div, Coelba)].Should().Equal("c");
+        _map.Calls.Clear();
+
+        coelba.Reject("c", FeatureWriteKind.Delete);
+
+        _map.Calls.Should().Equal("hidden@coelba.local:[]");
+    }
+
+    [Fact]
+    public async Task A_rejected_write_of_the_kernels_entry_is_released_the_same_way()
+    {
+        var kernel = new KernelLayerProvider().With(Pole("a"));
+        using var renderer = Renderer();
+        await renderer.RenderAsync(Request(kernel));
+        kernel.Update(Pole("a"));
+        _map.Calls.Clear();
+
+        kernel.Reject("a");
+
+        _map.Calls.Should().Equal("hidden:[]", "remove:a");
+    }
+
+    [Fact]
+    public async Task A_rejected_write_of_the_selected_feature_keeps_its_overlay_and_hidden_tile_copy()
+    {
+        var coelba = EditableSilo(Coelba).With(Pole("c"));
+        using var renderer = Renderer();
+        await renderer.RenderAsync(Request(coelba));
+        _selection.Select(coelba.GetById("c")!);
+        coelba.Update(Pole("c"));
+        _map.Calls.Clear();
+
+        coelba.Reject("c");
+
+        _map.Calls.Should().BeEmpty("the selection still draws it as the overlay over its hidden tile copy");
+        _tiles.SiloHidden[(Div, Coelba)].Should().Equal("c");
+    }
+
+    [Fact]
+    public async Task A_rejection_after_the_entry_is_removed_does_nothing()
+    {
+        var coelba = EditableSilo(Coelba).With(Pole("c"));
+        var cemar = EditableSilo(Cemar).With(Pole("m"));
+        using var renderer = Renderer();
+        await renderer.RenderAsync(Request(coelba));
+        await renderer.RenderAsync(Request(cemar));
+        coelba.HasRejectionSubscribers.Should().BeTrue();
+        coelba.Update(Pole("c"));
+
+        await renderer.RemoveAsync(Request(coelba));
+        _map.Calls.Clear();
+        coelba.Reject("c");
+
+        coelba.HasRejectionSubscribers.Should().BeFalse();
+        cemar.HasRejectionSubscribers.Should().BeTrue();
+        _map.Calls.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Dispose_stops_following_rejections()
+    {
+        var coelba = EditableSilo(Coelba).With(Pole("c"));
+        var renderer = Renderer();
+        await renderer.RenderAsync(Request(coelba));
+
+        renderer.Dispose();
+
+        coelba.HasRejectionSubscribers.Should().BeFalse();
+    }
+
+    // ── A selected silo feature drawn only from its tiles (XD01-495) ──────────
+
+    [Fact]
+    public async Task Selecting_a_silo_feature_held_only_by_its_server_reads_it_whole_then_draws_it_over_its_hidden_tile_copy()
+    {
+        var coelba = Silo(Coelba).With(Pole("c")).OnServer(Pole("x"));
+        using var renderer = Renderer();
+        await renderer.RenderAsync(Request(coelba));
+        _map.Calls.Clear();
+
+        _selection.Select(Pole("x"));
+
+        coelba.RemoteReads.Should().Equal("x");
+        _map.Calls.Should().Equal("render:x", "hidden@coelba.local:[x]");
+    }
+
+    [Fact]
+    public async Task Selecting_a_silo_feature_its_entry_holds_reads_nothing_from_the_server()
+    {
+        var coelba = Silo(Coelba).With(Pole("c")).OnServer(Pole("c"));
+        using var renderer = Renderer();
+        await renderer.RenderAsync(Request(coelba));
+
+        _selection.Select(coelba.GetById("c")!);
+
+        coelba.RemoteReads.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Only_a_silos_state_reads_a_selected_feature_from_its_server_never_the_kernels()
+    {
+        var kernel = new KernelLayerProvider().With(Pole("k")).OnServer(Pole("x"));
+        using var renderer = Renderer();
+        await renderer.RenderAsync(Request(kernel));
+        _map.Calls.Clear();
+
+        _selection.Select(Pole("x"));
+
+        kernel.RemoteReads.Should().BeEmpty();
+        _map.Calls.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task With_the_kernel_and_a_silo_the_silos_server_is_asked_once_and_the_kernel_never()
+    {
+        var kernel = new KernelLayerProvider().With(Pole("k")).OnServer(Pole("x"));
+        var coelba = Silo(Coelba).With(Pole("c")).OnServer(Pole("x"));
+        using var renderer = Renderer();
+        await renderer.RenderAsync(Request(kernel));
+        await renderer.RenderAsync(Request(coelba));
+        _map.Calls.Clear();
+
+        _selection.Select(Pole("x"));
+
+        kernel.RemoteReads.Should().BeEmpty();
+        coelba.RemoteReads.Should().Equal("x");
+        _map.Calls.Should().Equal("render:x", "hidden@coelba.local:[x]");
+    }
+
+    [Fact]
+    public async Task A_feature_the_silos_server_does_not_have_draws_nothing()
+    {
+        var coelba = Silo(Coelba).With(Pole("c"));
+        using var renderer = Renderer();
+        await renderer.RenderAsync(Request(coelba));
+        _map.Calls.Clear();
+
+        _selection.Select(Pole("gone"));
+
+        coelba.RemoteReads.Should().Equal("gone");
+        _map.Calls.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_read_answered_after_the_selection_moved_on_draws_nothing()
+    {
+        var coelba = Silo(Coelba).With(Pole("c")).OnServer(Pole("x"));
+        using var renderer = Renderer();
+        await renderer.RenderAsync(Request(coelba));
+        coelba.HoldRemoteReads();
+        _selection.Select(Pole("x"));
+        _selection.Select(coelba.GetById("c")!);
+        _map.Calls.Clear();
+
+        coelba.ReleaseRemoteReads();
+
+        coelba.RemoteReads.Should().Equal("x");
+        _map.Calls.Should().NotContain("render:x");
+        _tiles.SiloHidden[(Div, Coelba)].Should().Equal("c");
+    }
+
+    [Fact]
+    public async Task A_read_answered_after_deselection_draws_nothing()
+    {
+        var coelba = Silo(Coelba).With(Pole("c")).OnServer(Pole("x"));
+        using var renderer = Renderer();
+        await renderer.RenderAsync(Request(coelba));
+        coelba.HoldRemoteReads();
+        _selection.Select(Pole("x"));
+        _selection.Clear();
+        _map.Calls.Clear();
+
+        coelba.ReleaseRemoteReads();
+
+        _map.Calls.Should().BeEmpty();
+    }
 }

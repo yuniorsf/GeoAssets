@@ -59,22 +59,28 @@ public sealed class MapContextMenuTests : BunitContext
     private StubClient UseClient(params FeatureActionDescriptor[] actions) =>
         UseClient((_, _) => Task.FromResult<IReadOnlyList<FeatureActionDescriptor>>(actions));
 
-    private IRenderedComponent<MapContextMenu> Render(Callbacks? callbacks = null, bool visible = true, string? featureId = "pole-1", bool showSave = false)
+    private IRenderedComponent<MapContextMenu> Render(
+        Callbacks? callbacks = null, bool visible = true, string? featureId = "pole-1", bool showSave = false,
+        bool? canEdit = null, bool? canDelete = null)
     {
         callbacks ??= new Callbacks();
-        return Render<MapContextMenu>(p => p
-            .Add(c => c.Visible, visible)
-            .Add(c => c.FeatureId, featureId)
-            .Add(c => c.ShowSave, showSave)
-            .Add(c => c.OnEdit, EventCallback.Factory.Create(this, () => callbacks.Log.Add("edit")))
-            .Add(c => c.OnSave, EventCallback.Factory.Create(this, () => callbacks.Log.Add("save")))
-            .Add(c => c.OnDelete, EventCallback.Factory.Create(this, () => callbacks.Log.Add("delete")))
-            .Add(c => c.OnClose, EventCallback.Factory.Create(this, () => callbacks.Log.Add("close")))
-            .Add(c => c.OnFeatureAction, EventCallback.Factory.Create<FeatureActionDescriptor>(this, a =>
-            {
-                callbacks.Actions.Add(a);
-                callbacks.Log.Add("action");
-            })));
+        return Render<MapContextMenu>(p =>
+        {
+            p.Add(c => c.Visible, visible);
+            if (canEdit is { } edit) p.Add(c => c.CanEdit, edit);
+            if (canDelete is { } delete) p.Add(c => c.CanDelete, delete);
+            p.Add(c => c.FeatureId, featureId)
+                .Add(c => c.ShowSave, showSave)
+                .Add(c => c.OnEdit, EventCallback.Factory.Create(this, () => callbacks.Log.Add("edit")))
+                .Add(c => c.OnSave, EventCallback.Factory.Create(this, () => callbacks.Log.Add("save")))
+                .Add(c => c.OnDelete, EventCallback.Factory.Create(this, () => callbacks.Log.Add("delete")))
+                .Add(c => c.OnClose, EventCallback.Factory.Create(this, () => callbacks.Log.Add("close")))
+                .Add(c => c.OnFeatureAction, EventCallback.Factory.Create<FeatureActionDescriptor>(this, a =>
+                {
+                    callbacks.Actions.Add(a);
+                    callbacks.Log.Add("action");
+                }));
+        });
     }
 
     [Fact]
@@ -294,5 +300,72 @@ public sealed class MapContextMenuTests : BunitContext
 
         client.Tokens[0].IsCancellationRequested.Should().BeTrue();
         cut.FindAll(".ctx-status").Should().BeEmpty();
+    }
+
+    // ── A silo's entry without write access (XD01-495) ────────────────────────
+
+    private static bool HasItem(IRenderedComponent<MapContextMenu> cut, string key) =>
+        cut.FindAll("button.ctx-item").Any(b => b.TextContent.Contains(key, StringComparison.Ordinal));
+
+    [Fact]
+    public void ContextMenu_ByDefault_OffersSaveAndDelete()
+    {
+        UseClient();
+
+        var cut = Render(showSave: true);
+
+        HasItem(cut, "assets.save").Should().BeTrue();
+        HasItem(cut, "assets.delete").Should().BeTrue();
+        cut.FindAll(".ctx-separator").Should().ContainSingle();
+    }
+
+    [Fact]
+    public void ContextMenu_CannotEdit_HidesSaveButKeepsPropertiesAndDelete()
+    {
+        UseClient();
+
+        var cut = Render(showSave: true, canEdit: false);
+
+        HasItem(cut, "assets.save").Should().BeFalse();
+        HasItem(cut, "assets.properties").Should().BeTrue("the properties stay readable");
+        HasItem(cut, "assets.delete").Should().BeTrue();
+    }
+
+    [Fact]
+    public void ContextMenu_CannotDelete_HidesDeleteAndItsSeparator()
+    {
+        UseClient();
+        var callbacks = new Callbacks();
+
+        var cut = Render(callbacks, showSave: true, canDelete: false);
+
+        HasItem(cut, "assets.delete").Should().BeFalse();
+        cut.FindAll("button.ctx-danger").Should().BeEmpty();
+        cut.FindAll(".ctx-separator").Should().BeEmpty();
+        HasItem(cut, "assets.save").Should().BeTrue();
+    }
+
+    [Fact]
+    public void ContextMenu_ReadOnlySilo_OffersOnlyTheProperties()
+    {
+        UseClient();
+        var callbacks = new Callbacks();
+
+        var cut = Render(callbacks, showSave: true, canEdit: false, canDelete: false);
+
+        cut.FindAll("button.ctx-item").Select(b => b.TextContent.Trim()).Should().ContainSingle()
+            .Which.Should().EndWith("assets.properties");
+        cut.Find("button.ctx-item").Click();
+        callbacks.Log.Should().Equal("edit", "close");
+    }
+
+    [Fact]
+    public void ContextMenu_WithoutShowSave_StaysWithoutSaveEvenWhenItMayEdit()
+    {
+        UseClient();
+
+        var cut = Render(showSave: false, canEdit: true);
+
+        HasItem(cut, "assets.save").Should().BeFalse();
     }
 }

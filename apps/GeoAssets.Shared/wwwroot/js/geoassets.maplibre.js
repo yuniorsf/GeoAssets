@@ -838,6 +838,14 @@ function allTileLayers(state) {
 }
 
 /**
+ * Whether a tile set's features are read-only on the map: never the kernel's (key ''); a silo's unless its entry may edit
+ * them (XD01-495: `readOnly` false, from showTileLayers), so by default a double-click on its tiles only selects.
+ */
+export function tileSetReadOnly(key, readOnly) {
+    return key !== '' && readOnly !== false;
+}
+
+/**
  * One tile style on the map: the kernel's (key '', the map's own styleUrl) or a silo's (XD01-484). Its token is asked
  * for its style URL and sent only under its tokenScope. Hidden until showTileLayers: the kernel's tiles are drawn only
  * while a kernel entry is on the map (XD01-486), though its style is read at registerHandlers.
@@ -845,7 +853,7 @@ function allTileLayers(state) {
 export function createTileSet(state, key, styleUrl, tokenScope) {
     return {
         key, styleUrl, tokenScope,
-        readOnly: key !== '',
+        readOnly: tileSetReadOnly(key),
         tileAccess: styleUrl ? createTileAccess(state, styleUrl) : null,
         tileStyle: null,            // as on the map: a silo's ids scoped (scopeTileStyle)
         tileVersion: null,
@@ -1581,9 +1589,10 @@ function refreshTileStyle(divId, tenantDomain) {
  * Shows a tile style's layers (HybridLodMapLayerRenderer, XD01-436), reading the style first when the map has none yet;
  * answers tileStyleInfo, or null when the style can't be read. Without `tenantDomain` the kernel's, whose style URL is
  * the map's own (initializeMap); with it the silo's (XD01-484), read from `styleUrl` — which must be under the gateway's
- * /silos/{tenantDomain}/tiles/ — and added as a tile set of its own on the first show.
+ * /silos/{tenantDomain}/tiles/ — and added as a tile set of its own on the first show. `readOnly` false makes a silo's
+ * tiles editable (XD01-495, tileSetReadOnly); anything else keeps them read-only.
  */
-async function showTileLayers(divId, styleUrl, tenantDomain) {
+async function showTileLayers(divId, styleUrl, tenantDomain, readOnly) {
     const state = _maps[divId];
     if (!state) return null;
     const key = tileSetKeyOf(tenantDomain);
@@ -1595,6 +1604,7 @@ async function showTileLayers(divId, styleUrl, tenantDomain) {
         state.tileSets.set(key, set);
     }
     if (!set) return null;
+    set.readOnly = tileSetReadOnly(set.key, readOnly);
     set.tilesHidden = false;
     if (!set.tileStyle) await loadTileStyle(state, set);
     if (!isCurrentSet(state, set)) return null;

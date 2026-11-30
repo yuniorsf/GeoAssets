@@ -13,6 +13,12 @@ public partial class MapContextMenu
     [Parameter] public double Y { get; set; }
     [Parameter] public bool ShowSave { get; set; }
 
+    /// <summary>Whether the active entry may save changes (XD01-495): a silo without write access may not.</summary>
+    [Parameter] public bool CanEdit { get; set; } = true;
+
+    /// <summary>Whether the active entry may delete features (XD01-495).</summary>
+    [Parameter] public bool CanDelete { get; set; } = true;
+
     /// <summary>The right-clicked feature, whose kernel feature actions the menu lists (XD01-370).</summary>
     [Parameter] public string? FeatureId { get; set; }
 

@@ -905,5 +905,8 @@
   "offlinePacks.inUseByActive": "“{0}” é sua coleção ativa, por isso não foi excluído. Ative outra coleção primeiro.",
   "offlinePacks.alreadyGone": "“{0}” já não estava neste dispositivo.",
   "offlinePacks.loadError": "Não foi possível ler os mapas offline: {0}",
-  "offlinePacks.deleteError": "Não foi possível excluir “{0}”: {1}"
+  "offlinePacks.deleteError": "Não foi possível excluir “{0}”: {1}",
+  "map.writeRejected": "A alteração não foi salva: o servidor a recusou. O mapa mostra de novo a versão salva.",
+  "map.writeRejectedReason": "A alteração não foi salva: {0} O mapa mostra de novo a versão salva.",
+  "map.dismiss": "Fechar"
 }

@@ -1,6 +1,8 @@
 using GeoAssets.Workflow.Registry;
+using GeoAssets.Core.Interfaces;
 using GeoAssets.Core.Models;
 using GeoAssets.Core.Models.Geometry;
+using GeoAssets.Core.Providers;
 using GeoAssets.Shared.Components.Assets;
 using GeoAssets.Shared.Interfaces;
 using GeoAssets.Shared.Services;
@@ -22,6 +24,18 @@ public partial class MapWorkspace
     private CandidatePicker? _candidatePicker;
 
     private bool _wasHidden;
+
+    // ─── Confirmed writes the server refused (XD01-495) ────────────────────
+
+    private IConfirmedFeatureWriter? _watchedWriter;
+    private string? _writeRejection;
+    private bool _couldEdit = true;
+
+    /// <summary>Whether the active entry may create or update features — a silo only with its write access (XD01-495).</summary>
+    private bool CanEditActive => FeatureEditing.CanEdit(Repository);
+
+    /// <summary>Whether the active entry may delete features (XD01-495).</summary>
+    private bool CanDeleteActive => FeatureEditing.CanDelete(Repository);
 
     // ─── Multi-selection tools (XD01-310) ──────────────────────────────────
 
@@ -62,11 +76,18 @@ public partial class MapWorkspace
     // doesn't notice a display:none -> display:block container resize on its own. Must run
     // after the DOM patch (OnAfterRenderAsync), not OnParametersSet, since invalidateSize()
     // needs the container's post-patch layout dimensions.
-    protected override Task OnAfterRenderAsync(bool firstRender)
+    protected override async Task OnAfterRenderAsync(bool firstRender)
     {
+        WatchActiveWriter();
+        // XD01-495: the active entry became read-only (a silo without write access) while a draw mode may be armed: the
+        // toolbar left the page, so disarm the map's draw tool too.
+        var canEdit = CanEditActive;
+        if (_couldEdit && !canEdit) await MapInterop.DisableDrawModeAsync(_mapDivId);
+        _couldEdit = canEdit;
+
         var justShown = _wasHidden && !Hidden;
         _wasHidden = Hidden;
-        return justShown ? MapInterop.InvalidateSizeAsync(_mapDivId) : Task.CompletedTask;
+        if (justShown) await MapInterop.InvalidateSizeAsync(_mapDivId);
     }
 
     // ─── View ─────────────────────────────────────────────────────────────
@@ -132,7 +153,7 @@ public partial class MapWorkspace
 
     private void OnFeatureSelected(GeoFeature feature) => Selection.Select(feature, isNew: false);
 
-    private void OnFeatureClicked(string featureId)
+    private async Task OnFeatureClicked(string featureId)
     {
         // While the picker is open, clicking its target asset cycles candidates instead of
         // reopening the properties panel for it.
@@ -142,7 +163,8 @@ public partial class MapWorkspace
             return;
         }
 
-        var feature = Repository.GetById(featureId);
+        // XD01-495: a silo's feature drawn only from its tiles or a bounded page is read whole from the silo first.
+        var feature = await FeatureEditing.FindAsync(Repository, featureId);
         if (feature is not null)
             OnFeatureSelected(feature);
     }
@@ -166,10 +188,10 @@ public partial class MapWorkspace
 
     // The map only reports a selection click while it believes the click tool is armed; if the
     // coordinator disagrees (the tool was just switched off), the click is an ordinary one.
-    private void OnSelectionClick((string FeatureId, bool Additive) click)
+    private async Task OnSelectionClick((string FeatureId, bool Additive) click)
     {
         if (!_selectionCoordinator.HandleClick(click.FeatureId))
-            OnFeatureClicked(click.FeatureId);
+            await OnFeatureClicked(click.FeatureId);
     }
 
     // XD01-312: the order screen takes the selection from the scoped IMapSelectionSet (and its
@@ -238,9 +260,9 @@ public partial class MapWorkspace
         Navigation.NavigateTo(GeoAssets.Shared.Pages.ServiceOrders.CreateFromSelectionForOrderType(action.OrderTypeId));
     }
 
-    private void ContextMenuEdit()
+    private async Task ContextMenuEdit()
     {
-        var feature = Repository.GetById(_contextFeatureId);
+        var feature = await FeatureEditing.FindAsync(Repository, _contextFeatureId);
         if (feature is not null)
             OnFeatureSelected(feature);
     }
@@ -251,9 +273,10 @@ public partial class MapWorkspace
             await _assetForm.SaveAsync();
     }
 
-    private void ContextMenuDelete()
+    private async Task ContextMenuDelete()
     {
-        var feature = Repository.GetById(_contextFeatureId);
+        if (!CanDeleteActive) return;
+        var feature = await FeatureEditing.FindAsync(Repository, _contextFeatureId);
         if (feature is null) return;
         _pendingDeleteId   = feature.Id;
         _pendingDeleteName = string.IsNullOrEmpty(feature.Properties.Name)
@@ -265,7 +288,7 @@ public partial class MapWorkspace
 
     private void ConfirmContextDelete()
     {
-        if (!string.IsNullOrEmpty(_pendingDeleteId))
+        if (!string.IsNullOrEmpty(_pendingDeleteId) && CanDeleteActive)
         {
             Repository.Delete(_pendingDeleteId);
             if (string.Equals(Selection.Selected?.Id, _pendingDeleteId, StringComparison.Ordinal))
@@ -282,8 +305,32 @@ public partial class MapWorkspace
     private void OnFeatureSaved(GeoFeature _) => ClosePanel();
     private void ClosePanel() => Selection.Clear();
 
+    /// <summary>
+    /// Follows the active entry's confirmed writes (XD01-495): the entry can change at any time (the pool), so the
+    /// subscription moves with it after each render. A refused write — already rolled back — is shown until dismissed.
+    /// </summary>
+    private void WatchActiveWriter()
+    {
+        var writer = Repository.UnwrapToConcrete() as IConfirmedFeatureWriter;
+        if (ReferenceEquals(writer, _watchedWriter)) return;
+        if (_watchedWriter is not null) _watchedWriter.WriteRejected -= OnWriteRejected;
+        _watchedWriter = writer;
+        if (writer is not null) writer.WriteRejected += OnWriteRejected;
+    }
+
+    private void OnWriteRejected(object? sender, FeatureWriteRejectedEventArgs e) => _ = InvokeAsync(() =>
+    {
+        _writeRejection = string.IsNullOrWhiteSpace(e.Result.Reason)
+            ? L["map.writeRejected"]
+            : L.GetString("map.writeRejectedReason", e.Result.Reason);
+        StateHasChanged();
+    });
+
+    private void DismissWriteRejection() => _writeRejection = null;
+
     public async ValueTask DisposeAsync()
     {
+        if (_watchedWriter is not null) _watchedWriter.WriteRejected -= OnWriteRejected;
         Selection.Changed -= OnSelectionChanged;
         _selectionCoordinator.StateChanged -= OnSelectionToolsChanged;
         _selectionCoordinator.Dispose();

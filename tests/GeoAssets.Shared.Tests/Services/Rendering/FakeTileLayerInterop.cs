@@ -7,7 +7,9 @@ namespace GeoAssets.Shared.Tests.Services.Rendering;
 /// <paramref name="log"/>'s <see cref="LayerRecordingMapInterop.Calls"/> (<c>show-tiles</c>, <c>hide-tiles</c>,
 /// <c>hidden:[a,b]</c>) and raises <see cref="IMapTileLayerInterop.TileStyleRefreshed"/> on <see cref="Refreshed"/>. A
 /// silo's calls (XD01-484) are recorded with its domain — <c>show-tiles@coelba.local</c>, <c>hide-tiles@coelba.local</c>,
-/// <c>hidden@coelba.local:[a]</c> — and answered with <see cref="SiloInfo"/>'s entry, else <see cref="Info"/>.
+/// <c>hidden@coelba.local:[a]</c> — and answered with <see cref="SiloInfo"/>'s entry, else <see cref="Info"/>. Whether a
+/// silo's show asked for editable tiles is in <see cref="SiloShows"/>, and each write notified in <see cref="NotifiedWrites"/>
+/// (XD01-495).
 /// </summary>
 internal sealed class FakeTileLayerInterop(LayerRecordingMapInterop log) : IMapTileLayerInterop
 {
@@ -25,6 +27,12 @@ internal sealed class FakeTileLayerInterop(LayerRecordingMapInterop log) : IMapT
 
     /// <summary>The last hidden set per map and silo.</summary>
     public Dictionary<(string DivId, string TenantDomain), IReadOnlyCollection<string>> SiloHidden { get; } = [];
+
+    /// <summary>Each silo show, with whether its tiles were asked to be editable (XD01-495).</summary>
+    public List<(string TenantDomain, bool Editable)> SiloShows { get; } = [];
+
+    /// <summary>Each <see cref="IMapTileLayerInterop.NotifyTileWrite"/>, by silo (null = the kernel's).</summary>
+    public List<string?> NotifiedWrites { get; } = [];
 
     public event EventHandler<MapTileStyleRefreshedEventArgs>? TileStyleRefreshed;
 
@@ -56,6 +64,14 @@ internal sealed class FakeTileLayerInterop(LayerRecordingMapInterop log) : IMapT
         log.Record("show-tiles@" + tenantDomain);
         return Task.FromResult(SiloInfo.TryGetValue(tenantDomain, out var info) ? info : Info);
     }
+
+    public Task<MapTileStyleInfo?> ShowTileLayersAsync(string divId, string? tenantDomain, bool editable)
+    {
+        if (tenantDomain is not null) SiloShows.Add((tenantDomain, editable));
+        return ShowTileLayersAsync(divId, tenantDomain);
+    }
+
+    public void NotifyTileWrite(string? tenantDomain) => NotifiedWrites.Add(tenantDomain);
 
     public Task HideTileLayersAsync(string divId, string? tenantDomain)
     {

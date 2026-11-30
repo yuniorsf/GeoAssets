@@ -445,14 +445,26 @@ public sealed class MapInteropService : IMapInterop, IMapSelectionInterop, IMapT
     // ── A distributor silo's tile layers (XD01-484) — MapLibre only (XD01-485, XD01-489) ──
     // In the Leaflet modes a silo draws no tiles: its style is never read, and the calls with a tenantDomain do nothing.
 
-    public async Task<MapTileStyleInfo?> ShowTileLayersAsync(string divId, string? tenantDomain)
+    public Task<MapTileStyleInfo?> ShowTileLayersAsync(string divId, string? tenantDomain) =>
+        ShowTileLayersAsync(divId, tenantDomain, editable: false);
+
+    public async Task<MapTileStyleInfo?> ShowTileLayersAsync(string divId, string? tenantDomain, bool editable)
     {
         if (tenantDomain is null) return await ShowTileLayersAsync(divId);
         if (!_mapLibre || SiloTileStyleUrl(tenantDomain) is not { } styleUrl) return null;
 
-        var info = await CallAsync<MapTileStyleInfo?>("showTileLayers", divId, styleUrl.AbsoluteUri, tenantDomain);
+        // XD01-495: the silo's tiles are read-only on the map unless its entry may edit them.
+        var info = await CallAsync<MapTileStyleInfo?>("showTileLayers", divId, styleUrl.AbsoluteUri, tenantDomain, !editable);
         EnsureSiloRefresher(tenantDomain).Attach(divId);
         return info;
+    }
+
+    public void NotifyTileWrite(string? tenantDomain)
+    {
+        if (tenantDomain is null)
+            _styleRefresher?.NotifyWrite();
+        else if (_siloRefreshers.TryGetValue(tenantDomain, out var refresher))
+            refresher.NotifyWrite();
     }
 
     public Task HideTileLayersAsync(string divId, string? tenantDomain)

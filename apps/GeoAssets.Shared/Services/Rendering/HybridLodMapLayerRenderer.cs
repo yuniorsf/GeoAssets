@@ -244,7 +244,15 @@ public sealed partial class HybridLodMapLayerRenderer : IProviderMapLayerRendere
     private Task<MapTileStyleInfo?> ShowAsync(MapState state) =>
         _tiles is null ? Task.FromResult<MapTileStyleInfo?>(null)
         : state.TenantDomain is null ? _tiles.ShowTileLayersAsync(state.DivId)
-        : _tiles.ShowTileLayersAsync(state.DivId, state.TenantDomain);
+        : _tiles.ShowTileLayersAsync(state.DivId, state.TenantDomain, Editable(state));
+
+    /// <summary>Whether a silo's tiles may be edited on the map (XD01-495): an entry of it declares
+    /// <see cref="ProviderRenderCapabilities.InteractiveEditing"/> (its write access allows a write).</summary>
+    private bool Editable(MapState state)
+    {
+        lock (_gate)
+            return state.Entries.Values.Any(b => b.Provider.GetRenderCapabilities().HasFlag(ProviderRenderCapabilities.InteractiveEditing));
+    }
 
     private Task HideAsync(string divId, string? tenantDomain) =>
         _tiles is null ? Task.CompletedTask
@@ -288,7 +296,8 @@ public sealed partial class HybridLodMapLayerRenderer : IProviderMapLayerRendere
                 state.Entries[request.Entry.Id] = new Binding(
                     request.Entry.Provider, request.Source,
                     (_, feature) => OnWritten(state, feature.Id, deleted: false),
-                    (_, featureId) => OnWritten(state, featureId, deleted: true));
+                    (_, featureId) => OnWritten(state, featureId, deleted: true),
+                    (_, rejected) => OnWriteRejected(state, rejected.FeatureId));
             }
             return state;
         }
@@ -329,7 +338,23 @@ public sealed partial class HybridLodMapLayerRenderer : IProviderMapLayerRendere
                 state.Written[featureId] = write;
             }
         }
+        // A silo's style is re-read only periodically: this client's write asks for it after the write delay (XD01-495).
+        if (state.TenantDomain is not null) _tiles?.NotifyTileWrite(state.TenantDomain);
         _ = SyncSafelyAsync(state, deleted ? [] : [featureId]);
+    }
+
+    /// <summary>
+    /// A write the server refused (XD01-495), its local copy already rolled back: it no longer waits for a <c>{v}</c>, so
+    /// its overlay goes (unless selected) and its tile copy — the server's version — shows again.
+    /// </summary>
+    private void OnWriteRejected(MapState state, string featureId)
+    {
+        lock (_gate)
+        {
+            state.Written.Remove(featureId);
+            state.Deleted.Remove(featureId);
+        }
+        _ = SyncSafelyAsync(state, []);
     }
 
     private void OnSelectionChanged()
@@ -338,7 +363,34 @@ public sealed partial class HybridLodMapLayerRenderer : IProviderMapLayerRendere
         lock (_gate) maps = [.. _maps.Values];
         var selectedId = _selection?.Selected?.Id;
         foreach (var state in maps)
+        {
             _ = SyncSafelyAsync(state, selectedId is null ? [] : [selectedId]);
+            if (selectedId is not null && state.TenantDomain is not null) _ = HydrateSafelyAsync(state, selectedId);
+        }
+    }
+
+    /// <summary>
+    /// A selected silo feature its entries don't hold — drawn only from the silo's tiles — is read whole by id
+    /// (<see cref="IRemoteFeatureReader"/>, XD01-495), then drawn as the overlay over its hidden tile copy.
+    /// </summary>
+    private async Task HydrateSafelyAsync(MapState state, string featureId)
+    {
+        try
+        {
+            IRemoteFeatureReader? reader;
+            lock (_gate)
+            {
+                if (state.Entries.Count == 0 || state.Entries.Values.Any(b => b.Source.GetById(featureId) is not null)) return;
+                reader = state.Entries.Values.Select(b => b.Provider.UnwrapToConcrete()).OfType<IRemoteFeatureReader>().FirstOrDefault();
+            }
+            if (reader is null || await reader.GetByIdAsync(featureId).ConfigureAwait(false) is null) return;
+            if (!string.Equals(_selection?.Selected?.Id, featureId, StringComparison.Ordinal)) return;
+            await SyncAsync(state, redrawAll: false, CancellationToken.None, [featureId]).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            LogSyncFailed(_logger, state.DivId, ex);
+        }
     }
 
     private void OnTileStyleRefreshed(object? sender, MapTileStyleRefreshedEventArgs e) => _ = OnTileStyleRefreshedAsync(e);

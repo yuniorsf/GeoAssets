@@ -59,29 +59,40 @@ public sealed partial class HybridLodMapLayerRenderer
     /// <summary>One entry on one map: the provider it reads by id, and its write subscriptions.</summary>
     private sealed class Binding
     {
-        private readonly IAssetProvider _events;
         private readonly EventHandler<GeoFeature> _written;
         private readonly EventHandler<string> _deleted;
+        private readonly EventHandler<FeatureWriteRejectedEventArgs> _rejected;
+        private readonly IConfirmedFeatureWriter? _confirmed;
 
-        public Binding(IAssetProvider events, IAssetProvider source, EventHandler<GeoFeature> written, EventHandler<string> deleted)
+        public Binding(
+            IAssetProvider events, IAssetProvider source, EventHandler<GeoFeature> written, EventHandler<string> deleted,
+            EventHandler<FeatureWriteRejectedEventArgs> rejected)
         {
-            _events = events;
+            Provider = events;
             Source = source;
             _written = written;
             _deleted = deleted;
+            _rejected = rejected;
             events.FeatureAdded += written;
             events.FeatureUpdated += written;
             events.FeatureDeleted += deleted;
+            // XD01-495: a write its server refused (rolled back) is reported by the entry's own provider.
+            _confirmed = events.UnwrapToConcrete() as IConfirmedFeatureWriter;
+            if (_confirmed is not null) _confirmed.WriteRejected += rejected;
         }
+
+        /// <summary>The entry's own provider: its writes, its capabilities, its reads by id.</summary>
+        public IAssetProvider Provider { get; }
 
         /// <summary>What the overlay is read from by id (the active entry's decorated provider, else its own).</summary>
         public IAssetProvider Source { get; set; }
 
         public void Unsubscribe()
         {
-            _events.FeatureAdded -= _written;
-            _events.FeatureUpdated -= _written;
-            _events.FeatureDeleted -= _deleted;
+            Provider.FeatureAdded -= _written;
+            Provider.FeatureUpdated -= _written;
+            Provider.FeatureDeleted -= _deleted;
+            if (_confirmed is not null) _confirmed.WriteRejected -= _rejected;
         }
     }
 }

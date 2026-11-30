@@ -7,7 +7,7 @@
         <button class="ctx-item" @onclick="HandleEdit">
             <span class="ctx-icon">✏️</span> @L["assets.properties"]
         </button>
-        @if (ShowSave)
+        @if (ShowSave && CanEdit)
         {
             <button class="ctx-item" @onclick="HandleSave">
                 <span class="ctx-icon">💾</span> @L["assets.save"]
@@ -33,9 +33,12 @@
                 <div class="ctx-item ctx-status" role="status">@L["featureActions.unavailable"]</div>
                 break;
         }
-        <div class="ctx-separator"></div>
-        <button class="ctx-item ctx-danger" @onclick="HandleDelete">
-            <span class="ctx-icon">🗑️</span> @L["assets.delete"]
-        </button>
+        @if (CanDelete)
+        {
+            <div class="ctx-separator"></div>
+            <button class="ctx-item ctx-danger" @onclick="HandleDelete">
+                <span class="ctx-icon">🗑️</span> @L["assets.delete"]
+            </button>
+        }
     </div>
 }
