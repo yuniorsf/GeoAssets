@@ -20,7 +20,9 @@ public sealed class OrganizationResourceAccessTests
     private static readonly Guid Coelba = new("c0e1ba00-0000-4000-8000-000000000330");
     private static readonly Guid Bimbo = new("b1b00000-0000-4000-8000-000000000330");
 
-    private sealed class Caller(Guid? organizationId, string[] home, string[] onCoelba) : IGeoAuthorizationService
+    /// <param name="organization">The caller's organization as the authorization service resolved it (XD01-492); null =
+    /// <see cref="CallerOrganization.Resolve"/> of the identity record alone, the membership.</param>
+    private sealed class Caller(Guid? organizationId, string[] home, string[] onCoelba, CallerOrganization? organization = null) : IGeoAuthorizationService
     {
         public Task<bool> IsInRoleAsync(string roleName, CancellationToken ct = default) => throw new NotSupportedException();
         public Task<bool> HasClaimAsync(string claimType, string? claimValue = null, CancellationToken ct = default) => throw new NotSupportedException();
@@ -28,20 +30,24 @@ public sealed class OrganizationResourceAccessTests
         public Task<bool> EvaluatePolicyAsync(string policyName, CancellationToken ct = default) => throw new NotSupportedException();
         public Task<bool> EvaluatePolicyAsync(AppPolicy policy, CancellationToken ct = default) => throw new NotSupportedException();
 
-        public Task<AuthorizationContext> GetAuthorizationContextAsync(CancellationToken ct = default) =>
-            Task.FromResult(new AuthorizationContext
+        public Task<AuthorizationContext> GetAuthorizationContextAsync(CancellationToken ct = default)
+        {
+            var user = new AppUser
             {
-                User = new AppUser
-                {
-                    Id = Guid.NewGuid(), Email = "u@test", DisplayName = "U",
-                    CreatedAt = new DateTime(2026, 11, 22, 0, 0, 0, DateTimeKind.Utc), OrganizationId = organizationId,
-                },
+                Id = Guid.NewGuid(), Email = "u@test", DisplayName = "U",
+                CreatedAt = new DateTime(2026, 11, 22, 0, 0, 0, DateTimeKind.Utc), OrganizationId = organizationId,
+            };
+            return Task.FromResult(new AuthorizationContext
+            {
+                User = user,
                 Roles = [],
                 Claims = [],
                 Permissions = home,
+                Organization = organization ?? CallerOrganization.Resolve(Guid.Empty, user),
                 ScopedRoles = new Dictionary<Guid, IReadOnlyList<string>> { [Coelba] = ["Contractor C1"] },
                 ScopedPermissions = new Dictionary<Guid, IReadOnlyList<string>> { [Coelba] = onCoelba },
             });
+        }
     }
 
     private sealed class Grants(params OrganizationGrant[] grants) : IOrganizationGrantRepository
@@ -151,6 +157,44 @@ public sealed class OrganizationResourceAccessTests
 
         (await ResolveAsync(new Caller(null, [Reference], [Reference]), grants)).Should().BeSameAs(OrganizationResourceScope.None);
         (await ResolveAsync(new Caller(Bimbo, [], []), grants)).Should().BeSameAs(OrganizationResourceScope.None);
+        grants.Lookups.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task A_token_organization_without_a_membership_is_the_callers_own_XD01_492()
+    {
+        var grants = new Grants(Grant(null));
+        var fromToken = new CallerOrganization(Coelba, CallerOrganizationSource.Token);
+
+        (await ResolveAsync(new Caller(null, [Reference], [], fromToken), grants)).Should().BeSameAs(OrganizationResourceScope.All);
+        (await ResolveAsync(new Caller(null, [], [], fromToken), grants)).Should().BeSameAs(OrganizationResourceScope.None);
+        grants.Lookups.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task The_contexts_organization_not_the_user_records_is_home_XD01_492()
+    {
+        // The recorded organization (Bimbo) is no longer home once the context names the token's (Coelba): Bimbo's
+        // resources are reached through grants like any other organization's.
+        var grants = new Grants();
+        var fromToken = new CallerOrganization(Coelba, CallerOrganizationSource.Token);
+
+        (await ResolveAsync(new Caller(Bimbo, [Reference], [], fromToken), grants)).Should().BeSameAs(OrganizationResourceScope.All);
+        (await ResolveAsync(new Caller(Bimbo, [Reference], [], fromToken), grants, Bimbo)).Should().BeSameAs(OrganizationResourceScope.None);
+        grants.Lookups.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task A_mismatched_caller_has_no_organization_and_reaches_no_organizations_resources_XD01_492()
+    {
+        var grants = new Grants(Grant(null), Grant("municipio-1"));
+        var mismatch = new CallerOrganization(null, CallerOrganizationSource.Mismatch);
+
+        // Not its recorded organization, not the token's, not one a grant would have let its recorded organization reach.
+        (await ResolveAsync(new Caller(Bimbo, [Reference], [Reference], mismatch), grants)).Should().BeSameAs(OrganizationResourceScope.None);
+        (await ResolveAsync(new Caller(Bimbo, [Reference], [Reference], mismatch), grants, Bimbo)).Should().BeSameAs(OrganizationResourceScope.None);
+        (await ResolveAsync(new Caller(Coelba, [Reference], [Reference], mismatch), grants)).Should().BeSameAs(OrganizationResourceScope.None);
+        (await ResolveAsync(new Caller(Bimbo, [Reference], [Reference], mismatch), grants, Guid.NewGuid())).Should().BeSameAs(OrganizationResourceScope.None);
         grants.Lookups.Should().Be(0);
     }
 

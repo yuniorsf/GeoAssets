@@ -15,6 +15,24 @@ public sealed class AuthorizationContext
     public required IReadOnlyList<UserClaim>  Claims      { get; init; }
     public required IReadOnlyList<string>     Permissions { get; init; }
 
+    private readonly CallerOrganization? _organization;
+
+    /// <summary>
+    /// The caller's organization (XD01-492), resolved once from the token's organization claim and <see cref="User"/>'s
+    /// record (<see cref="CallerOrganization.Resolve"/>) — the home organization of <see cref="Roles"/>/<see cref="Permissions"/>
+    /// and the value of the <see cref="Authentication.GeoClaimTypes.OrganizationId"/> claim. When none was set (a context
+    /// built by a client from <c>GET /api/identity/me</c>), <see cref="User"/>'s membership by the same rule: its organization
+    /// when the user is active.
+    /// </summary>
+    public CallerOrganization Organization
+    {
+        get => _organization ?? CallerOrganization.Resolve(Guid.Empty, User);
+        init => _organization = value;
+    }
+
+    /// <summary>The caller's organization's id (<see cref="Organization"/>), or null for none.</summary>
+    public Guid? OrganizationId => Organization.OrganizationId;
+
     /// <summary>
     /// The active, unexpired cross-organization grants held by the user's own organization
     /// (XD01-332). Filled by the REST-backed clients from
@@ -82,7 +100,7 @@ public sealed class AuthorizationContext
         IReadOnlyList<string> home,
         IReadOnlyDictionary<Guid, IReadOnlyList<string>> scoped)
     {
-        if (User.OrganizationId == organizationId)
+        if (OrganizationId == organizationId)
             return home;
 
         return scoped.TryGetValue(organizationId, out var values) ? values : [];

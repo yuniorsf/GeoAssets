@@ -8,7 +8,9 @@ namespace GeoAssets.Server;
 
 /// <summary>
 /// The one decision of what the caller may do on an organization's resources (XD01-21, XD01-174, XD01-326), taken from
-/// the organization alone — before any resource is loaded (XD01-330). <see cref="OrgResourceAuthorizationHandler"/>
+/// the organization alone — before any resource is loaded (XD01-330). The caller's own organization is
+/// <see cref="AuthorizationContext.OrganizationId"/> (XD01-492): the token's claim, else the active membership, none when
+/// the two disagree. <see cref="OrgResourceAuthorizationHandler"/>
 /// applies it to a resource it was handed; an endpoint that reads an organization's resources through a query decides
 /// with it first and reads only what the answer covers.
 ///
@@ -40,7 +42,8 @@ public sealed class OrganizationResourceAccess(
             return hasHomePermission ? OrganizationResourceScope.All : OrganizationResourceScope.None;
 
         var authContext = await authorizationService.GetAuthorizationContextAsync(ct).ConfigureAwait(false);
-        var userOrganizationId = authContext.User.OrganizationId;
+        // XD01-492: the caller's organization every check agrees on (token claim, else active membership, none on a mismatch).
+        var userOrganizationId = authContext.OrganizationId;
 
         if (userOrganizationId == resourceOrganizationId)
             return hasHomePermission ? OrganizationResourceScope.All : OrganizationResourceScope.None;

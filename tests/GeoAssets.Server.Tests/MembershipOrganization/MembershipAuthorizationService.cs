@@ -7,7 +7,9 @@ namespace GeoAssets.Server.Tests.MembershipOrganization;
 
 /// <summary>
 /// Permits everything, and answers the caller's identity record from <see cref="Users"/> by object id — the organization
-/// and active flag an administrator would have set — so a test controls what membership the kernel finds.
+/// and active flag an administrator would have set — so a test controls what membership the kernel finds. Its
+/// <see cref="AuthorizationContext.Organization"/> is resolved from the token's organization and that record exactly as
+/// <see cref="GeoAuthorizationService"/> resolves it (XD01-492).
 /// </summary>
 internal sealed class MembershipAuthorizationService(ICurrentUserAccessor currentUser) : IGeoAuthorizationService
 {
@@ -25,20 +27,23 @@ internal sealed class MembershipAuthorizationService(ICurrentUserAccessor curren
             ?? throw new UnauthorizedAccessException("No authenticated user in the current context.");
         var (organizationId, isActive) = Users.TryGetValue(caller.ExternalObjectId, out var known) ? known : (null, true);
 
+        var user = new AppUser
+        {
+            ExternalObjectId = caller.ExternalObjectId,
+            Email = caller.ExternalObjectId + "@example.com",
+            DisplayName = caller.ExternalObjectId,
+            IsActive = isActive,
+            OrganizationId = organizationId,
+            CreatedAt = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc),
+        };
+
         return new AuthorizationContext
         {
-            User = new AppUser
-            {
-                ExternalObjectId = caller.ExternalObjectId,
-                Email = caller.ExternalObjectId + "@example.com",
-                DisplayName = caller.ExternalObjectId,
-                IsActive = isActive,
-                OrganizationId = organizationId,
-                CreatedAt = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc),
-            },
+            User = user,
             Roles = caller.ExternalRoles,
             Claims = [],
             Permissions = [],
+            Organization = CallerOrganization.Resolve(caller.OrganizationId, user),
         };
     }
 }

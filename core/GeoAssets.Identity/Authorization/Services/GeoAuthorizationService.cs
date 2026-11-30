@@ -1,3 +1,4 @@
+using System.Globalization;
 using GeoAssets.Identity.Authentication;
 using GeoAssets.Identity.Authorization.Models;
 using GeoAssets.Identity.Authorization.Repositories;
@@ -85,30 +86,11 @@ public class GeoAuthorizationService(
             return cached.Context;
         }
 
-        var user = await userRepository.GetByExternalObjectIdAsync(current.ExternalObjectId, ct).ConfigureAwait(false);
-
-        if (user is null)
-        {
-            // JIT-provision (XD01-88): the WASM client-side path (UserProvisioningService)
-            // never runs against this Server host, so this is the only place a Rest-backend
-            // caller's AppUser row gets created. Mirrors UserProvisioningService.ProvisionAsync
-            // field-for-field — OrganizationId stays null; org/role assignment happens
-            // post-first-login via the existing admin UI (XD01-63), never resolved
-            // automatically here (see XD01-49's resolution for why that's permanent, not a gap).
-            // Concurrent first requests (a map's burst of tiles) all get here; the repository keeps one row and hands the
-            // others the stored user (XD01-475).
-            var now = timeProvider.GetUtcNow().UtcDateTime;
-            user = await userRepository.ProvisionAsync(new AppUser
-            {
-                ExternalObjectId = current.ExternalObjectId,
-                Email            = current.Email,
-                DisplayName      = current.DisplayName,
-                CreatedAt        = now,
-                LastLoginAt      = now,
-            }, ct).ConfigureAwait(false);
-        }
+        var user = await userRepository.GetByExternalObjectIdAsync(current.ExternalObjectId, ct).ConfigureAwait(false)
+            ?? await ProvisionAsync(current, ct).ConfigureAwait(false);
 
         var claims = await claimRepository.GetByUserIdAsync(user.Id, ct).ConfigureAwait(false);
+        var organization = CallerOrganization.Resolve(current.OrganizationId, user);
 
         // XD01-19: roles are sourced from the external provider's roles claim, not the local
         // UserRole assignment table. The permission each role name grants still resolves
@@ -125,7 +107,8 @@ public class GeoAuthorizationService(
         {
             User        = user,
             Roles       = roles,
-            Claims      = claims.ToList(),
+            Claims      = ContextClaims(claims, user, organization),
+            Organization = organization,
             Permissions = permissions.Select(p => p.Code).Distinct(StringComparer.Ordinal).ToList(),
             ScopedRoles = scopedRoles,
             ScopedPermissions = scopedPermissions,
@@ -133,6 +116,50 @@ public class GeoAuthorizationService(
 
         _cachedContext = (current.ExternalObjectId, roles, context);
         return context;
+    }
+
+    /// <summary>Creates the caller's <see cref="AppUser"/> on its first request (XD01-88).</summary>
+    private Task<AppUser> ProvisionAsync(CurrentUser current, CancellationToken ct)
+    {
+        // JIT-provision (XD01-88): the WASM client-side path (UserProvisioningService)
+        // never runs against this Server host, so this is the only place a Rest-backend
+        // caller's AppUser row gets created. Mirrors UserProvisioningService.ProvisionAsync
+        // field-for-field — OrganizationId stays null; org/role assignment happens
+        // post-first-login via the existing admin UI (XD01-63), never resolved
+        // automatically here (see XD01-49's resolution for why that's permanent, not a gap).
+        // Concurrent first requests (a map's burst of tiles) all get here; the repository keeps one row and hands the
+        // others the stored user (XD01-475).
+        var now = timeProvider.GetUtcNow().UtcDateTime;
+        return userRepository.ProvisionAsync(new AppUser
+        {
+            ExternalObjectId = current.ExternalObjectId,
+            Email            = current.Email,
+            DisplayName      = current.DisplayName,
+            CreatedAt        = now,
+            LastLoginAt      = now,
+        }, ct);
+    }
+
+    /// <summary>
+    /// The stored claims plus the canonical <see cref="GeoClaimTypes.OrganizationId"/> claim of the caller's organization
+    /// (XD01-492: resolved once per context — the token's claim, else the active membership, none on a mismatch). A stored claim of that type is dropped: the organization is never read from the identity database's
+    /// claims.
+    /// </summary>
+    private static List<UserClaim> ContextClaims(IEnumerable<UserClaim> stored, AppUser user, CallerOrganization organization)
+    {
+        var claims = stored
+            .Where(c => !string.Equals(c.Type, GeoClaimTypes.OrganizationId, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+        if (organization.OrganizationId is { } organizationId)
+        {
+            claims.Add(new UserClaim
+            {
+                UserId = user.Id,
+                Type   = GeoClaimTypes.OrganizationId,
+                Value  = organizationId.ToString("D", CultureInfo.InvariantCulture),
+            });
+        }
+        return claims;
     }
 
     /// <summary>

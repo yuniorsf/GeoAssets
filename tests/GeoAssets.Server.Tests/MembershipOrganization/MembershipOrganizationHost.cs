@@ -1,7 +1,9 @@
+using GeoAssets.Identity.Authentication;
 using GeoAssets.Identity.Authorization.Services;
 using GeoAssets.Server.Tests.Routing;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
@@ -12,7 +14,8 @@ namespace GeoAssets.Server.Tests.MembershipOrganization;
 /// <summary>
 /// The real kernel host (postgres-spatial) on the shared Testcontainers database, signed in by
 /// <see cref="MembershipAuthenticationHandler"/> and answering identity records from <see cref="MembershipAuthorizationService"/>:
-/// one with <c>GeoAssets:Tenancy:OrganizationFromMembership</c> on, one with it off (XD01-471).
+/// one with <c>GeoAssets:Tenancy:OrganizationFromMembership</c> on, one with it off (XD01-471). The caller's token
+/// organization is read from <see cref="MembershipAuthenticationHandler.OrganizationClaim"/> (XD01-492).
 /// </summary>
 internal static class MembershipOrganizationHost
 {
@@ -45,6 +48,16 @@ internal static class MembershipOrganizationHost
                 host.ConfigureTestServices(services =>
                 {
                     services.AddScoped<IGeoAuthorizationService, MembershipAuthorizationService>();
+                    services.AddScoped<ICurrentUserAccessor>(sp => new ClaimsPrincipalCurrentUserAccessor(
+                        () => sp.GetRequiredService<IHttpContextAccessor>().HttpContext?.User,
+                        new ClaimMapping
+                        {
+                            ObjectIdClaimTypes = ClaimMapping.EntraDefault.ObjectIdClaimTypes,
+                            EmailClaimTypes = ClaimMapping.EntraDefault.EmailClaimTypes,
+                            DisplayNameClaimTypes = ClaimMapping.EntraDefault.DisplayNameClaimTypes,
+                            RoleClaimTypes = ClaimMapping.EntraDefault.RoleClaimTypes,
+                            OrganizationIdClaimTypes = [MembershipAuthenticationHandler.OrganizationClaim],
+                        }));
                     services.AddAuthentication(options =>
                         {
                             options.DefaultScheme = MembershipAuthenticationHandler.SchemeName;
