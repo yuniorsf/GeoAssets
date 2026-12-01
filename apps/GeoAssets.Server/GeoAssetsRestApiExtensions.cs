@@ -380,17 +380,8 @@ public static class GeoAssetsRestApiExtensions
     /// </summary>
     private static void MapMutationBatchesApi(IEndpointRouteBuilder routes, string prefix, JsonSerializerOptions opts)
     {
-        routes.MapPost($"{prefix}/mutation-batches", async (
-            HttpRequest req, IAssetProvider provider, IAppliedMutationBatchStore store, TimeProvider timeProvider, CancellationToken ct) =>
-        {
-            var batch = await JsonSerializer.DeserializeAsync<AssetMutationBatchRequestedEvent>(req.Body, opts, ct).ConfigureAwait(false);
-            if (batch is null) return Results.BadRequest("Invalid mutation batch.");
-
-            var applied = await new IdempotentMutationBatchApplier(provider, store, timeProvider)
-                .ApplyAsync(batch, ct).ConfigureAwait(false);
-
-            return Results.Json(applied, opts);
-        })
+        // XD01-500: applied whole or not at all, under the caller's organization (MutationBatchRequests).
+        routes.MapPost($"{prefix}/mutation-batches", (HttpRequest req) => MutationBatchRequests.ApplyAsync(req.HttpContext, opts))
             .RequireAuthorization("features:edit");
     }
 
