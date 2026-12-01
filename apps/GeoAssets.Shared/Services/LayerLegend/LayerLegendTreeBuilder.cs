@@ -60,7 +60,7 @@ public static class LayerLegendTreeBuilder
         var swatch = LayerLegendSwatches.Overlay(LayerLegendSwatches.ForAssetType(type, source.Layers), layerOverride?.Style);
         var rules = source.Rules
             .Where(r => r.AssetTypeId == type.Id)
-            .Select((rule, index) => (Node: BuildRule(rule, source, tenant, scope, swatch), Rule: rule, Index: index))
+            .Select((rule, index) => (Node: BuildRule(rule, type, source, tenant, scope, swatch), Rule: rule, Index: index))
             .OrderBy(x => x.Node.Priority)
             .ThenBy(x => x.Rule.Priority)
             .ThenBy(x => x.Index)
@@ -85,11 +85,11 @@ public static class LayerLegendTreeBuilder
     }
 
     private static LayerLegendRuleNode BuildRule(
-        LayerRule rule, LayerLegendSourceInput source, string? tenant, ProjectLayerScope? scope, LayerLegendSwatch typeSwatch)
+        LayerRule rule, AssetType type, LayerLegendSourceInput source, string? tenant, ProjectLayerScope? scope, LayerLegendSwatch typeSwatch)
     {
         var ruleOverride = FindRuleOverride(scope, tenant, rule.AssetTypeId, rule.Id);
         var layerOverride = FindLayerOverride(scope, tenant, rule.AssetTypeId);
-        var baseSwatch = LayerLegendSwatches.ForRule(rule, source.Layers, typeSwatch);
+        var baseSwatch = LayerLegendSwatches.ForRule(rule, source.Layers, typeSwatch, type);
         var swatch = LayerLegendSwatches.Overlay(
             LayerLegendSwatches.Overlay(baseSwatch, layerOverride?.Style), ruleOverride?.StyleOverride);
         if (swatch.Geometry is null) swatch = swatch with { Geometry = typeSwatch.Geometry };

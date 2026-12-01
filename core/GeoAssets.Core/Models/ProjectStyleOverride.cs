@@ -28,6 +28,10 @@ public sealed class ProjectStyleOverride
     /// <summary>Marker icon URL (<see cref="Layer.IconUrl"/>).</summary>
     public string? IconUrl { get; set; }
 
+    /// <summary>The shape points are drawn as (<see cref="Layer.MarkerShape"/>, XD01-509); <see cref="Models.MarkerShape.Icon"/>
+    /// draws the resolved <see cref="IconUrl"/>.</summary>
+    public MarkerShape? MarkerShape { get; set; }
+
     /// <summary>Horizontal symbol offset in pixels (positive = right).</summary>
     public double? OffsetX { get; set; }
 

@@ -104,7 +104,8 @@ export const FEATURE_LAYERS = Object.freeze({
     outline:    'geoassets-features-outline',
     line:       'geoassets-features-line',
     lineDashed: 'geoassets-features-line-dashed',
-    point:      'geoassets-features-point'
+    point:      'geoassets-features-point',
+    marker:     'geoassets-features-marker'   // XD01-509: the points drawn as a shape or an icon
 });
 const OUTLINE_SOURCE = 'geoassets-selection-outline';
 const OUTLINE_LAYER  = 'geoassets-selection-outline';
@@ -148,6 +149,12 @@ const STATE_PAINT = Object.freeze({
     fill: {
         'fill-color':   (def, color) => color,
         'fill-opacity': def => def.fillAlpha
+    },
+    symbol: {   // a marker (XD01-509): its shape's color and halo — an icon keeps its own colors, only its opacity follows
+        'icon-color':      (def, color) => color,
+        'icon-halo-color': (def, color) => color,
+        'icon-opacity':    def => def.alpha,
+        'icon-halo-width': def => (def.weight === null ? null : Math.min(def.weight, 3))
     }
 });
 
@@ -155,7 +162,7 @@ const STATE_PAINT = Object.freeze({
 const PAINT_DEFAULTS = Object.freeze({
     'circle-color': '#000000', 'circle-stroke-color': '#000000', 'circle-opacity': 1, 'circle-stroke-opacity': 1,
     'circle-stroke-width': 0, 'line-color': '#000000', 'line-opacity': 1, 'line-width': 1, 'fill-color': '#000000',
-    'fill-opacity': 1
+    'fill-opacity': 1, 'icon-color': '#000000', 'icon-halo-color': 'rgba(0, 0, 0, 0)', 'icon-opacity': 1, 'icon-halo-width': 0
 });
 
 // Offline map packs (XD01-460): the protocol their tiles are read through, and the image a raster tile the pack doesn't
@@ -366,15 +373,19 @@ export function dashArrayOf(dashArray, weight) {
 
 /**
  * The resolved style of a feature (.NET's LayerResolver), else its type's colour — as geoassets.js resolves it. A Project
- * layer scope (XD01-503) adds `hidden` (not drawn) and `interactive` (false: drawn, never hit) to a resolved style.
+ * layer scope (XD01-503) adds `hidden` (not drawn) and `interactive` (false: drawn, never hit) to a resolved style; a
+ * marker (XD01-509) its `markerShape` (null = none set) and the scope's `offsetX`/`offsetY`/`rotation` (null = none).
  */
 export function effectiveStyle(feature, colorMap, resolvedStyle) {
     if (resolvedStyle) {
+        const number = v => (typeof v === 'number' && Number.isFinite(v) ? v : null);
         return {
             color: resolvedStyle.color, weight: resolvedStyle.weight, radius: resolvedStyle.radius,
             fillColor: resolvedStyle.fillColor, fillOpacity: resolvedStyle.fillOpacity,
             dashArray: resolvedStyle.dashArray || null, iconUrl: resolvedStyle.iconUrl || null,
-            hidden: resolvedStyle.hidden === true, interactive: resolvedStyle.interactive !== false
+            hidden: resolvedStyle.hidden === true, interactive: resolvedStyle.interactive !== false,
+            markerShape: markerShapeName(resolvedStyle.markerShape),
+            offsetX: number(resolvedStyle.offsetX), offsetY: number(resolvedStyle.offsetY), rotation: number(resolvedStyle.rotation)
         };
     }
     const color = (colorMap && colorMap[feature?.properties?.assetTypeId]) || DEFAULT_COLOR;
@@ -383,9 +394,11 @@ export function effectiveStyle(feature, colorMap, resolvedStyle) {
 
 /**
  * The GeoJSON feature the feature source holds: its id promoted (`properties.id`) and its style as properties — a
- * non-interactive one (XD01-503) marked `__unselectable`, which hitTest skips.
+ * non-interactive one (XD01-503) marked `__unselectable`, which hitTest skips. A point whose marker isn't a circle
+ * (XD01-509) carries its image (`__marker`: `markerImageFor(style)`, by default a built-in shape's — an icon's needs the
+ * map, so it is a circle here), its rotation (`__rotate`) and its offset in icon-size units (`__iconOffset`).
  */
-export function toSourceFeature(feature, style) {
+export function toSourceFeature(feature, style, markerImageFor = s => markerImageOf(s.markerShape, s.iconUrl, null)) {
     const props = feature.properties || {};
     const id = String(feature.id);
     const properties = { id, assetTypeId: props.assetTypeId || 'default' };
@@ -398,6 +411,16 @@ export function toSourceFeature(feature, style) {
     const dash = dashArrayOf(style.dashArray, style.weight);
     if (dash) properties.__dash = dash;
     if (style.interactive === false) properties.__unselectable = true;
+    const marker = markerImageFor ? markerImageFor(style) : '';
+    if (marker) {
+        properties.__marker = marker;
+        if (finite(style.rotation)) properties.__rotate = style.rotation;
+        const offset = styleOffset(style);
+        if (offset && (offset[0] !== 0 || offset[1] !== 0)) {
+            const size = markerIconSize(Number.isFinite(style.radius) ? style.radius : 8);
+            properties.__iconOffset = [offset[0] / size, offset[1] / size];
+        }
+    }
     return { type: 'Feature', id, geometry: feature.geometry, properties };
 }
 
@@ -663,7 +686,8 @@ export function isRepeatedContextMenu(last, now) {
 // The style spec's defaults of the properties a scope sets, for a case's fallback when the layer leaves one out.
 const SCOPE_DEFAULTS = Object.freeze(Object.assign({}, PAINT_DEFAULTS, {
     'circle-radius': 5, 'line-offset': 0, 'icon-rotate': 0, 'icon-offset': [0, 0],
-    'circle-translate': [0, 0], 'line-translate': [0, 0], 'fill-translate': [0, 0]
+    'circle-translate': [0, 0], 'line-translate': [0, 0], 'fill-translate': [0, 0],
+    'marker-shape': '', 'marker-icon': ''   // XD01-509: a marker's shape and icon URL, '' = unset
 }));
 
 const NUMERIC_TEXT = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/;
@@ -920,7 +944,7 @@ export function scopedPropertyValue(row, layer, typeScope, original, aggregate) 
     return changed ? value : undefined;
 }
 
-const KIND_RANK = Object.freeze({ fill: 0, outline: 1, line: 2, point: 3, aggregate: 4 });
+const KIND_RANK = Object.freeze({ fill: 0, outline: 1, line: 2, point: 3, marker: 3, aggregate: 4 });   // marker: XD01-509
 
 function kindRankOf(layerId) {
     const suffix = String(layerId).slice(String(layerId).lastIndexOf('-') + 1);
@@ -972,10 +996,12 @@ function scopedProperties(rows, layer, typeScope, own, aggregate) {
  * Compiles a tile set's scope (tileSetScopeOf; null = none) over its style layers `tileLayers` (as the style has them):
  * { hiddenTypes (lower-case asset type ids whose layers are off), layers (map id → { filter, paint, layout } it sets —
  * only layers it changes), order (tileLayerOrder), unselectable ((sourceLayer, properties) → boolean, or null), labels
- * (the symbol layers of its labels, labelLayersOf — XD01-505) }.
+ * (the symbol layers of its labels, labelLayersOf — XD01-505), markers (the symbol layers drawing its points' shapes and
+ * icons, markerLayersOf — XD01-509; their circle layers' filters then leave those points out) }. `iconIdOf` answers a raw
+ * icon URL's ready image id (none: icons are drawn as circles).
  */
-export function compileTileSetScope(scope, tileLayers, key) {
-    const plan = { hiddenTypes: new Set(), layers: new Map(), order: [], unselectable: null, labels: [] };
+export function compileTileSetScope(scope, tileLayers, key, iconIdOf = null) {
+    const plan = { hiddenTypes: new Set(), layers: new Map(), order: [], unselectable: null, labels: [], markers: [] };
     const sortOrders = new Map();
     (scope?.layers || []).forEach(l => {
         if (!l) return;
@@ -997,6 +1023,15 @@ export function compileTileSetScope(scope, tileLayers, key) {
     });
     if (hasUnselectable(scope)) plan.unselectable = (sourceLayer, properties) => isTileFeatureUnselectable(scope, sourceLayer, properties);
     plan.labels = labelLayersOf(scope, tileLayers, key);
+
+    const scopedPaint = layer => Object.assign({}, layer.paint, plan.layers.get(layer.id)?.paint);
+    markerLayersOf(scope, tileLayers, key, scopedPaint, iconIdOf).forEach((marker, circleId) => {
+        const entry = plan.layers.get(circleId) || { filter: null, paint: {}, layout: {} };
+        entry.filter = combineFilters(entry.filter, marker.circleFilter);
+        plan.layers.set(circleId, entry);
+        plan.markers.push(marker.layer);
+    });
+    if (plan.markers.length) plan.order = tileLayerOrder(tileLayers.concat(plan.markers), key, sortOrders);
     return plan;
 }
 
@@ -1140,6 +1175,402 @@ export function labelLayersOf(scope, tileLayers, key) {
         });
     });
     return layers;
+}
+
+// ─── Point marker shapes (XD01-509) ──────────────────────────────────────────────────────────────────────────────────
+// A point whose effective MarkerShape (C# MarkerShapes: the catalog layer's, else its asset type's, then the Project's
+// type override, then its rule override — shape and icon URL each) isn't a circle is drawn by a symbol layer: the
+// built-in shapes are SDF images generated here (markerShapeSdf — no request, deterministic) that take icon-color and a
+// halo; `icon` draws the style's icon URL, fetched once from an allowed origin (iconOriginOf / isIconOriginAllowed) and
+// added as a plain image. Everything a circle shows stays a circle layer, untouched: a tile set's point layer gets a
+// symbol layer beside it (markerLayerOf) only for the features its scope's markers draw otherwise, and the overlay a
+// symbol layer of its own over the features carrying __marker.
+
+/** The shapes, as MarkerShape (C#) serializes them. */
+export const MARKER_SHAPES = Object.freeze(['circle', 'square', 'triangle', 'diamond', 'star', 'cross', 'icon']);
+
+/** The built-in shapes drawn from SDF images (all but circle and icon). */
+export const BUILT_IN_MARKER_SHAPES = Object.freeze(['square', 'triangle', 'diamond', 'star', 'cross']);
+
+/** The id of a built-in shape's image is this + its name; an icon's is MARKER_ICON_PREFIX + a hash of its URL. */
+export const MARKER_IMAGE_PREFIX = 'geoassets-marker-';
+export const MARKER_ICON_PREFIX = 'geoassets-marker-icon-';
+
+/**
+ * The SDF images: `size` px square at `pixelRatio`, the shape's outer radius `radius` px (so 12 logical px — icon-size is a
+ * radius ÷ MARKER_BASE_RADIUS), its distance field MapLibre's (0.75 at the edge, 1/8 per pixel — a halo of up to 6 px).
+ */
+export const MARKER_SDF = Object.freeze({ size: 64, pixelRatio: 2, radius: 24 });
+export const MARKER_BASE_RADIUS = MARKER_SDF.radius / MARKER_SDF.pixelRatio;
+
+/** What an icon may be: at most maxBytes fetched, maxIcons distinct per map, drawn at most maxPixels square. */
+export const ICON_LIMITS = Object.freeze({ maxBytes: 512 * 1024, maxIcons: 64, maxPixels: 128 });
+
+// Each built-in shape as a polygon around (0, 0) at about unit size (the triangle's corners reach 1.25), y down (image rows) — the same outlines as
+// geoassets.js's SVG markers and the legend's (LayerLegendSwatchSvg).
+function starPoints() {
+    const points = [];
+    for (let i = 0; i < 10; i++) {
+        const r = i % 2 === 0 ? 1 : 0.45;
+        const a = -Math.PI / 2 + i * Math.PI / 5;
+        points.push([Math.round(r * Math.cos(a) * 1e4) / 1e4, Math.round(r * Math.sin(a) * 1e4) / 1e4]);
+    }
+    return points;
+}
+
+export const MARKER_SHAPE_POLYGONS = Object.freeze({
+    square: [[-0.8, -0.8], [0.8, -0.8], [0.8, 0.8], [-0.8, 0.8]],
+    triangle: [[0, -1], [1, 0.75], [-1, 0.75]],
+    diamond: [[0, -1], [1, 0], [0, 1], [-1, 0]],
+    star: starPoints(),
+    cross: [[-0.3, -1], [0.3, -1], [0.3, -0.3], [1, -0.3], [1, 0.3], [0.3, 0.3], [0.3, 1], [-0.3, 1], [-0.3, 0.3], [-1, 0.3], [-1, -0.3], [-0.3, -0.3]]
+});
+
+/** A shape name (any case) as MARKER_SHAPES has it, or null for anything else (null, '', unknown). */
+export function markerShapeName(value) {
+    if (typeof value !== 'string') return null;
+    const name = value.trim().toLowerCase();
+    return MARKER_SHAPES.includes(name) ? name : null;
+}
+
+/**
+ * The shape drawn for a resolved shape and icon URL (C# MarkerShapes.Effective): the shape when set — `icon` without a
+ * URL a circle — else `icon` when there is a URL, else `circle`.
+ */
+export function effectiveMarkerShape(shape, iconUrl) {
+    const name = markerShapeName(shape);
+    const hasIcon = !!nonBlank(iconUrl);
+    if (name === 'icon') return hasIcon ? 'icon' : 'circle';
+    if (name) return name;
+    return hasIcon ? 'icon' : 'circle';
+}
+
+/** The image id of a built-in shape, or null (circle, icon, unknown). */
+export function markerImageId(shape) {
+    const name = markerShapeName(shape);
+    return name && BUILT_IN_MARKER_SHAPES.includes(name) ? MARKER_IMAGE_PREFIX + name : null;
+}
+
+/** A stable image id for an icon's absolute URL: MARKER_ICON_PREFIX + its FNV-1a hash and length. */
+export function iconImageId(href) {
+    const text = String(href);
+    let hash = 0x811c9dc5;
+    for (let i = 0; i < text.length; i++) {
+        hash ^= text.charCodeAt(i);
+        hash = Math.imul(hash, 0x01000193);
+    }
+    return MARKER_ICON_PREFIX + (hash >>> 0).toString(16).padStart(8, '0') + '-' + text.length.toString(36);
+}
+
+/** An icon URL resolved against `documentBase`: { href, origin } for an http(s) one, else null (never requested). */
+export function iconOriginOf(url, documentBase) {
+    const text = nonBlank(url);
+    if (!text) return null;
+    try {
+        const parsed = new URL(text.trim(), documentBase);
+        if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
+        return { href: parsed.href, origin: parsed.origin };
+    } catch {
+        return null;
+    }
+}
+
+/** An origin as `scheme://host[:port]` (lower case, default port left out) — null for anything that isn't exactly one. */
+export function normalizeOrigin(value) {
+    const text = nonBlank(value);
+    if (!text || text.includes('*')) return null;
+    try {
+        const parsed = new URL(text.trim());
+        if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
+        if (parsed.username || parsed.password || parsed.search || parsed.hash || (parsed.pathname && parsed.pathname !== '/')) return null;
+        return parsed.origin;
+    } catch {
+        return null;
+    }
+}
+
+/**
+ * The origins icons may come from: the page's (`documentBase`), the gateway's (`gatewayBaseUrl`, any path) and each of
+ * `origins` (MapInterop:MapLibre:IconOrigins) that is exactly an origin.
+ */
+export function iconOriginsFor(documentBase, gatewayBaseUrl, origins) {
+    const allowed = new Set();
+    const originOf = url => { try { return normalizeOrigin(new URL(url, documentBase).origin); } catch { return null; } };
+    [documentBase, gatewayBaseUrl].forEach(url => { const origin = url ? originOf(url) : null; if (origin) allowed.add(origin); });
+    (origins || []).forEach(o => { const origin = normalizeOrigin(o); if (origin) allowed.add(origin); });
+    return allowed;
+}
+
+/** Whether an icon of `origin` may be requested: it is one of `allowed` (iconOriginsFor) — exactly, no wildcard. */
+export function isIconOriginAllowed(origin, allowed) {
+    return !!origin && !!allowed && allowed.has(origin);
+}
+
+function distanceToSegment(px, py, ax, ay, bx, by) {
+    const dx = bx - ax, dy = by - ay;
+    const length = dx * dx + dy * dy;
+    const t = length === 0 ? 0 : Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / length));
+    const x = ax + t * dx - px, y = ay + t * dy - py;
+    return Math.sqrt(x * x + y * y);
+}
+
+function insidePolygon(px, py, polygon) {
+    let inside = false;
+    for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
+        const [xi, yi] = polygon[i], [xj, yj] = polygon[j];
+        if ((yi > py) !== (yj > py) && px < (xj - xi) * (py - yi) / (yj - yi) + xi) inside = !inside;
+    }
+    return inside;
+}
+
+/**
+ * The signed distance (negative inside) from (x, y) to a shape's outline — MARKER_SHAPE_POLYGONS scaled by `radius`
+ * around (cx, cy).
+ */
+export function markerShapeDistance(shape, x, y, cx, cy, radius) {
+    const polygon = MARKER_SHAPE_POLYGONS[shape];
+    if (!polygon) return Infinity;
+    const px = (x - cx) / radius, py = (y - cy) / radius;
+    let nearest = Infinity;
+    for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++)
+        nearest = Math.min(nearest, distanceToSegment(px, py, polygon[j][0], polygon[j][1], polygon[i][0], polygon[i][1]));
+    return (insidePolygon(px, py, polygon) ? -nearest : nearest) * radius;
+}
+
+/**
+ * A built-in shape's SDF image for map.addImage(id, image, { sdf: true, pixelRatio }): { width, height, data } (RGBA,
+ * white, the alpha the distance field — 0.75 at the outline, 1/8 per pixel, as MapLibre's glyphs). Null for a shape that
+ * isn't built-in. Deterministic.
+ */
+export function markerShapeSdf(shape, spec = MARKER_SDF) {
+    const name = markerShapeName(shape);
+    if (!name || !BUILT_IN_MARKER_SHAPES.includes(name)) return null;
+    const { size, radius } = spec;
+    const data = new Uint8Array(size * size * 4);
+    const center = size / 2;
+    for (let y = 0; y < size; y++) {
+        for (let x = 0; x < size; x++) {
+            const d = markerShapeDistance(name, x + 0.5, y + 0.5, center, center, radius);
+            const value = Math.max(0, Math.min(1, 0.75 - d / 8));
+            const i = (y * size + x) * 4;
+            data[i] = 255;
+            data[i + 1] = 255;
+            data[i + 2] = 255;
+            data[i + 3] = Math.round(value * 255);
+        }
+    }
+    return { width: size, height: size, data };
+}
+
+/**
+ * The square an icon of `width` × `height` px is drawn into for addImage: `logical` px (2 × MARKER_BASE_RADIUS) at the
+ * device pixel ratio, at most ICON_LIMITS.maxPixels — { size, pixelRatio, x, y, w, h } (the image fitted, centred,
+ * aspect kept). Null for an image without a size.
+ */
+export function iconCanvasOf(width, height, devicePixelRatio) {
+    if (!(width > 0) || !(height > 0)) return null;
+    const ratio = Number.isFinite(devicePixelRatio) && devicePixelRatio > 0 ? devicePixelRatio : 1;
+    const logical = 2 * MARKER_BASE_RADIUS;
+    const size = Math.max(1, Math.min(ICON_LIMITS.maxPixels, Math.round(logical * ratio * 2)));
+    const scale = size / Math.max(width, height);
+    const w = Math.max(1, Math.round(width * scale)), h = Math.max(1, Math.round(height * scale));
+    return { size, pixelRatio: size / logical, x: Math.floor((size - w) / 2), y: Math.floor((size - h) / 2), w, h };
+}
+
+const SVG_LENGTH = /^\s*([0-9]*\.?[0-9]+)\s*(px)?\s*$/i;
+
+/**
+ * An SVG's drawing size: its width and height (plain or px lengths), else its viewBox's — { width, height } or null.
+ * Read from the attributes only (`get(name)` → value), never from the drawing.
+ */
+export function svgSizeOf(get) {
+    const length = v => { const m = typeof v === 'string' ? SVG_LENGTH.exec(v) : null; return m ? Number(m[1]) : undefined; };
+    const width = length(get('width')), height = length(get('height'));
+    if (width > 0 && height > 0) return { width, height };
+    const box = typeof get('viewBox') === 'string' ? get('viewBox').trim().split(/[\s,]+/).map(Number) : [];
+    if (box.length === 4 && box[2] > 0 && box[3] > 0) return { width: box[2], height: box[3] };
+    return null;
+}
+
+/** Whether a fetched icon is an SVG: its content type, else its URL's extension. */
+export function isSvgIcon(contentType, href) {
+    if (typeof contentType === 'string' && contentType.toLowerCase().split(';')[0].trim() === 'image/svg+xml') return true;
+    try { return new URL(href).pathname.toLowerCase().endsWith('.svg'); } catch { return false; }
+}
+
+// The marker's own members on a scope row: a style override's markerShape and iconUrl, '' = unset (the expressions'
+// "none"), so scopedPropertyValue lays the Project's type, then rule overrides, over the catalog's.
+const MARKER_ROWS = Object.freeze({
+    shape: { prop: 'marker-shape', value: s => markerShapeName(s?.markerShape) ?? undefined },
+    icon: { prop: 'marker-icon', value: s => nonBlank(s?.iconUrl) ?? undefined },
+    rotate: { prop: 'icon-rotate', value: styleRotation }
+});
+
+/** The marker catalog of one asset type in a tile set's scope (its `markers`, C# MapLibreTypeMarkers), or null. */
+export function typeMarkersOf(scope, assetTypeId) {
+    const type = lowerId(assetTypeId);
+    return (scope?.markers || []).find(m => m && lowerId(m.assetTypeId) === type) || null;
+}
+
+function markerValue(marker, member) {
+    return (member === 'shape' ? markerShapeName(marker?.shape) : nonBlank(marker?.iconUrl)) ?? '';
+}
+
+/**
+ * The catalog's marker shape (`member` 'shape') or icon URL ('icon') of a type's tile features, '' = unset, as the tile
+ * style resolves its color (TileStyleDocument): the feature's own `layerId` layer, else the first rule (in `rules`'
+ * order) whose conditions all hold, else the type's default — a constant when nothing varies.
+ */
+export function markerCatalogExpression(typeMarkers, member) {
+    if (!typeMarkers) return '';
+    const fallback = markerValue(typeMarkers.type, member);
+    const rules = (typeMarkers.rules || []).filter(Boolean);
+    const ruleValues = rules.map(r => markerValue(r.marker ?? typeMarkers.type, member));
+    const byRule = ruleValues.every(v => v === fallback) ? fallback : caseOver(rules.map(ruleExpression), ruleValues, fallback);
+
+    const byValue = new Map();
+    (typeMarkers.layers || []).forEach(l => {
+        if (!l || !l.layerId) return;
+        const value = markerValue(l.marker, member);
+        if (!byValue.has(value)) byValue.set(value, []);
+        byValue.get(value).push(String(l.layerId).toLowerCase());
+    });
+    if (byValue.size === 0 || (!Array.isArray(byRule) && byValue.size === 1 && byValue.has(byRule))) return byRule;
+    const match = ['match', ['to-string', ['get', 'layerId']]];
+    byValue.forEach((ids, value) => match.push(ids, value));
+    match.push(byRule);
+    return match;
+}
+
+/**
+ * A type's marker shape and icon URL expressions under a tile set's scope: the catalog's (markerCatalogExpression), its
+ * Project type override's, then its rule overrides' (typeScope, as scopedPropertyValue lays colors) — { shape, icon }.
+ */
+export function markerExpressions(typeMarkers, typeScope) {
+    const result = {};
+    ['shape', 'icon'].forEach(member => {
+        const original = markerCatalogExpression(typeMarkers, member);
+        const scoped = scopedPropertyValue(MARKER_ROWS[member], null, typeScope || { layer: null, rules: [], scheme: null }, original, false);
+        result[member] = scoped === undefined ? original : scoped;
+    });
+    return result;
+}
+
+/** The image of a constant shape and icon URL (effectiveMarkerShape): a built-in's, the icon's when `iconIdOf` has it, else '' (a circle). */
+export function markerImageOf(shape, iconUrl, iconIdOf) {
+    const effective = effectiveMarkerShape(shape, iconUrl);
+    if (effective === 'circle') return '';
+    if (effective === 'icon') return (iconIdOf && iconIdOf(iconUrl)) || '';
+    return markerImageId(effective) || '';
+}
+
+/**
+ * The `icon-image` of a feature as an expression over its shape and icon URL expressions (markerExpressions): a built-in
+ * shape's image, an icon's when `iconIdOf` (raw URL → a ready image id, or null) has one, else '' — drawn as a circle.
+ * Constant when both are; `icons` lists the URLs it may be asked for.
+ */
+export function markerImageExpression(shape, icon, iconIdOf, icons) {
+    if (!Array.isArray(shape) && !Array.isArray(icon)) return markerImageOf(shape, icon, iconIdOf);
+    const iconMatch = ['match', ['var', 'icon']];
+    const seen = new Set();
+    (icons || []).forEach(url => {
+        const id = iconIdOf && iconIdOf(url);
+        if (!url || !id || seen.has(url)) return;
+        seen.add(url);
+        iconMatch.push(url, id);
+    });
+    const shapeMatch = ['match', ['var', 'shape']];
+    BUILT_IN_MARKER_SHAPES.forEach(name => shapeMatch.push(name, MARKER_IMAGE_PREFIX + name));
+    shapeMatch.push('');
+    const drawsIcon = ['any', ['==', ['var', 'shape'], 'icon'], ['all', ['==', ['var', 'shape'], ''], ['!=', ['var', 'icon'], '']]];
+    return ['let', 'shape', shape, 'icon', icon,
+        ['case', drawsIcon, iconMatch.length > 2 ? [...iconMatch, ''] : '', shapeMatch]];
+}
+
+/** Every icon URL a type's markers and scope name — what markerImageExpression may draw. */
+export function markerIconUrls(typeMarkers, typeScope) {
+    const urls = new Set();
+    const add = v => { const url = nonBlank(v); if (url) urls.add(url); };
+    add(typeMarkers?.type?.iconUrl);
+    (typeMarkers?.layers || []).forEach(l => add(l?.marker?.iconUrl));
+    (typeMarkers?.rules || []).forEach(r => add(r?.marker?.iconUrl));
+    add(typeScope?.layer?.style?.iconUrl);
+    (typeScope?.rules || []).forEach(r => add(r?.style?.iconUrl));
+    return [...urls];
+}
+
+// The paint of a marker layer, from its circle layer's: the fill color is the icon's, the stroke its halo.
+const MARKER_PAINT = Object.freeze([
+    ['icon-color', 'circle-color'],
+    ['icon-halo-color', 'circle-stroke-color'],
+    ['icon-halo-width', 'circle-stroke-width'],
+    ['icon-translate', 'circle-translate']
+]);
+
+/** `radius` (a circle-radius) as an icon-size: radius ÷ MARKER_BASE_RADIUS (a zoom expression can't be divided: the default radius). */
+export function markerIconSize(radius) {
+    const value = radius === undefined || radius === null || usesZoom(radius) ? SCOPE_DEFAULTS['circle-radius'] : radius;
+    return typeof value === 'number' ? value / MARKER_BASE_RADIUS : ['/', value, MARKER_BASE_RADIUS];
+}
+
+/**
+ * The symbol layer drawing a tile point layer's (`circle`, as the style has it) non-circle markers: id circle.id +
+ * '-marker', its source, source-layer and zooms; its filter `filter` (the circle's, with the scope's) and an image;
+ * `icon-image` `image`, `icon-size` from the radius, `icon-rotate` `rotate` (when set), overlap allowed and placement
+ * ignored; paint from `paint` (the circle layer's effective paint: color → icon-color, stroke → halo, translate).
+ */
+export function markerLayerOf(circle, image, filter, paint, rotate) {
+    const own = paint || {};
+    const layout = {
+        'icon-image': image,
+        'icon-size': markerIconSize(own['circle-radius']),
+        'icon-allow-overlap': true,
+        'icon-ignore-placement': true
+    };
+    if (rotate !== undefined && rotate !== null && rotate !== 0) layout['icon-rotate'] = rotate;
+    const symbolPaint = {};
+    MARKER_PAINT.forEach(([prop, from]) => { if (own[from] !== undefined) symbolPaint[prop] = own[from]; });
+    const layer = {
+        id: circle.id + '-marker',
+        type: 'symbol',
+        source: circle.source,
+        'source-layer': circle['source-layer'],
+        filter: Array.isArray(image) ? combineFilters(filter, ['!=', image, '']) : (filter ?? null),
+        layout,
+        paint: symbolPaint
+    };
+    if (layer.filter === null) delete layer.filter;
+    if (circle.minzoom !== undefined) layer.minzoom = circle.minzoom;
+    if (circle.maxzoom !== undefined) layer.maxzoom = circle.maxzoom;
+    return layer;
+}
+
+/**
+ * The markers of a tile set's point layers under its scope: for each of `tileLayers`' circle layers (its vector source's,
+ * no aggregate) whose features some marker draws otherwise, { circleFilter (what keeps a circle: the image is ''), layer
+ * (markerLayerOf) } — keyed by the circle's id. `scopedPaint(layer)` is the circle's effective paint; `iconIdOf` answers
+ * a raw icon URL's ready image id (null = drawn as a circle for now).
+ */
+export function markerLayersOf(scope, tileLayers, key, scopedPaint, iconIdOf) {
+    const markers = new Map();
+    if (!scope) return markers;
+    const vector = scopedTileId(key, TILE_VECTOR_SOURCE);
+    (tileLayers || []).forEach(layer => {
+        if (!layer || layer.type !== 'circle' || layer.source !== vector || !layer['source-layer'] || String(layer.id).endsWith('-aggregate')) return;
+        const type = layer['source-layer'];
+        const typeMarkers = typeMarkersOf(scope, type);
+        const typeScope = typeScopeOf(scope, type);
+        const { shape, icon } = markerExpressions(typeMarkers, typeScope);
+        const image = markerImageExpression(shape, icon, iconIdOf, markerIconUrls(typeMarkers, typeScope));
+        if (image === '') return;
+        const filter = combineFilters(layer.filter, scopeVisibilityFilter(typeScope));
+        const rotate = scopedPropertyValue(MARKER_ROWS.rotate, layer, typeScope, undefined, false);
+        markers.set(layer.id, {
+            circleFilter: Array.isArray(image) ? ['==', image, ''] : ['!', true],
+            layer: markerLayerOf(layer, image, filter, scopedPaint ? scopedPaint(layer) : layer.paint, rotate)
+        });
+    });
+    return markers;
 }
 
 // ─── Browser-only helpers ────────────────────────────────────────────────────────────────────────────────────────────
@@ -1363,6 +1794,7 @@ export function createTileSet(state, key, styleUrl, tokenScope) {
         scopePlan: null,            // compileTileSetScope of the map's Project layer scope for this set (XD01-503)
         scopeApplied: null,         // { paint, layout }: layer id → the properties the scope set on it, to restore
         labelLayers: [],            // the symbol layers of the scope's labels on the map, as compiled (XD01-505)
+        markerLayers: [],           // the symbol layers of its points' shapes and icons on the map, as compiled (XD01-509)
         styleLoad: null,
         unauthorizedRetry: false,
         lastUnauthorizedRefresh: 0,
@@ -1386,6 +1818,8 @@ function removeTileStyle(state, set) {
     const map = state.map;
     set.labelLayers.forEach(layer => { if (map.getLayer(layer.id)) map.removeLayer(layer.id); });
     set.labelLayers = [];
+    set.markerLayers.forEach(layer => { if (map.getLayer(layer.id)) map.removeLayer(layer.id); });
+    set.markerLayers = [];
     set.tileLayers.forEach(layer => { if (map.getLayer(layer.id)) map.removeLayer(layer.id); });
     set.tileLayers = [];
     Object.keys(set.tileStyle?.sources || {}).forEach(id => { if (map.getSource(id)) map.removeSource(id); });
@@ -1532,11 +1966,24 @@ function featureLayerDefinitions() {
           paint: { 'line-color': color, 'line-width': weight, 'line-opacity': 0.9 } },
         { id: FEATURE_LAYERS.lineDashed, type: 'line', geometry: ['any', GEOMETRY.line, GEOMETRY.polygon], extra: ['has', '__dash'],
           paint: { 'line-color': color, 'line-width': weight, 'line-opacity': 0.9, 'line-dasharray': ['array', 'number', ['get', '__dash']] } },
-        { id: FEATURE_LAYERS.point, type: 'circle', geometry: GEOMETRY.point,
+        { id: FEATURE_LAYERS.point, type: 'circle', geometry: GEOMETRY.point, marker: 'circle',
           paint: {
               'circle-radius': ['coalesce', ['get', '__radius'], 8], 'circle-color': fillColor,
               'circle-opacity': ['coalesce', ['get', '__fillOpacity'], 0.35], 'circle-stroke-color': color,
               'circle-stroke-width': weight, 'circle-stroke-opacity': 0.9
+          } },
+        // XD01-509: the points whose __marker image is on the map, as that shape or icon (the others stay circles).
+        { id: FEATURE_LAYERS.marker, type: 'symbol', geometry: GEOMETRY.point, marker: 'symbol',
+          layout: {
+              'icon-image': ['to-string', ['get', '__marker']],
+              'icon-size': ['/', ['number', ['get', '__radius'], 8], MARKER_BASE_RADIUS],
+              'icon-rotate': ['number', ['get', '__rotate'], 0],
+              'icon-offset': ['case', ['has', '__iconOffset'], ['array', 'number', 2, ['get', '__iconOffset']], ['literal', [0, 0]]],
+              'icon-allow-overlap': true, 'icon-ignore-placement': true
+          },
+          paint: {
+              'icon-color': fillColor, 'icon-halo-color': color,
+              'icon-halo-width': ['min', ['number', ['get', '__weight'], 3], 3], 'icon-opacity': 0.9
           } }
     ];
 }
@@ -1545,8 +1992,11 @@ function addOverlayLayers(state) {
     const map = state.map;
     map.addSource(FEATURE_SOURCE, { type: 'geojson', data: { type: 'FeatureCollection', features: [] }, promoteId: 'id' });
     state.featureLayers = featureLayerDefinitions();
+    ensureMarkerImages(state);
     state.featureLayers.forEach(def => {
-        map.addLayer({ id: def.id, type: def.type, source: FEATURE_SOURCE, filter: featureFilter(state, def), paint: def.paint });
+        const layer = { id: def.id, type: def.type, source: FEATURE_SOURCE, filter: featureFilter(state, def), paint: def.paint };
+        if (def.layout) layer.layout = def.layout;
+        map.addLayer(layer);
     });
 
     map.addSource(OUTLINE_SOURCE, { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
@@ -1556,10 +2006,17 @@ function addOverlayLayers(state) {
     });
 }
 
-/** The feature layers' filter: their geometry, minus the hidden types and the feature being edited. */
+/**
+ * The feature layers' filter: their geometry, minus the hidden types and the feature being edited — and a point's
+ * circle or marker layer by whether its __marker image is on the map (XD01-509).
+ */
 function featureFilter(state, def) {
     const parts = ['all', def.geometry];
     if (def.extra) parts.push(def.extra);
+    if (def.marker) {
+        const drawn = ['in', ['to-string', ['get', '__marker']], ['literal', [...state.readyMarkers]]];
+        parts.push(def.marker === 'symbol' ? drawn : ['!', drawn]);
+    }
     const hidden = [...hiddenTypes(state)];
     if (hidden.length) parts.push(['!', ['in', ['get', 'assetTypeId'], ['literal', hidden]]]);
     if (state.editing) parts.push(['!=', ['get', 'id'], state.editing.featureId]);
@@ -1569,8 +2026,8 @@ function featureFilter(state, def) {
 /** The layers a click, hover, context menu or snap can hit: the features' and the tiles' (aggregates are no feature). */
 function interactiveLayerIds(state) {
     const ids = state.featureLayers.map(d => d.id);
-    state.tileSets.forEach(set => idTileLayers(set).forEach(layer => {
-        if (['fill', 'line', 'circle'].includes(layer.type)) ids.push(layer.id);
+    state.tileSets.forEach(set => idTileLayers(set).concat(set.markerLayers).forEach(layer => {
+        if (['fill', 'line', 'circle', 'symbol'].includes(layer.type)) ids.push(layer.id);
     }));
     return ids.filter(id => state.map.getLayer(id));
 }
@@ -1640,7 +2097,7 @@ function applyVisibility(state) {
     const map = state.map;
     const hidden = hiddenTypes(state);
     state.featureLayers.forEach(def => { if (map.getLayer(def.id)) map.setFilter(def.id, featureFilter(state, def)); });
-    state.tileSets.forEach(set => set.tileLayers.concat(set.labelLayers).forEach(layer => {
+    state.tileSets.forEach(set => set.tileLayers.concat(set.markerLayers, set.labelLayers).forEach(layer => {
         if (!map.getLayer(layer.id)) return;
         map.setLayoutProperty(layer.id, 'visibility', isTileLayerOff(set, layer, hidden) ? 'none' : 'visible');
     }));
@@ -1662,7 +2119,7 @@ function applyTileMask(state, set) {
         const scoped = combineFilters(layer.filter, set.scopePlan?.layers.get(layer.id)?.filter);
         if (map.getLayer(layer.id)) map.setFilter(layer.id, withoutHiddenIds(scoped, set.hiddenTileIds));
     });
-    set.labelLayers.forEach(layer => {
+    set.markerLayers.concat(set.labelLayers).forEach(layer => {
         if (map.getLayer(layer.id)) map.setFilter(layer.id, withoutHiddenIds(layer.filter, set.hiddenTileIds));
     });
 }
@@ -1732,7 +2189,7 @@ function raiseLabelLayers(state) {
  */
 function applyLayerScope(state, set) {
     const map = state.map;
-    const plan = compileTileSetScope(tileSetScopeOf(state.layerScope, set.key), set.tileLayers, set.key);
+    const plan = compileTileSetScope(tileSetScopeOf(state.layerScope, set.key), set.tileLayers, set.key, url => readyIconId(state, url));
     const applied = set.scopeApplied || { paint: new Map(), layout: new Map() };
     set.tileLayers.forEach(layer => {
         if (!map.getLayer(layer.id)) return;
@@ -1744,6 +2201,7 @@ function applyLayerScope(state, set) {
     set.scopeApplied = applied;
     if (plan.unselectable) state.unselectablePredicates.set(set.key, plan.unselectable);
     else state.unselectablePredicates.delete(set.key);
+    applyMarkerLayers(state, set, plan.markers);
     applyTileLayerOrder(state, plan.order);
     applyLabelLayers(state, set, plan.labels);
     applyVisibility(state);
@@ -1759,6 +2217,179 @@ function isUnselectableHit(state, feature) {
     return !!predicate && predicate(feature.sourceLayer, feature.properties || {});
 }
 
+// ─── Point markers on the map (XD01-509) ─────────────────────────────────────────────────────────────────────────────
+
+/**
+ * Puts the marker images on the map — the built-in shapes' SDF images and the icons loaded so far — each unless it is
+ * there already: called when the overlay is set up, for every scope applied (a rebuilt tile style) and when MapLibre
+ * misses one.
+ */
+function ensureMarkerImages(state) {
+    const map = state.map;
+    BUILT_IN_MARKER_SHAPES.forEach(shape => {
+        const id = MARKER_IMAGE_PREFIX + shape;
+        if (!map.hasImage(id)) map.addImage(id, markerShapeSdf(shape), { sdf: true, pixelRatio: MARKER_SDF.pixelRatio });
+        state.readyMarkers.add(id);
+    });
+    state.icons.forEach(icon => {
+        if (icon.status === 'ready' && !map.hasImage(icon.id)) map.addImage(icon.id, icon.image, { pixelRatio: icon.pixelRatio });
+    });
+}
+
+/**
+ * The map's icon of a raw URL (relative = to the page): resolved, its origin allowed (the page's, the gateway's,
+ * MapInterop:MapLibre:IconOrigins — any other is never requested, warned once per origin), within ICON_LIMITS.maxIcons
+ * distinct icons — its load started the first time. Null when refused.
+ */
+function iconEntryOf(state, url) {
+    const resolved = iconOriginOf(url, document.baseURI);
+    if (!resolved) {
+        warnOnce('icon-url:' + url, 'the icon "' + url + '" is not an http(s) URL — drawn as a circle.');
+        return null;
+    }
+    if (!isIconOriginAllowed(resolved.origin, state.iconOrigins)) {
+        warnOnce('icon-origin:' + resolved.origin, 'icons from ' + resolved.origin
+            + ' are not allowed (MapInterop:MapLibre:IconOrigins) — never requested, drawn as circles.');
+        return null;
+    }
+    let entry = state.icons.get(resolved.href);
+    if (entry) return entry;
+    if (state.icons.size >= ICON_LIMITS.maxIcons) {
+        warnOnce('icon-cap', 'more than ' + ICON_LIMITS.maxIcons + ' distinct icons on one map — the others are drawn as circles.');
+        return null;
+    }
+    entry = { id: iconImageId(resolved.href), href: resolved.href, status: 'loading', image: null, pixelRatio: 1 };
+    state.icons.set(resolved.href, entry);
+    loadIconImage(resolved.href).then(result => {
+        if (_maps[state.divId] !== state) return;
+        if (!result) { entry.status = 'failed'; return; }
+        entry.status = 'ready';
+        entry.image = result.image;
+        entry.pixelRatio = result.pixelRatio;
+        if (!state.map.hasImage(entry.id)) state.map.addImage(entry.id, entry.image, { pixelRatio: entry.pixelRatio });
+        state.readyMarkers.add(entry.id);
+        onMarkersChanged(state);
+    });
+    return entry;
+}
+
+/** A raw icon URL's image id once it is on the map; null while it loads, or when refused or failed (a circle). */
+function readyIconId(state, url) {
+    const entry = iconEntryOf(state, url);
+    return entry && entry.status === 'ready' ? entry.id : null;
+}
+
+/** An overlay feature's marker image (toSourceFeature): '' for a circle; an icon's id even while it loads — its point is a circle until then. */
+function overlayMarkerImage(state, style) {
+    const shape = effectiveMarkerShape(style.markerShape, style.iconUrl);
+    if (shape === 'circle') return '';
+    if (shape !== 'icon') return markerImageId(shape) || '';
+    return iconEntryOf(state, style.iconUrl)?.id || '';
+}
+
+/** An icon just loaded: the tile sets' markers are compiled again with it, and the overlay's points draw it. */
+function onMarkersChanged(state) {
+    if (state.tileSets.size === 0) { applyVisibility(state); return; }
+    state.tileSets.forEach(set => applyLayerScope(state, set));
+}
+
+const _iconImages = new Map();   // an icon's absolute URL → Promise<{ image, pixelRatio } | null>, shared by every map
+
+/** An icon, fetched and decoded once per URL; null (warned once) when it can't be. */
+function loadIconImage(href) {
+    if (!_iconImages.has(href)) {
+        _iconImages.set(href, fetchIcon(href).catch(err => {
+            warnOnce('icon-load:' + href, 'the icon ' + href + ' is drawn as a circle — ' + (err?.message || err));
+            return null;
+        }));
+    }
+    return _iconImages.get(href);
+}
+
+/**
+ * Fetches an icon — no redirect (it could leave the allowed origins), at most ICON_LIMITS.maxBytes — and decodes it: a
+ * PNG, JPEG or WebP as a bitmap; an SVG through an <img> (rasterizeIcon), never as markup in the page.
+ */
+async function fetchIcon(href) {
+    const response = await fetch(href, { redirect: 'error', credentials: 'same-origin' });
+    if (!response.ok) throw new Error('HTTP ' + response.status);
+    const declared = Number(response.headers.get('content-length'));
+    if (Number.isFinite(declared) && declared > ICON_LIMITS.maxBytes) throw new Error('larger than ' + ICON_LIMITS.maxBytes + ' bytes');
+    const blob = await response.blob();
+    if (blob.size > ICON_LIMITS.maxBytes) throw new Error('larger than ' + ICON_LIMITS.maxBytes + ' bytes');
+    const source = isSvgIcon(response.headers.get('content-type') || blob.type, href) ? await decodeSvg(blob) : await decodeRaster(blob);
+    try {
+        return rasterizeIcon(source.image, source.width, source.height);
+    } finally {
+        if (typeof source.image.close === 'function') source.image.close();
+    }
+}
+
+async function decodeRaster(blob) {
+    const bitmap = await createImageBitmap(blob);
+    return { image: bitmap, width: bitmap.width, height: bitmap.height };
+}
+
+/**
+ * An SVG drawn by an <img> (no script runs there, nothing it references loads): its text parsed (an inert document,
+ * never in the page) only to give a drawing without a size its viewBox's (svgSizeOf), then served to the <img> from a
+ * blob: URL.
+ */
+async function decodeSvg(blob) {
+    const doc = new DOMParser().parseFromString(await blob.text(), 'image/svg+xml');
+    const root = doc.documentElement;
+    if (!root || root.localName !== 'svg' || doc.getElementsByTagName('parsererror').length) throw new Error('not an SVG image');
+    const size = svgSizeOf(name => root.getAttribute(name));
+    if (!size) throw new Error('an SVG without a size or viewBox');
+    root.setAttribute('width', String(size.width));
+    root.setAttribute('height', String(size.height));
+    const url = URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(root)], { type: 'image/svg+xml' }));
+    try {
+        const img = new Image();
+        img.src = url;
+        await img.decode();
+        return { image: img, width: size.width, height: size.height };
+    } finally {
+        URL.revokeObjectURL(url);
+    }
+}
+
+/** An image drawn into the square of iconCanvasOf (the device pixel ratio's, capped) — what addImage takes. */
+function rasterizeIcon(image, width, height) {
+    const box = iconCanvasOf(width, height, typeof devicePixelRatio === 'number' ? devicePixelRatio : 1);
+    if (!box) throw new Error('an image without a size');
+    const canvas = document.createElement('canvas');
+    canvas.width = box.size;
+    canvas.height = box.size;
+    const context = canvas.getContext('2d');
+    context.drawImage(image, box.x, box.y, box.w, box.h);
+    return { image: context.getImageData(0, 0, box.size, box.size), pixelRatio: box.pixelRatio };
+}
+
+/**
+ * Puts a set's marker layers (compileTileSetScope's `markers`) on the map: one the previous scope drew the same is
+ * kept, a changed or dropped one removed, a new one added right above its circle layer (tileLayerOrder then keeps it
+ * there) — after the marker images.
+ */
+function applyMarkerLayers(state, set, markers) {
+    const map = state.map;
+    if (markers.length) ensureMarkerImages(state);
+    const next = new Map(markers.map(layer => [layer.id, JSON.stringify(layer)]));
+    const kept = new Set();
+    set.markerLayers.forEach(layer => {
+        if (next.get(layer.id) === JSON.stringify(layer) && map.getLayer(layer.id)) { kept.add(layer.id); return; }
+        if (map.getLayer(layer.id)) map.removeLayer(layer.id);
+    });
+    markers.forEach(layer => {
+        if (kept.has(layer.id) || map.getLayer(layer.id)) return;
+        const circleId = layer.id.slice(0, -'-marker'.length);
+        const order = typeof map.getLayersOrder === 'function' ? map.getLayersOrder() : (map.getStyle()?.layers || []).map(l => l.id);
+        const above = order[order.indexOf(circleId) + 1];
+        map.addLayer(JSON.parse(JSON.stringify(layer)), order.includes(circleId) && above ? above : firstOverlayLayer());
+    });
+    set.markerLayers = markers;
+}
+
 // ─── Feature states & highlight (XD01-309, XD01-152) ─────────────────────────────────────────────────────────────────
 
 function basePaintOf(state, layerId, property) {
@@ -1767,7 +2398,8 @@ function basePaintOf(state, layerId, property) {
         if (scoped !== undefined) return scoped;
     }
     const own = state.featureLayers.find(d => d.id === layerId)?.paint
-        ?? allTileLayers(state).find(l => l.id === layerId)?.paint ?? {};
+        ?? allTileLayers(state).find(l => l.id === layerId)?.paint
+        ?? [...state.tileSets.values()].flatMap(set => set.markerLayers).find(l => l.id === layerId)?.paint ?? {};
     return own[property] !== undefined ? own[property] : PAINT_DEFAULTS[property];
 }
 
@@ -1775,7 +2407,7 @@ function applyStates(state) {
     const map = state.map;
     const groups = stateGroups(state.featureStates, state.highlights);
     const layers = state.featureLayers.map(d => ({ id: d.id, type: d.type }))
-        .concat([...state.tileSets.values()].flatMap(set => idTileLayers(set)).map(l => ({ id: l.id, type: l.type })));
+        .concat([...state.tileSets.values()].flatMap(set => idTileLayers(set).concat(set.markerLayers)).map(l => ({ id: l.id, type: l.type })));
     layers.forEach(({ id, type }) => {
         const properties = STATE_PAINT[type];
         if (!properties || !map.getLayer(id)) return;
@@ -2109,6 +2741,9 @@ async function initializeMap(divId, lat, lon, zoom, _renderMode, options) {
             snapScope: null,
             layerScope: null,               // applyProjectLayerScope's payload (XD01-503)
             unselectablePredicates: new Map(), // tile set key → (sourceLayer, properties) → whether hitTest skips it
+            iconOrigins: iconOriginsFor(document.baseURI, options?.gatewayBaseUrl, options?.iconOrigins),   // XD01-509: where icons may come from
+            icons: new Map(),           // an icon's absolute URL → { id, href, status: 'loading' | 'ready' | 'failed' }
+            readyMarkers: new Set(),    // the marker images on the map (the built-in shapes', the loaded icons')
             selectionTool: 'none',
             selectionSaved: null,
             selectionInput: null,
@@ -2133,6 +2768,7 @@ async function initializeMap(divId, lat, lon, zoom, _renderMode, options) {
         bindSelectionInput(state);
         if (state.longPressContextMenu) bindLongPress(state);
         map.on('zoomend', () => { if (state.zoomRanges.size > 0) applyVisibility(state); });
+        map.on('styleimagemissing', e => { if (String(e?.id || '').startsWith(MARKER_IMAGE_PREFIX)) ensureMarkerImages(state); });
         map.on('error', e => {
             const set = e?.error?.status === 401 ? (tileSetOfSource(state, e.sourceId) || wmsAccessOfSource(state, e.sourceId)) : null;
             if (set) onTileUnauthorized(state, set, e.error.url);
@@ -2275,8 +2911,7 @@ function putFeature(state, feature, style) {
     const id = String(feature.id);
     if (style.hidden) { state.features.delete(id); return; }   // hidden by the Project layer scope (XD01-503)
     if (state.viewportPass) state.viewportPass.seen.add(id);
-    if (style.iconUrl) warnOnce('icon', 'icon styles are drawn as circles of their colour.');
-    state.features.set(id, toSourceFeature(feature, style));
+    state.features.set(id, toSourceFeature(feature, style, s => overlayMarkerImage(state, s)));
 }
 
 function renderFeature(divId, featureJson, colorMap, resolvedStyle) {

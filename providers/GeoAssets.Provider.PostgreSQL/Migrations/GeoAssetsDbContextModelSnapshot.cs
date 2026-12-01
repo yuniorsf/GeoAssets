@@ -117,6 +117,10 @@ namespace GeoAssets.Provider.PostgreSQL.Migrations
                         .HasColumnType("boolean")
                         .HasDefaultValue(false);
 
+                    b.Property<string>("MarkerShape")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
                     b.Property<int?>("MaxZoom")
                         .HasColumnType("integer");
 
@@ -417,6 +421,10 @@ namespace GeoAssets.Provider.PostgreSQL.Migrations
                         .HasMaxLength(512)
                         .HasColumnType("character varying(512)")
                         .HasDefaultValue("");
+
+                    b.Property<string>("MarkerShape")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
 
                     b.Property<string>("Name")
                         .IsRequired()

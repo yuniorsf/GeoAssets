@@ -17,6 +17,7 @@ internal sealed class AssetTypeRowConfiguration : IEntityTypeConfiguration<Asset
         e.Property(x => x.Name).HasMaxLength(128).IsRequired();
         e.Property(x => x.Color).HasMaxLength(32).HasDefaultValue("#3388ff");
         e.Property(x => x.IconUrl).HasMaxLength(512).HasDefaultValue(string.Empty);
+        e.Property(x => x.MarkerShape).HasConversion(MarkerShapeColumn.Converter).HasMaxLength(MarkerShapeColumn.MaxLength);
         e.Property(x => x.IsProtected).HasDefaultValue(false);
 
         e.Property(x => x.AttributesSchemaJson)

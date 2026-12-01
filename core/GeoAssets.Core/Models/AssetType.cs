@@ -10,6 +10,12 @@ public sealed class AssetType : IOrgOwnedResource
     public string Name { get; set; } = string.Empty;
     public string Color { get; set; } = "#3388ff";
     public string IconUrl { get; set; } = string.Empty;
+
+    /// <summary>
+    /// The shape the type's points are drawn as when their <see cref="Layer"/> sets none (XD01-509). <c>null</c> (the
+    /// default) = a circle (<see cref="MarkerShapes"/>); <see cref="Models.MarkerShape.Icon"/> draws <see cref="IconUrl"/>.
+    /// </summary>
+    public MarkerShape? MarkerShape { get; set; }
     public bool IsBuiltIn { get; set; }
 
     /// <summary>

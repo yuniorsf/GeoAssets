@@ -31,7 +31,7 @@ public static class LayerStylePreview
         ArgumentNullException.ThrowIfNull(rule);
         var typeSwatch = TypeSwatch(source, draft);
         var swatch = LayerLegendSwatches.Overlay(
-            LayerLegendSwatches.ForRule(rule.Rule, source.Layers, typeSwatch), LayerStyleOverrides.Normalize(draft.LayerStyle));
+            LayerLegendSwatches.ForRule(rule.Rule, source.Layers, typeSwatch, source.AssetType), LayerStyleOverrides.Normalize(draft.LayerStyle));
         return swatch.Geometry is null ? swatch with { Geometry = typeSwatch.Geometry } : swatch;
     }
 

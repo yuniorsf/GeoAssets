@@ -16,4 +16,8 @@ public sealed record MapLibreTileSetScope(
     /// <summary>The set's drawn labels (XD01-505, <see cref="MapLibreLayerScope.LabelsOf"/>): enabled, with a text field,
     /// one per asset type.</summary>
     public IReadOnlyList<ProjectLabelConfig> Labels { get; init; } = [];
+
+    /// <summary>The catalog's point markers of the set's asset types whose markers aren't all circles (XD01-509,
+    /// <see cref="MapLibreTypeMarkers"/>); the map lays the set's overrides over them.</summary>
+    public IReadOnlyList<MapLibreTypeMarkers> Markers { get; init; } = [];
 }

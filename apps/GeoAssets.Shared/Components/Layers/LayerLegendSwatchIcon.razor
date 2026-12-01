@@ -1,30 +1,41 @@
+@using GeoAssets.Core.Models
 @using GeoAssets.Core.Models.Geometry
 @using Svg = GeoAssets.Shared.Services.LayerLegend.LayerLegendSwatchSvg
 
-<svg class="legend-swatch" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false">
-    <g transform="@Svg.Transform(Swatch)">
-        @switch (Svg.Shape(Swatch))
-        {
-            case GeometryType.Point when !string.IsNullOrEmpty(Swatch.IconUrl):
-                <image href="@Swatch.IconUrl" x="4" y="4" width="16" height="16" />
-                break;
-            case GeometryType.Point:
-                <circle cx="12" cy="12" r="@Svg.PointRadius(Swatch)"
-                        fill="@Swatch.Color" fill-opacity="0.85"
-                        stroke="@Swatch.Color" stroke-width="1" />
-                break;
-            case GeometryType.LineString:
-                <path d="M3 17 L9 9 L15 15 L21 7" fill="none"
-                      stroke="@Swatch.Color" stroke-width="@Svg.StrokeWidth(Swatch)"
-                      stroke-dasharray="@Svg.DashArray(Swatch)"
-                      stroke-linecap="round" stroke-linejoin="round" />
-                break;
-            default:
-                <path d="M4 7 L17 4 L20 17 L7 20 Z"
-                      fill="@Swatch.FillColor" fill-opacity="@Svg.FillOpacity(Swatch)"
-                      stroke="@Swatch.Color" stroke-width="@Svg.StrokeWidth(Swatch)"
-                      stroke-dasharray="@Svg.DashArray(Swatch)" stroke-linejoin="round" />
-                break;
-        }
-    </g>
-</svg>
+@if (Svg.Shape(Swatch) == GeometryType.Point && Marker == MarkerShape.Icon)
+{
+    <img class="legend-swatch legend-swatch-icon" src="@IconSource" width="20" height="20" alt="" aria-hidden="true"
+         loading="lazy" decoding="async" referrerpolicy="no-referrer" />
+}
+else
+{
+    <svg class="legend-swatch" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false">
+        <g transform="@Svg.Transform(Swatch)">
+            @switch (Svg.Shape(Swatch))
+            {
+                case GeometryType.Point when Svg.ShapePoints(Swatch, Marker) is { } points:
+                    <polygon class="legend-swatch-shape" points="@points"
+                             fill="@Swatch.Color" fill-opacity="0.85"
+                             stroke="@Swatch.Color" stroke-width="1" stroke-linejoin="round" />
+                    break;
+                case GeometryType.Point:
+                    <circle cx="12" cy="12" r="@Svg.PointRadius(Swatch)"
+                            fill="@Swatch.Color" fill-opacity="0.85"
+                            stroke="@Swatch.Color" stroke-width="1" />
+                    break;
+                case GeometryType.LineString:
+                    <path d="M3 17 L9 9 L15 15 L21 7" fill="none"
+                          stroke="@Swatch.Color" stroke-width="@Svg.StrokeWidth(Swatch)"
+                          stroke-dasharray="@Svg.DashArray(Swatch)"
+                          stroke-linecap="round" stroke-linejoin="round" />
+                    break;
+                default:
+                    <path d="M4 7 L17 4 L20 17 L7 20 Z"
+                          fill="@Swatch.FillColor" fill-opacity="@Svg.FillOpacity(Swatch)"
+                          stroke="@Swatch.Color" stroke-width="@Svg.StrokeWidth(Swatch)"
+                          stroke-dasharray="@Svg.DashArray(Swatch)" stroke-linejoin="round" />
+                    break;
+            }
+        </g>
+    </svg>
+}

@@ -79,6 +79,7 @@ public sealed class MapInteropService : IMapInterop, IMapSelectionInterop, IMapT
     private readonly Dictionary<(string DivId, string LayerId), DotNetObjectReference<LocalVectorTileReader>> _localVectorReaders = [];
     private readonly IProviderPool? _pool;
     private readonly Dictionary<string, ProjectLayerScope> _layerScopes = new(StringComparer.Ordinal);
+    private readonly IReadOnlyList<string>? _iconOrigins;
 
     /// <summary>
     /// Compact (non-indented) options for the JS interop path.
@@ -118,11 +119,15 @@ public sealed class MapInteropService : IMapInterop, IMapSelectionInterop, IMapT
         _gateway = routes?.BaseUrl;
         _pool = pool;
         TileStyleUrl = MapLibreOptions.ResolveStyleUrl(_mapLibreOptions.StyleUrl, routes?.BaseUrl);
+        var iconOrigins = MapLibreOptions.IconOriginsOf(_mapLibreOptions.IconOrigins, out var invalidOrigins);
+        foreach (var entry in invalidOrigins) _logger.InvalidIconOrigin(entry);
+        _iconOrigins = iconOrigins.Count == 0 ? null : iconOrigins;
         if (!_mapLibre) return;
 
         MapLibreMap = new MapLibreMapOptions(TileStyleUrl, routes?.BaseUrl.AbsoluteUri,
             string.IsNullOrWhiteSpace(_mapLibreOptions.LibraryBaseUrl) ? null : _mapLibreOptions.LibraryBaseUrl.Trim(),
-            _mapLibreOptions.LongPressContextMenu);
+            _mapLibreOptions.LongPressContextMenu,
+            _iconOrigins);
         EnsureStyleRefresher();
     }
 
@@ -145,7 +150,12 @@ public sealed class MapInteropService : IMapInterop, IMapSelectionInterop, IMapT
         var mode = _options.RenderMode.ToString().ToUpperInvariant();
         if (!_mapLibre)
         {
-            await CallAsync("initializeMap", divId, lat, lon, zoom, mode);
+            // XD01-509: the origins a marker icon may come from besides the page's — the gateway's and IconOrigins, as in
+            // MapLibre; without either the call is as it always was.
+            if (_gateway is null && _iconOrigins is null)
+                await CallAsync("initializeMap", divId, lat, lon, zoom, mode);
+            else
+                await CallAsync("initializeMap", divId, lat, lon, zoom, mode, new { gatewayBaseUrl = _gateway?.AbsoluteUri, iconOrigins = _iconOrigins });
             return;
         }
 
@@ -315,10 +325,12 @@ public sealed class MapInteropService : IMapInterop, IMapSelectionInterop, IMapT
     }
 
     /// <summary>The style keys <paramref name="read"/> produces, or <c>null</c> — without reading
-    /// anything — when the repository has no layer and the map no Project layer scope for its tenant domain, since then no
-    /// feature resolves a style.</summary>
+    /// anything — when the repository has no layer, no asset type with a marker of its own (XD01-509) and the map no
+    /// Project layer scope for its tenant domain, since then no feature resolves a style.</summary>
     private IReadOnlyList<GeoFeature>? StyleKeys(string divId, Func<IReadOnlyList<GeoFeature>> read) =>
-        _repo.GetLayers().Count == 0 && ScopeFor(divId) is null ? null : read();
+        _repo.GetLayers().Count == 0 && ScopeFor(divId) is null && !_repo.GetAssetTypes().Any(ProjectLayerScopeStyles.HasOwnMarker)
+            ? null
+            : read();
 
     private Dictionary<string, LayerStyleOptions>? StyleMapOf(string divId, IReadOnlyList<GeoFeature>? keys) =>
         keys is null ? null : NullIfEmpty(BuildStyleMap(_repo, keys, ScopeFor(divId)));
@@ -450,8 +462,44 @@ public sealed class MapInteropService : IMapInterop, IMapSelectionInterop, IMapT
         else _layerScopes[divId] = scope;
 
         return _mapLibre
-            ? CallAsync("applyProjectLayerScope", divId, MapLibreLayerScope.Build(scope, CatalogOf))
+            ? CallAsync("applyProjectLayerScope", divId, MapLibreLayerScope.Build(scope, CatalogOf, MarkerCatalogs()))
             : Task.CompletedTask;
+    }
+
+    /// <summary>
+    /// Once a tile set is shown (XD01-509): its points' catalog markers, which need no Project scope, sent with the map's
+    /// scope — only when some provider's markers aren't all circles, so a map without any is told nothing new.
+    /// </summary>
+    private Task ApplyTileMarkersAsync(string divId)
+    {
+        var catalogs = MarkerCatalogs();
+        if (catalogs.Count == 0) return Task.CompletedTask;
+        _layerScopes.TryGetValue(divId, out var scope);
+        return CallAsync("applyProjectLayerScope", divId, MapLibreLayerScope.Build(scope, CatalogOf, catalogs));
+    }
+
+    /// <summary>
+    /// The asset types the tile points' markers are read from (XD01-509): of each provider (the active one first, then the
+    /// pool's) that has a marker other than a circle — on a layer or an asset type — every asset type, with its rules and
+    /// the provider's layers; none when no provider has one.
+    /// </summary>
+    private List<MapLibreMarkerCatalog> MarkerCatalogs()
+    {
+        var catalogs = new List<MapLibreMarkerCatalog>();
+        var providers = new[] { _repo }.Concat(_pool?.All.Select(e => e.Provider) ?? Enumerable.Empty<IAssetProvider>()).Distinct();
+        foreach (var provider in providers)
+        {
+            var layers = provider.GetLayers();
+            var types = provider.GetAssetTypes();
+            var shaped = layers.Any(l => MarkerShapes.Effective(l.MarkerShape, l.IconUrl) != MarkerShape.Circle)
+                || types.Any(ProjectLayerScopeStyles.HasOwnMarker);
+            if (!shaped) continue;
+
+            var tenantDomain = HybridLodMapLayerRenderer.TenantDomainOf(provider);
+            catalogs.AddRange(types.Select(t => new MapLibreMarkerCatalog(tenantDomain, t, provider.GetLayerRules(t.Id), layers)));
+        }
+
+        return catalogs;
     }
 
     /// <summary>
@@ -478,6 +526,7 @@ public sealed class MapInteropService : IMapInterop, IMapSelectionInterop, IMapT
         var info = await CallAsync<MapTileStyleInfo?>("showTileLayers", divId, TileStyleUrl);
         // A MapLibre map follows {v} from its initialization; a Leaflet map only while its tile layer is shown.
         if (!_mapLibre) EnsureStyleRefresher().Attach(divId);
+        else await ApplyTileMarkersAsync(divId);
         return info;
     }
 
@@ -508,6 +557,7 @@ public sealed class MapInteropService : IMapInterop, IMapSelectionInterop, IMapT
         // XD01-495: the silo's tiles are read-only on the map unless its entry may edit them.
         var info = await CallAsync<MapTileStyleInfo?>("showTileLayers", divId, styleUrl.AbsoluteUri, tenantDomain, !editable);
         EnsureSiloRefresher(tenantDomain).Attach(divId);
+        await ApplyTileMarkersAsync(divId);
         return info;
     }
 

@@ -24,6 +24,8 @@ public partial class AssetTypeManager
     private string _newTypeColor = "#89b4fa";
     private GeometryType? _newTypeAllowedGeometry;
     private Guid? _newTypeDefaultLayerId;
+    private MarkerShape? _newTypeMarkerShape;   // XD01-509: null = a circle
+    private string _newTypeIconUrl = string.Empty;
     private string _newTypeAttributesSchemaJson = string.Empty;
     private string? _newTypeSchemaError;
     private string _newTypeMinZoom = string.Empty;
@@ -104,6 +106,8 @@ public partial class AssetTypeManager
         _newTypeDefaultLayerId = null;
     }
 
+    private void OnNewTypeMarkerShapeChanged(MarkerShape? shape) => _newTypeMarkerShape = shape;
+
     private void OnNewTypeDefaultLayerChanged(string? value) =>
         _newTypeDefaultLayerId = string.IsNullOrEmpty(value) ? null : Guid.Parse(value);
 
@@ -158,6 +162,8 @@ public partial class AssetTypeManager
             Color = _newTypeColor,
             AllowedGeometryType = _newTypeAllowedGeometry,
             DefaultLayerId = _newTypeDefaultLayerId,
+            MarkerShape = _newTypeAllowedGeometry is null or GeometryType.Point ? _newTypeMarkerShape : null,
+            IconUrl = _newTypeMarkerShape == MarkerShape.Icon ? _newTypeIconUrl.Trim() : string.Empty,
             AttributesSchemaJson = schemaJson.Length > 0 ? schemaJson : null,
             MinZoom = zoom.MinZoom,
             MaxZoom = zoom.MaxZoom,
@@ -179,6 +185,8 @@ public partial class AssetTypeManager
         _newTypeColor = "#89b4fa";
         _newTypeAllowedGeometry = null;
         _newTypeDefaultLayerId = null;
+        _newTypeMarkerShape = null;
+        _newTypeIconUrl = string.Empty;
         _newTypeAttributesSchemaJson = string.Empty;
         _newTypeSchemaError = null;
         _newTypeMinZoom = string.Empty;

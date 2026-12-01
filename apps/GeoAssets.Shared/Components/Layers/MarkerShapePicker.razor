@@ -1,0 +1,35 @@
+@inherits GeoAssets.Shared.Components.Localization.LocalizedComponentBase
+@using GeoAssets.Core.Models
+
+<div class="marker-shape-picker btn-group btn-group-sm flex-wrap" role="radiogroup" id="@IdPrefix-shape" aria-label="@L["layerStyle.markerShape"]">
+    @foreach (var shape in MarkerShapes.All)
+    {
+        var name = MarkerShapes.Name(shape);
+        var selected = Shown == shape;
+        <button type="button" role="radio" id="@IdPrefix-shape-@name" aria-checked="@(selected ? "true" : "false")"
+                class="btn marker-shape-option @(selected ? "btn-primary" : "btn-outline-secondary")"
+                title="@L["layerStyle.markerShape." + name]" aria-label="@L["layerStyle.markerShape." + name]"
+                @onclick="() => Pick(shape)">
+            <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false">
+                @if (shape == MarkerShape.Circle)
+                {
+                    <circle cx="8" cy="8" r="5.5" fill="currentColor" />
+                }
+                else if (shape == MarkerShape.Icon)
+                {
+                    <rect x="2" y="3" width="12" height="10" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.4" />
+                    <path d="M3.5 11.5 L6.5 8 L9 10.5 L10.5 9 L12.5 11.5 Z" fill="currentColor" />
+                }
+                else
+                {
+                    <polygon points="@MarkerShapeOutlines.Points(shape, 8, 8, 6)" fill="currentColor" stroke-linejoin="round" />
+                }
+            </svg>
+        </button>
+    }
+    @if (AllowInherit && Value is not null)
+    {
+        <button type="button" class="btn-icon style-field-reset ms-1" id="@IdPrefix-shape-inherit"
+                title="@L["layerStyle.inherit"]" aria-label="@L["layerStyle.inherit"]" @onclick="() => Pick(null)">↺</button>
+    }
+</div>

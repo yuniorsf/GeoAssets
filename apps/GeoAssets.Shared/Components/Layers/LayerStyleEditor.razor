@@ -1,5 +1,6 @@
 @inherits GeoAssets.Shared.Components.Localization.LocalizedComponentBase
 @using GeoAssets.Core.Interfaces
+@using GeoAssets.Core.Models
 @using GeoAssets.Core.Models.Geometry
 @inject IAssetProvider Repository
 
@@ -42,7 +43,15 @@
             <input class="form-control" type="number" step="1" min="1" placeholder="@L["map.layers.styles.radius"]" @bind="_radius" />
         </div>
         <div class="form-group">
+            <span class="d-block" id="new-layer-shape-label">@L["layerStyle.markerShape"]</span>
+            <MarkerShapePicker IdPrefix="new-layer" Value="_markerShape" ValueChanged="OnMarkerShapeChanged" />
+        </div>
+        <div class="form-group">
             <input class="form-control" placeholder="@L["map.layers.styles.icon"]" @bind="_iconUrl" />
+            @if (_markerShape == MarkerShape.Icon)
+            {
+                <MarkerIconPreview IdPrefix="new-layer" IconUrl="@_iconUrl" />
+            }
         </div>
     }
     else if (_geometryType == GeometryType.LineString)

@@ -15,6 +15,7 @@ internal sealed class LayerRowConfiguration : IEntityTypeConfiguration<LayerRow>
         e.Property(x => x.Name).HasMaxLength(128).IsRequired();
         e.Property(x => x.Color).HasMaxLength(32).HasDefaultValue("#3388ff");
         e.Property(x => x.IconUrl).HasMaxLength(512).HasDefaultValue(string.Empty);
+        e.Property(x => x.MarkerShape).HasConversion(MarkerShapeColumn.Converter).HasMaxLength(MarkerShapeColumn.MaxLength);
         e.Property(x => x.DashArray).HasMaxLength(64);
         e.Property(x => x.FillColor).HasMaxLength(32).HasDefaultValue("#3388ff");
 

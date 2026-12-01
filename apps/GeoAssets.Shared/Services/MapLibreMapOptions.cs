@@ -11,4 +11,11 @@ namespace GeoAssets.Shared.Services;
 /// <c>null</c> = the pinned CDN.</param>
 /// <param name="LongPressContextMenu">Whether a long press opens a feature's context menu
 /// (<see cref="MapLibreOptions.LongPressContextMenu"/>, XD01-460).</param>
-public sealed record MapLibreMapOptions(string StyleUrl, string? GatewayBaseUrl, string? LibraryBaseUrl = null, bool LongPressContextMenu = false);
+/// <param name="IconOrigins">The origins marker icons may come from besides the page's and the gateway's
+/// (<see cref="MapLibreOptions.IconOrigins"/>, normalized, XD01-509); <c>null</c> = none.</param>
+public sealed record MapLibreMapOptions(
+    string StyleUrl,
+    string? GatewayBaseUrl,
+    string? LibraryBaseUrl = null,
+    bool LongPressContextMenu = false,
+    IReadOnlyList<string>? IconOrigins = null);

@@ -284,6 +284,11 @@ internal static class MauiProgram
         builder.Services.Configure<MapInteropOptions>(
             builder.Configuration.GetSection("MapInterop"));
         builder.Services.AddScoped<MapInteropService>();
+        // XD01-509: where a marker icon may come from — the legend and the style drawer follow the map's rule.
+        builder.Services.AddScoped(sp => new MarkerIconOrigins(
+            sp.GetRequiredService<Microsoft.AspNetCore.Components.NavigationManager>(),
+            sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<MapInteropOptions>>(),
+            sp.GetService<GeoAssets.Identity.Authentication.ApiScopeRoutes>()));
         builder.Services.AddScoped(sp => new ObservableMapInterop(
             sp.GetRequiredService<MapInteropService>(),
             sp.GetRequiredService<MapInteropService>(),

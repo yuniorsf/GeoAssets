@@ -6,7 +6,9 @@ namespace GeoAssets.Shared.Services;
 /// The members after <see cref="IconUrl"/> carry an open Project's layer scope (XD01-503,
 /// <see cref="LayerScope.ProjectLayerScopeStyles"/>): <see cref="Hidden"/> features are not drawn, non-<see cref="Interactive"/> ones
 /// are drawn but ignore clicks, hover and selection, and an icon marker is shifted by <see cref="OffsetX"/>/
-/// <see cref="OffsetY"/> pixels and turned by <see cref="Rotation"/> degrees clockwise.
+/// <see cref="OffsetY"/> pixels and turned by <see cref="Rotation"/> degrees clockwise. <see cref="MarkerShape"/> (XD01-509)
+/// is the shape a point is drawn as — resolved as <see cref="Core.Models.MarkerShapes"/> resolves it, <c>null</c> = none
+/// set (an <see cref="IconUrl"/> then draws the icon, else a circle); the shape and the icon are offset and turned alike.
 /// </summary>
 public sealed record LayerStyleOptions(
     string Color,
@@ -20,4 +22,5 @@ public sealed record LayerStyleOptions(
     bool Interactive = true,
     double? OffsetX = null,
     double? OffsetY = null,
-    double? Rotation = null);
+    double? Rotation = null,
+    GeoAssets.Core.Models.MarkerShape? MarkerShape = null);

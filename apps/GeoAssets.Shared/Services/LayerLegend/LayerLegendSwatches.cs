@@ -26,7 +26,8 @@ public static class LayerLegendSwatches
             layer.Weight,
             layer.Radius,
             NonBlank(layer.DashArray),
-            NonBlank(layer.IconUrl));
+            NonBlank(layer.IconUrl),
+            MarkerShape: layer.MarkerShape);
     }
 
     /// <summary>The swatch of an asset type no layer styles: its color, 3 px, radius 8, 35 % fill.</summary>
@@ -41,7 +42,8 @@ public static class LayerLegendSwatches
             DefaultWeight,
             DefaultRadius,
             DashArray: null,
-            IconUrl: null);
+            IconUrl: NonBlank(assetType.IconUrl),
+            MarkerShape: assetType.MarkerShape);
     }
 
     /// <summary>The base swatch of <paramref name="assetType"/>: its default layer's, else <see cref="Default"/>.</summary>
@@ -50,18 +52,29 @@ public static class LayerLegendSwatches
         ArgumentNullException.ThrowIfNull(assetType);
         ArgumentNullException.ThrowIfNull(layers);
         var layer = assetType.DefaultLayerId is { } id ? layers.FirstOrDefault(l => l.Id == id) : null;
-        return layer is null ? Default(assetType) : WithGeometry(FromLayer(layer), assetType);
+        return layer is null ? Default(assetType) : WithGeometry(WithTypeMarker(FromLayer(layer), assetType), assetType);
     }
 
-    /// <summary>The base swatch of <paramref name="rule"/>: its layer's, else <paramref name="assetTypeSwatch"/>.</summary>
-    public static LayerLegendSwatch ForRule(LayerRule rule, IReadOnlyList<Layer> layers, LayerLegendSwatch assetTypeSwatch)
+    /// <summary>
+    /// The base swatch of <paramref name="rule"/>: its layer's, else <paramref name="assetTypeSwatch"/>. With
+    /// <paramref name="assetType"/>, a layer without a marker shape or icon takes the type's (XD01-509, as the map does).
+    /// </summary>
+    public static LayerLegendSwatch ForRule(LayerRule rule, IReadOnlyList<Layer> layers, LayerLegendSwatch assetTypeSwatch, AssetType? assetType = null)
     {
         ArgumentNullException.ThrowIfNull(rule);
         ArgumentNullException.ThrowIfNull(layers);
         ArgumentNullException.ThrowIfNull(assetTypeSwatch);
         var layer = layers.FirstOrDefault(l => l.Id == rule.LayerId);
-        return layer is null ? assetTypeSwatch : FromLayer(layer);
+        if (layer is null) return assetTypeSwatch;
+        return assetType is null ? FromLayer(layer) : WithTypeMarker(FromLayer(layer), assetType);
     }
+
+    /// <summary><paramref name="swatch"/> (a layer's) with <paramref name="assetType"/>'s marker shape and icon where it has none (XD01-509).</summary>
+    private static LayerLegendSwatch WithTypeMarker(LayerLegendSwatch swatch, AssetType assetType) => swatch with
+    {
+        MarkerShape = swatch.MarkerShape ?? assetType.MarkerShape,
+        IconUrl = swatch.IconUrl ?? NonBlank(assetType.IconUrl),
+    };
 
     /// <summary><paramref name="swatch"/> with <paramref name="style"/>'s non-null members laid over it.</summary>
     public static LayerLegendSwatch Overlay(LayerLegendSwatch swatch, ProjectStyleOverride? style)
@@ -77,6 +90,7 @@ public static class LayerLegendSwatches
             Radius = style.Radius ?? swatch.Radius,
             DashArray = style.DashArray is null ? swatch.DashArray : NonBlank(style.DashArray),
             IconUrl = NonBlank(style.IconUrl) ?? swatch.IconUrl,
+            MarkerShape = style.MarkerShape ?? swatch.MarkerShape,
             OffsetX = style.OffsetX ?? swatch.OffsetX,
             OffsetY = style.OffsetY ?? swatch.OffsetY,
             LineOffset = style.LineOffset ?? swatch.LineOffset,
@@ -117,7 +131,8 @@ public static class LayerLegendSwatches
         && (style.Color is not null || style.FillColor is not null || style.FillOpacity is not null
             || style.Weight is not null || style.Radius is not null || style.DashArray is not null
             || style.IconUrl is not null || style.OffsetX is not null || style.OffsetY is not null
-            || style.LineOffset is not null || style.RotationAngle is not null || style.RotationField is not null);
+            || style.LineOffset is not null || style.RotationAngle is not null || style.RotationField is not null
+            || style.MarkerShape is not null);
 
     private static LayerLegendSwatch WithGeometry(LayerLegendSwatch swatch, AssetType assetType) =>
         assetType.AllowedGeometryType is { } geometry ? swatch with { Geometry = geometry } : swatch;

@@ -1,4 +1,5 @@
 using System.Globalization;
+using GeoAssets.Core.Models;
 using GeoAssets.Core.Models.Geometry;
 
 namespace GeoAssets.Shared.Services.LayerLegend;
@@ -27,6 +28,26 @@ public static class LayerLegendSwatchSvg
     {
         ArgumentNullException.ThrowIfNull(swatch);
         return Number(Math.Clamp(swatch.Radius * 0.75, 3, 8));
+    }
+
+    /// <summary>
+    /// The shape a point swatch draws (XD01-509): the swatch's <see cref="LayerLegendSwatch.Marker"/> — an icon only when
+    /// <paramref name="iconAllowed"/> says its URL may be requested (as the map does), else a circle.
+    /// </summary>
+    public static MarkerShape PointMarker(LayerLegendSwatch swatch, Func<string?, bool> iconAllowed)
+    {
+        ArgumentNullException.ThrowIfNull(swatch);
+        ArgumentNullException.ThrowIfNull(iconAllowed);
+        var marker = swatch.Marker;
+        return marker == MarkerShape.Icon && !iconAllowed(swatch.IconUrl) ? MarkerShape.Circle : marker;
+    }
+
+    /// <summary>The SVG <c>points</c> of a built-in shape's outline at the swatch's size (radius between 4 and 9, so a
+    /// shape reads as large as the circle it replaces); <c>null</c> for a circle or an icon.</summary>
+    public static string? ShapePoints(LayerLegendSwatch swatch, MarkerShape shape)
+    {
+        ArgumentNullException.ThrowIfNull(swatch);
+        return MarkerShapeOutlines.Points(shape, Center, Center, Math.Clamp(swatch.Radius * 0.9, 4, 9));
     }
 
     /// <summary>The stroke width: the style's weight between 1 and 5.</summary>

@@ -1,3 +1,4 @@
+using GeoAssets.Core.Models;
 using GeoAssets.Core.Models.Geometry;
 
 namespace GeoAssets.Shared.Services.LayerLegend;
@@ -20,6 +21,7 @@ namespace GeoAssets.Shared.Services.LayerLegend;
 /// <param name="LineOffset">Perpendicular line offset in pixels.</param>
 /// <param name="RotationAngle">Fixed rotation in degrees, clockwise.</param>
 /// <param name="RotationField">The attribute a data-driven rotation reads; <c>null</c> = none.</param>
+/// <param name="MarkerShape">The point marker's shape (XD01-509); <c>null</c> = none set (<see cref="Marker"/>).</param>
 public sealed record LayerLegendSwatch(
     GeometryType? Geometry,
     string Color,
@@ -33,8 +35,13 @@ public sealed record LayerLegendSwatch(
     double? OffsetY = null,
     double? LineOffset = null,
     double? RotationAngle = null,
-    string? RotationField = null)
+    string? RotationField = null,
+    MarkerShape? MarkerShape = null)
 {
+    /// <summary>The shape a point is drawn as: <see cref="MarkerShapes.Effective"/> of <see cref="MarkerShape"/> and
+    /// <see cref="IconUrl"/> (XD01-509).</summary>
+    public MarkerShape Marker => MarkerShapes.Effective(MarkerShape, IconUrl);
+
     /// <summary>Whether the symbol is offset (an offset or line offset other than zero).</summary>
     public bool HasOffset => (OffsetX is { } x && x != 0) || (OffsetY is { } y && y != 0) || (LineOffset is { } l && l != 0);
 
