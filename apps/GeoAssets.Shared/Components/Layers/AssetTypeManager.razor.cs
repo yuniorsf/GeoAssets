@@ -2,15 +2,22 @@ using System.Text.Json;
 using GeoAssets.Core.Models;
 using GeoAssets.Core.Models.Geometry;
 using GeoAssets.Shared.Services.LayerLegend;
+using GeoAssets.Shared.Services.LayerStyle;
 using Microsoft.AspNetCore.Components.Web;
 
 namespace GeoAssets.Shared.Components.Layers;
 
 public partial class AssetTypeManager
 {
-    // The interactive legend (XD01-504) is the default view; the Types and Styles editors stay until XD01-506 replaces them.
+    // The interactive legend (XD01-504) is the default view. The Types tab (asset types and their catalog rules) and the
+    // Styles tab (the catalog's layers) stay: they create and delete catalog entries, which the style drawer (XD01-506) —
+    // a Project's overrides of existing ones — does not.
     private string _activeTab = "legend";
     private Guid? _expandedTypeId;
+
+    // The style drawer (XD01-506) open on this legend item; null = closed.
+    private LayerLegendItemKey? _drawerKey;
+    private LayerStyleDrawerTab _drawerTab;
 
     private bool _addingNew;
     private string _newTypeName = string.Empty;
@@ -38,20 +45,21 @@ public partial class AssetTypeManager
     private void ShowStylesTab() => _activeTab = "styles";
 
     /// <summary>
-    /// The legend's "Configure style…" until XD01-506's style drawer takes it: opens the existing editor for the item — the
-    /// Types tab on its asset type (its rules) when the active provider holds it, else the Styles tab.
+    /// The legend's "Configure style…" (XD01-506): opens the style drawer on the item — its asset type as the item's tenant
+    /// serves it, on the Symbology tab (a class row on the Classification tab).
     /// </summary>
-    private void OpenStyleEditor(LayerLegendItemKey key)
-    {
-        if (Repository.GetAssetTypes().Any(t => t.Id == key.AssetTypeId))
-        {
-            _expandedTypeId = key.AssetTypeId;
-            _activeTab = "types";
-            return;
-        }
+    private void OpenStyleDrawer(LayerLegendItemKey key) => OpenDrawer(key, LayerStyleDrawerTab.Symbology);
 
-        _activeTab = "styles";
+    /// <summary>The legend's "Classify by attribute…" (XD01-506): the style drawer on its Classification tab.</summary>
+    private void OpenClassificationDrawer(LayerLegendItemKey key) => OpenDrawer(key, LayerStyleDrawerTab.Classification);
+
+    private void OpenDrawer(LayerLegendItemKey key, LayerStyleDrawerTab tab)
+    {
+        _drawerKey = key;
+        _drawerTab = tab;
     }
+
+    private void CloseStyleDrawer() => _drawerKey = null;
 
     private Task ToggleLayer(AssetType type, bool visible) =>
         LayerDisplay.SetVisibleAsync(MapContext.MapDivId, type.Id.ToString(), visible);

@@ -1,6 +1,7 @@
 using System.Globalization;
 using GeoAssets.Core.Models;
 using GeoAssets.Core.Theming;
+using GeoAssets.Shared.Services;
 using Microsoft.AspNetCore.Components;
 
 namespace GeoAssets.Shared.Components.Layout;
@@ -16,11 +17,18 @@ public partial class TopBar
 
     [Parameter] public EventCallback OnSignOut { get; set; }
 
+    [Inject] private TimeProvider TimeProvider { get; set; } = null!;
+
     private bool _userMenuOpen;
     private bool _projectMenuOpen;
     private string _projectMenuMessage = string.Empty;
     private string? _autosaveStatusMessage;
     private bool _autosaveStatusIsError;
+
+    // The visible save status (XD01-506): the last autosave's local time, and the last autosave failure until a save succeeds.
+    private string? _lastAutosaveTime;
+    private string? _autosaveError;
+    private bool _retrying;
 
     protected override void OnInitialized()
     {
@@ -31,11 +39,16 @@ public partial class TopBar
         Session.CurrentChanged += OnSessionChanged;
         AutosaveService.AutosaveSucceeded += OnAutosaveSucceeded;
         AutosaveService.AutosaveFailed += OnAutosaveFailed;
+        LayerScopes.EphemeralChanged += OnSessionChanged;
     }
 
     private void OnThemeChanged(object? sender, EventArgs e) => _ = InvokeAsync(StateHasChanged);
     private void OnSessionChanged(object? sender, EventArgs e) => _ = InvokeAsync(StateHasChanged);
-    private void OnSessionSaved(object? sender, Project e) => _ = InvokeAsync(StateHasChanged);
+    private void OnSessionSaved(object? sender, Project e)
+    {
+        _autosaveError = null;
+        _ = InvokeAsync(StateHasChanged);
+    }
 
     private Task SetTheme(ThemeMode mode) => ThemeService.SetModeAsync(mode);
 
@@ -108,7 +121,9 @@ public partial class TopBar
     private void OnAutosaveSucceeded(object? sender, DateTimeOffset timestamp)
     {
         _autosaveStatusIsError = false;
-        _autosaveStatusMessage = L.GetString("autosave.succeededAt", timestamp.ToLocalTime().ToString("HH:mm", CultureInfo.CurrentCulture));
+        _lastAutosaveTime = AutosaveTimeFormat.Format(timestamp, TimeProvider.LocalTimeZone, CultureInfo.CurrentCulture);
+        _autosaveError = null;
+        _autosaveStatusMessage = L.GetString("autosave.succeededAt", _lastAutosaveTime);
         _ = InvokeAsync(StateHasChanged);
     }
 
@@ -116,7 +131,28 @@ public partial class TopBar
     {
         _autosaveStatusIsError = true;
         _autosaveStatusMessage = L.GetString("autosave.failed", ex.Message);
+        _autosaveError = ex.Message;
         _ = InvokeAsync(StateHasChanged);
+    }
+
+    /// <summary>"Retry" on an autosave failure (XD01-506): saves now; a failure stays shown with its new reason.</summary>
+    private async Task RetrySaveAsync()
+    {
+        if (Session.Current is null) return;
+        _retrying = true;
+        try
+        {
+            await Session.SaveAsync();
+            _autosaveError = null;
+        }
+        catch (Exception ex)
+        {
+            _autosaveError = ex.Message;
+        }
+        finally
+        {
+            _retrying = false;
+        }
     }
 
     protected override void Dispose(bool disposing)
@@ -129,6 +165,7 @@ public partial class TopBar
             Session.CurrentChanged -= OnSessionChanged;
             AutosaveService.AutosaveSucceeded -= OnAutosaveSucceeded;
             AutosaveService.AutosaveFailed -= OnAutosaveFailed;
+            LayerScopes.EphemeralChanged -= OnSessionChanged;
         }
         base.Dispose(disposing);
     }

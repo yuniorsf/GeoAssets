@@ -16,7 +16,7 @@
 
     @if (_activeTab == "legend")
     {
-        <LayerLegendPanel OnConfigureStyle="OpenStyleEditor" />
+        <LayerLegendPanel OnConfigureStyle="OpenStyleDrawer" OnClassify="OpenClassificationDrawer" />
     }
     else if (_activeTab == "types")
     {
@@ -198,3 +198,8 @@
         <LayerStyleEditor />
     }
 </div>
+
+@if (_drawerKey is not null)
+{
+    <LayerStyleDrawer Key="_drawerKey" InitialTab="_drawerTab" OnClosed="CloseStyleDrawer" />
+}

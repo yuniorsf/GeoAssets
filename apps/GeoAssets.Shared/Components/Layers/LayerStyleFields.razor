@@ -1,0 +1,179 @@
+@inherits GeoAssets.Shared.Components.Localization.LocalizedComponentBase
+@using GeoAssets.Shared.Services.LayerStyle
+
+<div class="style-fields">
+    <div class="style-field">
+        <label class="form-label" for="@Id("color")">@L[ShowsFill ? "layerStyle.strokeColor" : "layerStyle.color"]</label>
+        <div class="style-field-control">
+            <input id="@Id("color")" type="color" class="form-control form-control-color form-control-sm"
+                   value="@LayerStyleInputs.ColorValue(Style.Color ?? Base.Color)"
+                   @onchange="e => Set(s => s.Color = e.Value?.ToString())" />
+            @if (Style.Color is not null)
+            {
+                <button type="button" class="btn-icon style-field-reset" title="@L["layerStyle.inherit"]" aria-label="@L["layerStyle.inherit"]"
+                        @onclick="() => Set(s => s.Color = null)">↺</button>
+            }
+        </div>
+    </div>
+
+    @if (ShowsFill)
+    {
+        <div class="style-field">
+            <label class="form-label" for="@Id("fill")">@L["layerStyle.fillColor"]</label>
+            <div class="style-field-control">
+                <input id="@Id("fill")" type="color" class="form-control form-control-color form-control-sm"
+                       value="@LayerStyleInputs.ColorValue(Style.FillColor ?? Base.FillColor)"
+                       @onchange="e => Set(s => s.FillColor = e.Value?.ToString())" />
+                @if (Style.FillColor is not null)
+                {
+                    <button type="button" class="btn-icon style-field-reset" title="@L["layerStyle.inherit"]" aria-label="@L["layerStyle.inherit"]"
+                            @onclick="() => Set(s => s.FillColor = null)">↺</button>
+                }
+            </div>
+        </div>
+        <div class="style-field">
+            <label class="form-label" for="@Id("opacity")">@L.GetString("layerStyle.fillOpacity", Percent(Style.FillOpacity ?? Base.FillOpacity))</label>
+            <div class="style-field-control">
+                <input id="@Id("opacity")" type="range" class="form-range" min="0" max="1" step="0.05"
+                       value="@LayerStyleInputs.Format(Style.FillOpacity ?? Base.FillOpacity)"
+                       @onchange="e => Set(s => s.FillOpacity = LayerStyleInputs.Number(e.Value))" />
+                @if (Style.FillOpacity is not null)
+                {
+                    <button type="button" class="btn-icon style-field-reset" title="@L["layerStyle.inherit"]" aria-label="@L["layerStyle.inherit"]"
+                            @onclick="() => Set(s => s.FillOpacity = null)">↺</button>
+                }
+            </div>
+        </div>
+    }
+
+    @if (ShowsStroke)
+    {
+        <div class="style-field">
+            <label class="form-label" for="@Id("weight")">@L["layerStyle.weight"]</label>
+            <div class="style-field-control">
+                <input id="@Id("weight")" type="number" class="form-control form-control-sm" min="0" max="20" step="0.5" inputmode="decimal"
+                       value="@LayerStyleInputs.Format(Style.Weight ?? Base.Weight)"
+                       @onchange="e => Set(s => s.Weight = LayerStyleInputs.Number(e.Value))" />
+                @if (Style.Weight is not null)
+                {
+                    <button type="button" class="btn-icon style-field-reset" title="@L["layerStyle.inherit"]" aria-label="@L["layerStyle.inherit"]"
+                            @onclick="() => Set(s => s.Weight = null)">↺</button>
+                }
+            </div>
+        </div>
+        <div class="style-field">
+            <label class="form-label" for="@Id("dash")">@L["layerStyle.dash"]</label>
+            <div class="style-field-control">
+                <select id="@Id("dash")" class="form-select form-select-sm" @onchange="e => Set(s => s.DashArray = LayerStyleDashPresets.DashArrayOf(e.Value?.ToString(), s.DashArray))">
+                    @foreach (var (presetId, _) in LayerStyleDashPresets.All)
+                    {
+                        <option value="@presetId" selected="@(DashId == presetId)">@L["layerStyle.dash." + presetId]</option>
+                    }
+                    @if (DashId == "custom")
+                    {
+                        <option value="custom" selected>@L.GetString("layerStyle.dash.custom", Style.DashArray ?? string.Empty)</option>
+                    }
+                </select>
+            </div>
+        </div>
+    }
+
+    @if (ShowsPoint)
+    {
+        <div class="style-field">
+            <label class="form-label" for="@Id("radius")">@L["layerStyle.radius"]</label>
+            <div class="style-field-control">
+                <input id="@Id("radius")" type="number" class="form-control form-control-sm" min="1" max="40" step="1" inputmode="decimal"
+                       value="@LayerStyleInputs.Format(Style.Radius ?? Base.Radius)"
+                       @onchange="e => Set(s => s.Radius = LayerStyleInputs.Number(e.Value))" />
+                @if (Style.Radius is not null)
+                {
+                    <button type="button" class="btn-icon style-field-reset" title="@L["layerStyle.inherit"]" aria-label="@L["layerStyle.inherit"]"
+                            @onclick="() => Set(s => s.Radius = null)">↺</button>
+                }
+            </div>
+        </div>
+        <div class="style-field">
+            <label class="form-label" for="@Id("icon")">@L["layerStyle.iconUrl"]</label>
+            <div class="style-field-control">
+                <input id="@Id("icon")" type="url" class="form-control form-control-sm" placeholder="https://…"
+                       value="@(Style.IconUrl ?? Base.IconUrl ?? string.Empty)"
+                       @onchange="e => Set(s => s.IconUrl = e.Value?.ToString())" />
+                @if (Style.IconUrl is not null)
+                {
+                    <button type="button" class="btn-icon style-field-reset" title="@L["layerStyle.inherit"]" aria-label="@L["layerStyle.inherit"]"
+                            @onclick="() => Set(s => s.IconUrl = null)">↺</button>
+                }
+            </div>
+        </div>
+    }
+
+    <fieldset class="style-fieldset">
+        <legend class="form-label">@L["layerStyle.offset"]</legend>
+        <div class="style-field-pair">
+            <div>
+                <label class="form-label" for="@Id("ox")">@L["layerStyle.offsetX"]</label>
+                <input id="@Id("ox")" type="number" class="form-control form-control-sm" min="-100" max="100" step="1" inputmode="decimal"
+                       value="@LayerStyleInputs.Format(Style.OffsetX)" placeholder="@LayerStyleInputs.Format(Base.OffsetX ?? 0)"
+                       @onchange="e => Set(s => s.OffsetX = LayerStyleInputs.Number(e.Value))" />
+            </div>
+            <div>
+                <label class="form-label" for="@Id("oy")">@L["layerStyle.offsetY"]</label>
+                <input id="@Id("oy")" type="number" class="form-control form-control-sm" min="-100" max="100" step="1" inputmode="decimal"
+                       value="@LayerStyleInputs.Format(Style.OffsetY)" placeholder="@LayerStyleInputs.Format(Base.OffsetY ?? 0)"
+                       @onchange="e => Set(s => s.OffsetY = LayerStyleInputs.Number(e.Value))" />
+            </div>
+            @if (ShowsLineOffset)
+            {
+                <div>
+                    <label class="form-label" for="@Id("lo")">@L["layerStyle.lineOffset"]</label>
+                    <input id="@Id("lo")" type="number" class="form-control form-control-sm" min="-50" max="50" step="1" inputmode="decimal"
+                           value="@LayerStyleInputs.Format(Style.LineOffset)" placeholder="@LayerStyleInputs.Format(Base.LineOffset ?? 0)"
+                           @onchange="e => Set(s => s.LineOffset = LayerStyleInputs.Number(e.Value))" />
+                </div>
+            }
+        </div>
+        <div class="form-text">@L["layerStyle.offsetHelp"]</div>
+    </fieldset>
+
+    @if (ShowsPoint)
+    {
+        <fieldset class="style-fieldset">
+            <legend class="form-label">@L["layerStyle.rotation"]</legend>
+            <div class="btn-group btn-group-sm" role="radiogroup" aria-label="@L["layerStyle.rotation"]">
+                <button type="button" role="radio" aria-checked="@Aria(RotationMode == "none")"
+                        class="btn @(RotationMode == "none" ? "btn-primary" : "btn-outline-secondary")" @onclick="@(() => SetRotationMode("none"))">@L["layerStyle.rotation.none"]</button>
+                <button type="button" role="radio" aria-checked="@Aria(RotationMode == "fixed")"
+                        class="btn @(RotationMode == "fixed" ? "btn-primary" : "btn-outline-secondary")" @onclick="@(() => SetRotationMode("fixed"))">@L["layerStyle.rotation.fixed"]</button>
+                <button type="button" role="radio" aria-checked="@Aria(RotationMode == "field")"
+                        class="btn @(RotationMode == "field" ? "btn-primary" : "btn-outline-secondary")" @onclick="@(() => SetRotationMode("field"))">@L["layerStyle.rotation.field"]</button>
+            </div>
+            @if (RotationMode == "fixed")
+            {
+                <label class="form-label mt-2" for="@Id("angle")">@L["layerStyle.rotationAngle"]</label>
+                <input id="@Id("angle")" type="number" class="form-control form-control-sm" min="0" max="359" step="1" inputmode="decimal"
+                       value="@LayerStyleInputs.Format(Style.RotationAngle)"
+                       @onchange="e => Set(s => s.RotationAngle = LayerStyleInputs.Number(e.Value))" />
+            }
+            else if (RotationMode == "field")
+            {
+                <label class="form-label mt-2" for="@Id("rfield")">@L["layerStyle.rotationField"]</label>
+                <input id="@Id("rfield")" type="text" class="form-control form-control-sm" list="@Id("keys")" autocomplete="off"
+                       value="@Style.RotationField"
+                       @onchange="e => Set(s => s.RotationField = e.Value?.ToString())" />
+                <datalist id="@Id("keys")">
+                    @foreach (var key in AttributeKeys)
+                    {
+                        <option value="@key"></option>
+                    }
+                </datalist>
+            }
+        </fieldset>
+    }
+
+    @if (HasOverride)
+    {
+        <button type="button" class="btn btn-link btn-sm p-0" @onclick="ResetAll">@L["layerStyle.resetAll"]</button>
+    }
+</div>
+

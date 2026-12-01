@@ -11,6 +11,9 @@ namespace GeoAssets.Shared.Services.LayerLegend;
 /// <see cref="Ephemeral"/> and raises <see cref="EphemeralChanged"/> — the map applies <see cref="Current"/> on that event
 /// (<c>IMapInterop.ApplyProjectLayerScopeAsync(divId, workspace.Current)</c>). The ephemeral scope is dropped when a Project
 /// opens. Registered scoped by <see cref="PanelStateServiceExtensions.AddGeoAssetsPanelState"/>.
+/// <para>A <see cref="Preview"/> (XD01-506, the style drawer's live preview) is drawn instead of <see cref="Current"/>
+/// without being applied: the map draws <see cref="Effective"/> and follows <see cref="PreviewChanged"/>; nothing is marked
+/// dirty. <see cref="Apply"/> drops the preview (the applied scope is what is drawn), as does opening or closing a Project.</para>
 /// </summary>
 public sealed class LayerScopeWorkspace : IDisposable
 {
@@ -33,6 +36,12 @@ public sealed class LayerScopeWorkspace : IDisposable
     /// <summary>The scope edited with no Project open; <c>null</c> = none.</summary>
     public ProjectLayerScope? Ephemeral { get; private set; }
 
+    /// <summary>A scope previewed on the map without being applied (XD01-506); <c>null</c> = none.</summary>
+    public ProjectLayerScope? Preview { get; private set; }
+
+    /// <summary>The scope the map draws: <see cref="Preview"/> while there is one, else <see cref="Current"/>.</summary>
+    public ProjectLayerScope? Effective => Preview ?? Current;
+
     /// <summary>
     /// Whether "Reset to base project styles" applies: the open Project is a <see cref="ProjectKind.User"/> fork whose raw
     /// LayerScope overrides its parent's (<see cref="IProjectSessionService.RawCurrent"/>'s is not <c>null</c>).
@@ -43,10 +52,35 @@ public sealed class LayerScopeWorkspace : IDisposable
     /// <summary>Raised when <see cref="Ephemeral"/> changes (set by <see cref="Apply"/> without a Project, or dropped).</summary>
     public event EventHandler? EphemeralChanged;
 
-    /// <summary>Makes <paramref name="scope"/> the current scope: the open Project's (marking it dirty), else the ephemeral one.</summary>
+    /// <summary>Raised when <see cref="Preview"/> is set or cleared by <see cref="SetPreview"/>/<see cref="ClearPreview"/>.</summary>
+    public event EventHandler? PreviewChanged;
+
+    /// <summary>Draws <paramref name="scope"/> on the map instead of <see cref="Current"/>, without applying it (XD01-506).</summary>
+    public void SetPreview(ProjectLayerScope scope)
+    {
+        ArgumentNullException.ThrowIfNull(scope);
+        Preview = scope;
+        PreviewChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>Drops the preview: the map draws <see cref="Current"/> again. Does nothing without one.</summary>
+    public void ClearPreview()
+    {
+        if (Preview is null) return;
+        Preview = null;
+        PreviewChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>
+    /// Makes <paramref name="scope"/> the current scope: the open Project's (marking it dirty), else the ephemeral one. Drops
+    /// any <see cref="Preview"/> first.
+    /// </summary>
     public void Apply(ProjectLayerScope scope)
     {
         ArgumentNullException.ThrowIfNull(scope);
+
+        // Dropped without its own event: the change applied right below makes the map draw Effective — now the applied scope.
+        Preview = null;
         if (_session.Current is not null)
         {
             _session.SetLayerScope(scope);
@@ -76,6 +110,7 @@ public sealed class LayerScopeWorkspace : IDisposable
 
     private void OnCurrentChanged(object? sender, EventArgs e)
     {
+        ClearPreview();
         if (_session.Current is not null) ClearEphemeral();
     }
 

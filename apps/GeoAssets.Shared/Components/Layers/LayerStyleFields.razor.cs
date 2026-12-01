@@ -1,0 +1,84 @@
+using System.Globalization;
+using GeoAssets.Core.Models;
+using GeoAssets.Core.Models.Geometry;
+using GeoAssets.Shared.Services.LayerLegend;
+using GeoAssets.Shared.Services.LayerStyle;
+using Microsoft.AspNetCore.Components;
+
+namespace GeoAssets.Shared.Components.Layers;
+
+/// <summary>
+/// The style drawer's controls for one <see cref="ProjectStyleOverride"/> (XD01-506) — of an asset type or of one rule: the
+/// controls its geometry uses (color; fill and opacity for areas; weight and dash for lines and areas; radius and icon for
+/// points), offset (and line offset), and fixed or data-driven rotation for points. A control shows the override's value,
+/// else the inherited one (<see cref="Base"/>); ↺ drops the override of one member. Edits the given override in place and
+/// raises <see cref="OnChanged"/>.
+/// </summary>
+public partial class LayerStyleFields
+{
+    /// <summary>The override edited in place.</summary>
+    [Parameter, EditorRequired] public ProjectStyleOverride Style { get; set; } = null!;
+
+    /// <summary>The inherited style the controls show where the override says nothing.</summary>
+    [Parameter, EditorRequired] public LayerLegendSwatch Base { get; set; } = null!;
+
+    /// <summary>The geometry the controls are for; <c>null</c> = any (every control).</summary>
+    [Parameter] public GeometryType? Geometry { get; set; }
+
+    /// <summary>The attribute names the rotation attribute picker suggests (free text is accepted too).</summary>
+    [Parameter] public IReadOnlyList<string> AttributeKeys { get; set; } = [];
+
+    /// <summary>A unique prefix for the controls' ids (labels point at them).</summary>
+    [Parameter, EditorRequired] public string IdPrefix { get; set; } = string.Empty;
+
+    /// <summary>Raised after every edit.</summary>
+    [Parameter] public EventCallback OnChanged { get; set; }
+
+    private string? _rotationMode;
+
+    private bool ShowsFill => Geometry is null or GeometryType.Polygon;
+
+    private bool ShowsStroke => Geometry is null or GeometryType.LineString or GeometryType.Polygon;
+
+    private bool ShowsLineOffset => Geometry is null or GeometryType.LineString;
+
+    private bool ShowsPoint => Geometry is null or GeometryType.Point;
+
+    private bool HasOverride => LayerLegendSwatches.Changes(Style);
+
+    private string DashId => LayerStyleDashPresets.IdOf(Style.DashArray);
+
+    private string RotationMode => _rotationMode
+        ?? (!string.IsNullOrWhiteSpace(Style.RotationField) ? "field" : Style.RotationAngle is not null ? "fixed" : "none");
+
+    private string Id(string name) => $"{IdPrefix}-{name}";
+
+    private static string Aria(bool value) => value ? "true" : "false";
+
+    private static string Percent(double value) =>
+        Math.Round(value * 100).ToString("0", CultureInfo.CurrentCulture);
+
+    private Task Set(Action<ProjectStyleOverride> edit)
+    {
+        edit(Style);
+        return OnChanged.InvokeAsync();
+    }
+
+    private Task SetRotationMode(string mode)
+    {
+        _rotationMode = mode;
+        return Set(s =>
+        {
+            var isFixed = string.Equals(mode, "fixed", StringComparison.Ordinal);
+            if (!isFixed) s.RotationAngle = null;
+            if (!string.Equals(mode, "field", StringComparison.Ordinal)) s.RotationField = null;
+            if (isFixed) s.RotationAngle ??= 0;
+        });
+    }
+
+    private Task ResetAll()
+    {
+        _rotationMode = null;
+        return Set(LayerStyleOverrides.Clear);
+    }
+}

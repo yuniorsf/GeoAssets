@@ -1,5 +1,6 @@
 using GeoAssets.Shared.Interfaces;
 using GeoAssets.Shared.Services.LayerLegend;
+using GeoAssets.Shared.Services.LayerStyle;
 using GeoAssets.Shared.Services.MapTiles;
 using GeoAssets.Shared.Services.OrderTargets;
 using GeoAssets.Shared.Services.ReferenceLayers;
@@ -61,6 +62,11 @@ public static class PanelStateServiceExtensions
         // Where the layer legend's scope lives (XD01-504): the open Project's, else an ephemeral one the map applies.
         // Needs the host's IProjectSessionService (Web: BlazorProjectSessionService; MAUI: NoProjectSessionService).
         services.AddScoped<LayerScopeWorkspace>();
+
+        // The style drawer's classification and catalog promotion (XD01-506), through the host's token-carrying
+        // "GeoAssetsServer" named HttpClient (Web and MAUI register it); resolved only when the drawer opens.
+        services.TryAddScoped<IAttributeClassificationClient>(sp => new RestAttributeClassificationClient(sp.GetRequiredService<IHttpClientFactory>()));
+        services.TryAddScoped<ILayerCatalogWriter>(sp => new LayerCatalogWriter(sp.GetRequiredService<IHttpClientFactory>()));
 
         return services;
     }

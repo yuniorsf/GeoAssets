@@ -1,0 +1,173 @@
+@inherits GeoAssets.Shared.Components.Localization.LocalizedComponentBase
+@using GeoAssets.Core.Models
+@using GeoAssets.Shared.Services.LayerStyle
+
+@if (!Source.CanClassify)
+{
+    <div class="alert alert-secondary py-2" role="note">@L["layerStyle.classify.notServer"]</div>
+}
+
+<div class="style-fields">
+    <div class="style-field">
+        <label class="form-label" for="classify-field">@L["layerStyle.classify.field"]</label>
+        <input id="classify-field" type="text" class="form-control form-control-sm" list="classify-field-keys" autocomplete="off"
+               aria-describedby="classify-field-help"
+               value="@Wizard.Field" @onchange="e => Wizard.Field = e.Value?.ToString() ?? string.Empty" />
+        <datalist id="classify-field-keys">
+            @foreach (var key in AttributeKeys)
+            {
+                <option value="@key"></option>
+            }
+        </datalist>
+        <div id="classify-field-help" class="form-text">@L["layerStyle.classify.fieldHelp"]</div>
+    </div>
+
+    <div class="style-field">
+        <label class="form-label" for="classify-method">@L["layerStyle.classify.method"]</label>
+        <select id="classify-method" class="form-select form-select-sm" @onchange="OnMethodChanged">
+            @foreach (var method in Methods)
+            {
+                <option value="@method" selected="@(Wizard.Method == method)">@L[MethodKey(method)]</option>
+            }
+        </select>
+    </div>
+
+    <div class="style-field">
+        <label class="form-label" for="classify-count">
+            @L[Wizard.Method == ProjectClassificationMethod.UniqueValues ? "layerStyle.classify.maxCategories" : "layerStyle.classify.classCount"]:
+            <strong>@Wizard.ClassCount</strong>
+        </label>
+        <input id="classify-count" type="range" class="form-range"
+               min="@LayerClassificationSchemes.MinClassCount" max="@LayerClassificationSchemes.MaxClassCount" step="1"
+               value="@Wizard.ClassCount" @onchange="OnClassCountChanged" />
+    </div>
+
+    <div class="style-field">
+        <label class="form-label" for="classify-palette">@L["layerStyle.classify.palette"]</label>
+        <select id="classify-palette" class="form-select form-select-sm" @onchange="OnPaletteChanged">
+            @foreach (var palette in LayerStylePalettes.All)
+            {
+                <option value="@palette.Id" selected="@(string.Equals(Wizard.PaletteId, palette.Id, StringComparison.OrdinalIgnoreCase))">@L[palette.NameKey]</option>
+            }
+        </select>
+        <div class="style-palette-ramp" aria-hidden="true">
+            @foreach (var color in RampPreview)
+            {
+                <span style="background:@color"></span>
+            }
+        </div>
+    </div>
+
+    <div class="style-field">
+        <div class="form-check form-switch">
+            <input id="classify-graduated" class="form-check-input" type="checkbox" role="switch"
+                   checked="@Wizard.Graduated" @onchange="OnGraduatedChanged" />
+            <label class="form-check-label" for="classify-graduated">@L["layerStyle.classify.graduated"]</label>
+        </div>
+        @if (Wizard.Graduated)
+        {
+            <div class="style-field-pair">
+                <div>
+                    <label class="form-label" for="classify-min-size">@L["layerStyle.classify.minSize"]</label>
+                    <input id="classify-min-size" type="number" class="form-control form-control-sm" min="1" max="60" step="1"
+                           value="@LayerStyleInputs.Format(Wizard.MinSize)" @onchange="OnMinSizeChanged" />
+                </div>
+                <div>
+                    <label class="form-label" for="classify-max-size">@L["layerStyle.classify.maxSize"]</label>
+                    <input id="classify-max-size" type="number" class="form-control form-control-sm" min="1" max="60" step="1"
+                           value="@LayerStyleInputs.Format(Wizard.MaxSize)" @onchange="OnMaxSizeChanged" />
+                </div>
+            </div>
+        }
+    </div>
+
+    <div class="style-actions">
+        <button type="button" class="btn btn-primary btn-sm" disabled="@(!Source.CanClassify || !Wizard.CanCompute)" @onclick="ComputeAsync">
+            @if (Wizard.IsBusy)
+            {
+                <span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>
+            }
+            @L[Draft.Classification is null ? "layerStyle.classify.compute" : "layerStyle.classify.recalculate"]
+        </button>
+        @if (Draft.Classification is not null)
+        {
+            <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="RemoveClassification">@L["layerStyle.classify.remove"]</button>
+        }
+    </div>
+
+    <div role="status" aria-live="polite">
+        @if (Wizard.Failure is { } failure)
+        {
+            <div class="alert alert-warning py-2 mt-2">
+                @L[FailureKey(failure)]
+                @if (!string.IsNullOrWhiteSpace(Wizard.FailureDetail))
+                {
+                    <div class="form-text">@Wizard.FailureDetail</div>
+                }
+            </div>
+        }
+        else if (Draft.Classification is { } computed && Wizard.TotalCount is { } total)
+        {
+            <div class="form-text mt-2">@L.GetString("layerStyle.classify.summary", computed.Classes.Count, total)</div>
+            @if (Wizard.Truncated)
+            {
+                <div class="form-text">@L["layerStyle.classify.truncated"]</div>
+            }
+        }
+    </div>
+</div>
+
+@if (Draft.Classification is { } scheme)
+{
+    <h3 class="style-section-title">@L.GetString("map.legend.classification", scheme.FieldName)</h3>
+    @if (scheme.Classes.Count == 0)
+    {
+        <p class="form-text">@L["layerStyle.classify.empty"]</p>
+    }
+    else
+    {
+        <div class="table-responsive">
+            <table class="table table-sm align-middle style-class-table">
+                <thead>
+                    <tr>
+                        <th scope="col">@L["layerStyle.classify.color"]</th>
+                        <th scope="col">@L["layerStyle.classify.label"]</th>
+                        <th scope="col" class="text-center">@L["layerStyle.classify.visible"]</th>
+                        <th scope="col" class="text-center">@L["layerStyle.classify.selectable"]</th>
+                        <th scope="col" class="text-end">@L["layerStyle.classify.count"]</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @for (var i = 0; i < scheme.Classes.Count; i++)
+                    {
+                        var cls = scheme.Classes[i];
+                        var label = string.IsNullOrEmpty(cls.Label) ? (i + 1).ToString(System.Globalization.CultureInfo.CurrentCulture) : cls.Label;
+                        <tr @key="i">
+                            <td>
+                                <input type="color" class="form-control form-control-color form-control-sm"
+                                       aria-label="@L.GetString("layerStyle.classify.colorOf", label)"
+                                       value="@LayerStyleInputs.ColorValue(cls.Color)" @onchange="e => OnClassColorChanged(cls, e)" />
+                            </td>
+                            <td>
+                                <input type="text" class="form-control form-control-sm"
+                                       aria-label="@L.GetString("layerStyle.classify.labelOf", label)"
+                                       value="@cls.Label" @onchange="e => Edit(() => cls.Label = e.Value?.ToString() ?? string.Empty)" />
+                            </td>
+                            <td class="text-center">
+                                <input type="checkbox" class="form-check-input"
+                                       aria-label="@L.GetString("map.legend.toggleVisible", label)"
+                                       checked="@cls.Visible" @onchange="e => Edit(() => cls.Visible = LayerStyleInputs.Checked(e.Value))" />
+                            </td>
+                            <td class="text-center">
+                                <input type="checkbox" class="form-check-input"
+                                       aria-label="@L.GetString("map.legend.selectable", label)"
+                                       checked="@cls.Selectable" @onchange="e => Edit(() => cls.Selectable = LayerStyleInputs.Checked(e.Value))" />
+                            </td>
+                            <td class="text-end">@(cls.Count?.ToString("N0", System.Globalization.CultureInfo.CurrentCulture) ?? "–")</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+}

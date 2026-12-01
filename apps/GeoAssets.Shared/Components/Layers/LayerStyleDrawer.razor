@@ -1,0 +1,97 @@
+@inherits GeoAssets.Shared.Components.Localization.LocalizedComponentBase
+@using GeoAssets.Shared.Services.LayerStyle
+
+<aside class="offcanvas offcanvas-end show layer-style-drawer" tabindex="-1" role="dialog" aria-modal="false"
+       aria-labelledby="layer-style-drawer-title" @ref="_root" @onkeydown="OnKeyDown">
+    <div class="offcanvas-header">
+        <div class="layer-style-drawer-heading">
+            <h2 class="offcanvas-title h6" id="layer-style-drawer-title">@Title</h2>
+            <div class="form-text">@SourceLabel</div>
+        </div>
+        <button type="button" class="btn-close" aria-label="@L["layerStyle.cancel"]" @onclick="CancelAsync"></button>
+    </div>
+
+    @if (_source is null || _draft is null)
+    {
+        <div class="offcanvas-body">
+            <div class="alert alert-secondary" role="note">@L["layerStyle.notFound"]</div>
+        </div>
+    }
+    else
+    {
+        <ul class="nav nav-tabs px-3" role="tablist">
+            @foreach (var tab in Tabs)
+            {
+                var selected = _tab == tab;
+                <li class="nav-item" role="presentation">
+                    <button type="button" role="tab" id="@TabId(tab)" class="nav-link @(selected ? "active" : "")"
+                            aria-selected="@(selected ? "true" : "false")" aria-controls="layer-style-panel"
+                            tabindex="@(selected ? "0" : "-1")"
+                            @onclick="() => SelectTab(tab)" @onkeydown="e => OnTabKeyDown(e, tab)">@L[TabKey(tab)]</button>
+                </li>
+            }
+        </ul>
+
+        <div class="offcanvas-body" id="layer-style-panel" role="tabpanel" aria-labelledby="@TabId(_tab)">
+            @switch (_tab)
+            {
+                case LayerStyleDrawerTab.Classification:
+                    <LayerStyleClassificationTab Source="_source" Draft="_draft" Wizard="_wizard" AttributeKeys="_attributeKeys" OnChanged="OnDraftChanged" />
+                    break;
+                case LayerStyleDrawerTab.ScaleAndLabels:
+                    <LayerStyleScaleTab Source="_source" Draft="_draft" AttributeKeys="_attributeKeys" OnChanged="OnDraftChanged" />
+                    break;
+                default:
+                    <LayerStyleSymbologyTab Source="_source" Draft="_draft" AttributeKeys="_attributeKeys" InitialRuleId="Key.RuleId" OnChanged="OnDraftChanged" />
+                    break;
+            }
+        </div>
+
+        <div class="layer-style-drawer-footer">
+            @if (_message is not null)
+            {
+                <div class="alert alert-danger py-2 mb-2" role="alert">@_message</div>
+            }
+
+            @if (_confirmingPromote)
+            {
+                <div class="alert alert-warning py-2 mb-2" role="alert">
+                    <div>@L["layerStyle.promoteConfirm"]</div>
+                    <div class="d-flex gap-2 mt-2">
+                        <button type="button" class="btn btn-warning btn-sm" disabled="@_busy" @onclick="PromoteAsync">
+                            @if (_busy)
+                            {
+                                <span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>
+                            }
+                            @L["layerStyle.promoteConfirmYes"]
+                        </button>
+                        <button type="button" class="btn btn-outline-secondary btn-sm" disabled="@_busy" @onclick="() => _confirmingPromote = false">
+                            @L["layerStyle.cancel"]
+                        </button>
+                    </div>
+                </div>
+            }
+
+            <div class="form-check form-switch mb-2">
+                <input id="layer-style-live-preview" class="form-check-input" type="checkbox" role="switch"
+                       checked="@_livePreview" @onchange="OnLivePreviewChanged" />
+                <label class="form-check-label" for="layer-style-live-preview">@L["layerStyle.livePreview"]</label>
+            </div>
+
+            <div class="layer-style-drawer-actions">
+                <button type="button" class="btn btn-outline-secondary btn-sm" disabled="@_busy" @onclick="CancelAsync">@L["layerStyle.cancel"]</button>
+                <button type="button" class="btn btn-primary btn-sm" disabled="@_busy" @onclick="ApplyAsync"
+                        title="@L[Workspace.IsProjectOpen ? "layerStyle.applyHint" : "layerStyle.applyEphemeralHint"]">
+                    @L[Workspace.IsProjectOpen ? "layerStyle.apply" : "layerStyle.applyEphemeral"]
+                </button>
+                @if (_canPromote)
+                {
+                    <button type="button" class="btn btn-outline-warning btn-sm" disabled="@(_busy || _confirmingPromote)"
+                            title="@L["layerStyle.promoteHint"]" @onclick="() => _confirmingPromote = true">
+                        @L["layerStyle.promote"]
+                    </button>
+                }
+            </div>
+        </div>
+    }
+</aside>

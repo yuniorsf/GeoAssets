@@ -1,0 +1,73 @@
+@inherits GeoAssets.Shared.Components.Localization.LocalizedComponentBase
+@using GeoAssets.Shared.Services.LayerStyle
+
+<section class="style-preview-card" aria-label="@L["layerStyle.preview"]">
+    @foreach (var theme in Themes)
+    {
+        <div class="style-preview style-preview-@theme" title="@L["layerStyle.preview." + theme]">
+            <span class="style-preview-caption">@L["layerStyle.preview." + theme]</span>
+            <div class="style-preview-swatches">
+                <LayerLegendSwatchIcon Swatch="TypeSwatch" />
+                @foreach (var rule in Draft.Rules.Take(MaxPreviewRules))
+                {
+                    <LayerLegendSwatchIcon Swatch="LayerStylePreview.RuleSwatch(Source, Draft, rule)" />
+                }
+                @foreach (var swatch in ClassSwatches.Take(MaxPreviewClasses))
+                {
+                    <LayerLegendSwatchIcon Swatch="swatch" />
+                }
+            </div>
+        </div>
+    }
+</section>
+
+<h3 class="style-section-title">@L["layerStyle.assetTypeStyle"]</h3>
+<LayerStyleFields Style="Draft.LayerStyle" Base="TypeBase" Geometry="Geometry" AttributeKeys="AttributeKeys"
+                  IdPrefix="style-type" OnChanged="OnChanged" />
+
+<h3 class="style-section-title">@L["layerStyle.rules"]</h3>
+@if (Draft.Rules.Count == 0)
+{
+    <p class="form-text">@L["layerStyle.noRules"]</p>
+}
+else
+{
+    <p class="form-text">@L["layerStyle.rulesHelp"]</p>
+    <ol class="list-unstyled style-rule-list">
+        @for (var i = 0; i < Draft.Rules.Count; i++)
+        {
+            var index = i;
+            var rule = Draft.Rules[index];
+            var expanded = _expanded.Contains(rule.RuleId);
+            var name = RuleName(rule);
+            <li @key="rule.RuleId" class="card style-rule-card @(expanded ? "style-rule-expanded" : "")">
+                <div class="card-body style-rule-head">
+                    <LayerLegendSwatchIcon Swatch="LayerStylePreview.RuleSwatch(Source, Draft, rule)" />
+                    <div class="style-rule-text">
+                        <div class="style-rule-name">@name</div>
+                        <div class="style-rule-conditions" title="@L["layerStyle.conditionsReadOnly"]">@Conditions(rule)</div>
+                    </div>
+                    <button type="button" class="btn-icon" disabled="@(index == 0)"
+                            aria-label="@L.GetString("layerStyle.ruleUp", name)" title="@L["map.legend.moveUp"]"
+                            @onkeydown="e => OnRuleKeyDown(e, rule, index)"
+                            @onclick="() => MoveRule(rule, index - 1)">↑</button>
+                    <button type="button" class="btn-icon" disabled="@(index == Draft.Rules.Count - 1)"
+                            aria-label="@L.GetString("layerStyle.ruleDown", name)" title="@L["map.legend.moveDown"]"
+                            @onkeydown="e => OnRuleKeyDown(e, rule, index)"
+                            @onclick="() => MoveRule(rule, index + 1)">↓</button>
+                    <button type="button" class="btn btn-outline-secondary btn-sm"
+                            aria-expanded="@(expanded ? "true" : "false")" aria-controls="@($"style-rule-{rule.RuleId:N}")"
+                            @onclick="() => ToggleRule(rule)">@L["layerStyle.overrideStyle"]</button>
+                </div>
+                @if (expanded)
+                {
+                    <div class="card-body style-rule-body" id="@($"style-rule-{rule.RuleId:N}")">
+                        <LayerStyleFields Style="rule.Style" Base="LayerStylePreview.RuleBase(Source, Draft, rule)" Geometry="Geometry"
+                                          AttributeKeys="AttributeKeys" IdPrefix="@($"style-rule-{rule.RuleId:N}")" OnChanged="OnChanged" />
+                    </div>
+                }
+            </li>
+        }
+    </ol>
+}
+<div class="visually-hidden" role="status" aria-live="polite">@_announcement</div>

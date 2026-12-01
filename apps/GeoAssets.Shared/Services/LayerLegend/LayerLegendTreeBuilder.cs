@@ -49,7 +49,8 @@ public static class LayerLegendTreeBuilder
             .ThenBy(x => x.Index)
             .Select(x => x.Node)
             .ToList();
-        return new LayerLegendSourceNode(source.EntryId, source.Name, source.Kind, tenant, source.IsEnabled, assetTypes);
+        return new LayerLegendSourceNode(
+            source.EntryId, source.Name, source.Kind, tenant, source.IsEnabled, assetTypes, source.MergedEntryIds);
     }
 
     private static LayerLegendAssetTypeNode BuildAssetType(

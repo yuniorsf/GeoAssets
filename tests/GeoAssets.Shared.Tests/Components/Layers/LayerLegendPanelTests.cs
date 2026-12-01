@@ -200,6 +200,37 @@ public sealed class LayerLegendPanelTests : BunitContext
         silo.IsEnabled.Should().BeTrue();
     }
 
+    [Fact]
+    public void TwoKernelEntries_AreOneSource_WhoseCheckboxTogglesBoth()
+    {
+        var (kernel, silo) = ArrangePool();
+        var cableLayer = new Layer { Id = Guid.NewGuid(), Name = "Cable line", GeometryType = GeometryType.LineString };
+        var secondInner = new TestAssetProvider();
+        secondInner.AddLayer(cableLayer);
+        var second = _pool.Add("Kernel REST (2)", LegendRemoteProviderProxy.Create(secondInner, null, [_cable]), "rest");
+        _pool.Disable(kernel.Id);
+
+        var panel = RenderPanel();
+
+        panel.FindAll("li.legend-source").Should().HaveCount(2, "the kernel's entries are one source (XD01-506)");
+        TypeNames(panel, 0).Should().Equal("Pole", "Cable", "Area");
+        var checkbox = panel.FindAll(".legend-source-row input.legend-check")[0];
+        checkbox.HasAttribute("checked").Should().BeTrue("one merged entry is enabled");
+
+        checkbox.Change(false);
+
+        kernel.IsEnabled.Should().BeFalse();
+        second.IsEnabled.Should().BeFalse();
+        silo.IsEnabled.Should().BeTrue();
+        panel.FindAll(".legend-source-row input.legend-check")[0].HasAttribute("checked").Should().BeFalse();
+
+        panel.FindAll(".legend-source-row input.legend-check")[0].Change(true);
+
+        kernel.IsEnabled.Should().BeTrue();
+        second.IsEnabled.Should().BeTrue();
+        _session.LayerScopeWrites.Should().BeEmpty();
+    }
+
     // ── Visibility / selectability ───────────────────────────────────────────
 
     [Fact]
