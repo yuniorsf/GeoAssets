@@ -38,6 +38,7 @@ public sealed partial class PostgresAssetProvider
     /// <see cref="OrganizationCatalogOptions.FullCacheMaxFeatures"/>, and serves them from PostgreSQL otherwise (XD01-449);
     /// <c>null</c> = always cached whole, as before.
     /// </param>
+    /// <param name="featureWrites">Announces its committed feature writes to the other kernel replicas (XD01-508); <c>null</c> = nothing announced.</param>
     /// <exception cref="ArgumentException"><paramref name="organizationId"/> is <see cref="Guid.Empty"/>.</exception>
     internal PostgresAssetProvider(
         DbContextOptions<GeoAssetsDbContext> dbOptions,
@@ -45,8 +46,9 @@ public sealed partial class PostgresAssetProvider
         ILogger<PostgresAssetProvider> logger,
         TimeProvider timeProvider,
         ITileInvalidation? tileInvalidation = null,
-        OrganizationCatalogOptions? catalogOptions = null)
-        : this(dbOptions, OrganizationOf(organizationId), logger, timeProvider, tileInvalidation)
+        OrganizationCatalogOptions? catalogOptions = null,
+        FeatureWriteAnnouncer? featureWrites = null)
+        : this(dbOptions, OrganizationOf(organizationId), logger, timeProvider, tileInvalidation, featureWrites)
     {
         _readLimits = catalogOptions;
     }
@@ -64,8 +66,9 @@ public sealed partial class PostgresAssetProvider
         ITenantContext organization,
         ILogger<PostgresAssetProvider> logger,
         TimeProvider timeProvider,
-        ITileInvalidation? tileInvalidation = null)
-        : this(db, dbOptions, logger, timeProvider, tileInvalidation)
+        ITileInvalidation? tileInvalidation = null,
+        FeatureWriteAnnouncer? featureWrites = null)
+        : this(db, dbOptions, logger, timeProvider, tileInvalidation, featureWrites)
     {
         ArgumentNullException.ThrowIfNull(organization);
         _organization = OrganizationOf(organization.CurrentOrganizationId);
@@ -76,8 +79,9 @@ public sealed partial class PostgresAssetProvider
         ITenantContext organization,
         ILogger<PostgresAssetProvider> logger,
         TimeProvider timeProvider,
-        ITileInvalidation? tileInvalidation)
-        : this(new GeoAssetsDbContext(dbOptions, organization), dbOptions, logger, timeProvider, tileInvalidation)
+        ITileInvalidation? tileInvalidation,
+        FeatureWriteAnnouncer? featureWrites)
+        : this(new GeoAssetsDbContext(dbOptions, organization), dbOptions, logger, timeProvider, tileInvalidation, featureWrites)
     {
         _organization = organization;
     }

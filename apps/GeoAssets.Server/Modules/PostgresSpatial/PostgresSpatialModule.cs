@@ -13,7 +13,8 @@ namespace GeoAssets.Server.Modules.PostgresSpatial;
 /// <c>IAssetRenderQuery</c> (XD01-372), the PostGIS attribute classification behind <c>IAttributeClassificationQuery</c>
 /// (XD01-502), the PostGIS vector tile source behind <c>IVectorTileSource</c> (XD01-432), the
 /// applied-batch store, the bulk feature importer behind <c>IFeatureBulkImporter</c>, both WMS routes and the tile endpoints
-/// with their cache and dirty-tile invalidation (XD01-434). Without it the kernel boots on whatever <see cref="IAssetProvider"/>
+/// with their cache and dirty-tile invalidation (XD01-434), and the feature writes shared with the other kernel replicas
+/// (XD01-508). Without it the kernel boots on whatever <see cref="IAssetProvider"/>
 /// the host registers (invariant I5).
 /// </summary>
 public sealed class PostgresSpatialModule : IGeoAssetsModule, IModuleMiddleware
@@ -61,9 +62,10 @@ public sealed class PostgresSpatialModule : IGeoAssetsModule, IModuleMiddleware
 
         // The tile versions shared with every kernel replica over this database (XD01-458): durable per-organization
         // generations, epoch and flush count in PostgreSQL, announced on LISTEN/NOTIFY, and the listener that applies the
-        // other replicas' changes.
+        // other replicas' changes — and, likewise, the feature caches' committed writes (XD01-508).
         services.AddPostgresTileVersionStore(connectionString);
         services.AddTileVersionSharing();
+        AddFeatureCacheSharing(services, configuration, connectionString);
 
         // The LOD calibration's density reads (XD01-439): the PostGIS ITileDensitySampler, scoped to the request's tenant.
         services.AddPostgresTileDensitySampler(connectionString);
@@ -82,6 +84,20 @@ public sealed class PostgresSpatialModule : IGeoAssetsModule, IModuleMiddleware
         // IFeatureBulkImporter: chunked bulk feature imports (binary COPY + upsert), reloading the organization catalog on
         // completion.
         services.AddPostgresFeatureBulkImporter(connectionString);
+    }
+
+    /// <summary>
+    /// The feature caches kept current across kernel replicas over this database (XD01-508): every committed feature write
+    /// announced on LISTEN/NOTIFY inside its own transaction, and the listener that re-reads the other replicas' writes into
+    /// this replica's loaded caches. <c>GeoAssets:FeatureCacheSync:Enabled</c> = <c>false</c> turns both off.
+    /// </summary>
+    private static void AddFeatureCacheSharing(IServiceCollection services, IConfiguration configuration, string connectionString)
+    {
+        var options = FeatureCacheSyncOptions.From(configuration);
+        if (!options.Enabled) return;
+
+        services.AddPostgresFeatureWriteSharing(connectionString);
+        services.AddFeatureCacheSync(options);
     }
 
     public void UseMiddleware(IApplicationBuilder app)

@@ -109,6 +109,36 @@ Nothing is served until a file is configured: mount it read-only into the `serve
 `/tiles/**` route and tile rate limit). They are deployment-wide: every caller with `features:read`, of any organization,
 reads all of them, so never configure one organization's data here.
 
+## Several kernel replicas (XD01-458, XD01-508)
+
+Any number of `server` replicas may run over the one GeoAssets database (behind the gateway's `Destinations:GeoAssets`);
+they need nothing but that database — no broker, no sticky sessions. Each replica keeps two kinds of in-memory state
+current through PostgreSQL `LISTEN`/`NOTIFY`, every replica holding one dedicated, unpooled listening connection per
+channel (two per replica — count them against `max_connections`):
+
+- **Tile versions** (`geoassets_tile_versions`, XD01-458): the `{v}` of every tile URL, shared through the tables of
+  migration `AddTileVersions`; a write's dirty tiles are evicted on every replica.
+- **Feature caches** (`geoassets_feature_writes`, XD01-508): every committed feature write — a provider write, a mutation
+  batch (organization or shared), a bulk import's completion, a silo feature edit — is announced inside its own transaction
+  (delivered only on commit) with its scope and feature ids, or its scope alone for a load/clear/import completion or more
+  ids than fit one payload (about 175). The other replicas re-read just those features, or that scope, into the caches
+  they have loaded (the shared catalog; the organizations they have served) and never load one they haven't. A replica
+  skips its own announcements, so a single replica behaves as before.
+
+A peer's write reaches another replica's caches as soon as the notification arrives and the re-read finishes — typically
+milliseconds; a scope re-read of an organization cached whole reloads at most `GeoAssets:OrganizationCatalogs:FullCacheMaxFeatures`
+(50,000) features, and a store-served one (e.g. a 2.8M-feature distributor) only drops its by-id cache. Announcements sent
+while a replica's listening connection is down are lost, so on every (re)subscription — including its first, at startup —
+the replica **reconciles**: the shared catalog is reloaded when loaded, each organization catalog it has loaded is
+re-counted and reloaded (or, store-served, only its by-id cache dropped). That costs one shared-catalog read per
+(re)connection, chosen over dropping the caches because a dropped cache would be reloaded synchronously by the next
+request. The lost subscription is retried after `GeoAssets__FeatureCacheSync__ReconnectDelay` (`00:00:01`), doubling up to
+`GeoAssets__FeatureCacheSync__MaxReconnectDelay` (`00:00:30`); `GeoAssets__FeatureCacheSync__Enabled=false` turns
+announcing and listening off (one replica only). Metrics: `geoassets.feature_cache.announcements.sent|received`,
+`geoassets.feature_cache.refreshes` (`kind=ids|scope|reconcile`, `outcome`), `geoassets.feature_cache.refresh.duration`,
+`geoassets.feature_cache.reconnects`. Asset types, layers and layer rules are not covered: a replica keeps its own copies
+until it restarts.
+
 ## Token audiences of the vertical hosts (XD01-390)
 
 `GeoAssets.IpBilling.Server` and `GeoAssets.NeutralOperator.Server` validate the caller's bearer token against **their own**

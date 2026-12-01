@@ -29,6 +29,11 @@ namespace GeoAssets.Provider.PostgreSQL.Repositories;
 /// <para><b>Dirty tiles (XD01-432).</b> With an <see cref="ITileInvalidation"/>, each committed chunk reports the boxes its
 /// written features had before and have after it, and a completion that replaced its scope the boxes of the features it
 /// removed (<see cref="DirtyTileRegions"/>) — after the commit, never failing the import.</para>
+///
+/// <para><b>Other replicas (XD01-508).</b> With a <see cref="FeatureWriteAnnouncer"/>, <see cref="CompleteAsync"/> announces
+/// the organization's whole scope — inside the transaction that replaces the scope, or on its own after an append — so
+/// every other kernel replica reloads that organization's catalog as this one does; chunks announce nothing, as they
+/// refresh nothing here.</para>
 /// </summary>
 public sealed class PostgresFeatureBulkImporter : IFeatureBulkImporter
 {
@@ -36,18 +41,21 @@ public sealed class PostgresFeatureBulkImporter : IFeatureBulkImporter
     private readonly TimeProvider _timeProvider;
     private readonly PostgresOrganizationAssetCatalogs? _catalogs;
     private readonly AfterCommitTileInvalidation? _tiles;
+    private readonly FeatureWriteAnnouncer? _featureWrites;
 
     /// <param name="dbOptions">Options for the per-call contexts (Npgsql with NetTopologySuite).</param>
     /// <param name="timeProvider">Stamps the written features' creation and update times.</param>
     /// <param name="catalogs">The host's organization catalogs to reload after an import completes; <c>null</c> when it has none.</param>
     /// <param name="tileInvalidation">Where committed writes report their dirty tiles; <c>null</c> = nowhere, nothing tracked.</param>
     /// <param name="logger">Logs a failed tile invalidation; <c>null</c> = not logged (still counted).</param>
+    /// <param name="featureWrites">Announces a completed import's scope to the other kernel replicas (XD01-508); <c>null</c> = nothing announced.</param>
     public PostgresFeatureBulkImporter(
         DbContextOptions<GeoAssetsDbContext> dbOptions,
         TimeProvider timeProvider,
         PostgresOrganizationAssetCatalogs? catalogs = null,
         ITileInvalidation? tileInvalidation = null,
-        ILogger<PostgresFeatureBulkImporter>? logger = null)
+        ILogger<PostgresFeatureBulkImporter>? logger = null,
+        FeatureWriteAnnouncer? featureWrites = null)
     {
         ArgumentNullException.ThrowIfNull(dbOptions);
         ArgumentNullException.ThrowIfNull(timeProvider);
@@ -56,6 +64,7 @@ public sealed class PostgresFeatureBulkImporter : IFeatureBulkImporter
         _timeProvider = timeProvider;
         _catalogs = catalogs;
         _tiles = AfterCommitTileInvalidation.For(tileInvalidation, logger ?? NullLogger<PostgresFeatureBulkImporter>.Instance);
+        _featureWrites = featureWrites;
     }
 
     public async Task<FeatureImportChunkResult> ImportChunkAsync(FeatureImportChunkRequest request, CancellationToken cancellationToken)
@@ -97,6 +106,17 @@ public sealed class PostgresFeatureBulkImporter : IFeatureBulkImporter
                     .ConfigureAwait(false);
                 removed = removedBounds.Count;
                 await PublishDirtyTilesAsync(removedBounds, completion.OrganizationId).ConfigureAwait(false);
+            }
+        }
+        else if (_featureWrites is not null)
+        {
+            // The chunks committed already: nothing to commit the announcement with.
+            var db = new GeoAssetsDbContext(_dbOptions);
+            await using (db.ConfigureAwait(false))
+            {
+                await _featureWrites
+                    .AnnounceAsync(db.Database, completion.OrganizationId, featureIds: null, AfterCommitTileInvalidation.BulkImportWriter, cancellationToken)
+                    .ConfigureAwait(false);
             }
         }
 
@@ -152,8 +172,11 @@ public sealed class PostgresFeatureBulkImporter : IFeatureBulkImporter
         }
     }
 
-    /// <summary>Deletes the scope's features another import wrote; answers each removed feature's box (<c>null</c> without a geometry).</summary>
-    private static async Task<IReadOnlyList<BoundingBox?>> DeleteScopeAsync(GeoAssetsDbContext db, FeatureImportCompletion completion, CancellationToken ct)
+    /// <summary>
+    /// Deletes the scope's features another import wrote, announcing the organization's whole scope in the same transaction
+    /// (XD01-508); answers each removed feature's box (<c>null</c> without a geometry).
+    /// </summary>
+    private async Task<IReadOnlyList<BoundingBox?>> DeleteScopeAsync(GeoAssetsDbContext db, FeatureImportCompletion completion, CancellationToken ct)
     {
         var transaction = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
         await using (transaction.ConfigureAwait(false))
@@ -163,6 +186,13 @@ public sealed class PostgresFeatureBulkImporter : IFeatureBulkImporter
             var removed = await FeatureImportStage
                 .DeleteScopeAsync(connection, completion.OrganizationId, completion.Scope, completion.ImportId, ct)
                 .ConfigureAwait(false);
+            if (_featureWrites is not null)
+            {
+                await _featureWrites
+                    .AnnounceAsync(db.Database, completion.OrganizationId, featureIds: null, AfterCommitTileInvalidation.BulkImportWriter, ct)
+                    .ConfigureAwait(false);
+            }
+
             await transaction.CommitAsync(ct).ConfigureAwait(false);
             return removed;
         }

@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Diagnostics.CodeAnalysis;
 using GeoAssets.Core.Interfaces;
 using GeoAssets.Core.Providers;
 using GeoAssets.Core.Rendering;
@@ -35,9 +36,13 @@ namespace GeoAssets.Provider.PostgreSQL.Repositories;
 /// (XD01-337), a bulk import's completion — so a store-served organization is only recounted, and one
 /// that grew past the threshold stops being cached whole.</para>
 ///
+/// <para><b>Other replicas (XD01-508).</b> Every kernel replica holds these caches; the organizations' providers announce
+/// their committed writes with a <see cref="FeatureWriteAnnouncer"/>, and the writes another replica announces reach this
+/// one's caches through <see cref="IFeatureCacheRefresh"/> — only the ones this process has loaded.</para>
+///
 /// <para>Disposes the organizations' providers; the shared catalog belongs to whoever created it.</para>
 /// </summary>
-public sealed class PostgresOrganizationAssetCatalogs : IOrganizationCatalogFactory, IAsyncDisposable
+public sealed class PostgresOrganizationAssetCatalogs : IOrganizationCatalogFactory, IFeatureCacheRefresh, IAsyncDisposable
 {
     private readonly DbContextOptions<GeoAssetsDbContext> _dbOptions;
     private readonly IAssetProvider _shared;
@@ -45,6 +50,7 @@ public sealed class PostgresOrganizationAssetCatalogs : IOrganizationCatalogFact
     private readonly TimeProvider _timeProvider;
     private readonly ITileInvalidation? _tileInvalidation;
     private readonly OrganizationCatalogOptions _catalogOptions;
+    private readonly FeatureWriteAnnouncer? _featureWrites;
     private readonly OrganizationAssetCatalog _sharedOnly;
     private readonly ConcurrentDictionary<Guid, Lazy<Entry>> _entries = new();
 
@@ -54,13 +60,15 @@ public sealed class PostgresOrganizationAssetCatalogs : IOrganizationCatalogFact
     /// <param name="timeProvider">The organizations' providers' clock.</param>
     /// <param name="tileInvalidation">Where the organizations' providers report their committed feature writes' dirty tiles (XD01-432); <c>null</c> = nowhere.</param>
     /// <param name="catalogOptions">Which organizations are cached whole and how the others are served (XD01-449); <c>null</c> = the defaults.</param>
+    /// <param name="featureWrites">Announces the organizations' providers' committed feature writes to the other kernel replicas (XD01-508); <c>null</c> = nothing announced.</param>
     public PostgresOrganizationAssetCatalogs(
         DbContextOptions<GeoAssetsDbContext> dbOptions,
         IAssetProvider shared,
         ILoggerFactory loggerFactory,
         TimeProvider timeProvider,
         ITileInvalidation? tileInvalidation = null,
-        OrganizationCatalogOptions? catalogOptions = null)
+        OrganizationCatalogOptions? catalogOptions = null,
+        FeatureWriteAnnouncer? featureWrites = null)
     {
         ArgumentNullException.ThrowIfNull(dbOptions);
         ArgumentNullException.ThrowIfNull(shared);
@@ -73,6 +81,7 @@ public sealed class PostgresOrganizationAssetCatalogs : IOrganizationCatalogFact
         _timeProvider = timeProvider;
         _tileInvalidation = tileInvalidation;
         _catalogOptions = catalogOptions ?? new OrganizationCatalogOptions();
+        _featureWrites = featureWrites;
         _sharedOnly = new OrganizationAssetCatalog(Guid.Empty, shared, own: null);
     }
 
@@ -140,6 +149,82 @@ public sealed class PostgresOrganizationAssetCatalogs : IOrganizationCatalogFact
     }
 
     /// <summary>
+    /// Re-reads <paramref name="featureIds"/> after another replica wrote them (XD01-508): for <see cref="Guid.Empty"/>,
+    /// <see cref="RefreshSharedAsync"/>; for an organization this process has a catalog of, those features in its cache (a
+    /// store-served one only drops them from its by-id cache). Nothing for an organization not used here.
+    /// </summary>
+    public async Task RefreshFeaturesAsync(Guid organizationId, IReadOnlyCollection<string> featureIds, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(featureIds);
+        if (organizationId == Guid.Empty)
+        {
+            await RefreshSharedAsync(featureIds, ct).ConfigureAwait(false);
+            return;
+        }
+
+        if (!TryGetCreated(organizationId, out var entry)) return;
+
+        await entry.WarmOnceAsync().WaitAsync(ct).ConfigureAwait(false);
+        await entry.Provider.RefreshFeaturesAsync(featureIds, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Re-reads <paramref name="organizationId"/>'s whole scope after another replica wrote it (XD01-508): for
+    /// <see cref="Guid.Empty"/>, <see cref="ReloadSharedAsync"/>; for an organization this process has a catalog of, a
+    /// store-served one drops its by-id cache, one cached whole is re-sized and reloaded (as <see cref="RefreshAsync"/>).
+    /// Nothing for an organization not used here.
+    /// </summary>
+    public async Task RefreshScopeAsync(Guid organizationId, CancellationToken ct)
+    {
+        if (organizationId == Guid.Empty)
+        {
+            await ReloadSharedAsync(ct).ConfigureAwait(false);
+            return;
+        }
+
+        if (!TryGetCreated(organizationId, out var entry)) return;
+
+        await entry.WarmOnceAsync().WaitAsync(ct).ConfigureAwait(false);
+        await entry.Provider.ReloadLoadedCacheAsync(ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Reloads the shared catalog's cache when it is loaded (XD01-508) — rows a write changes meanwhile are read again, never
+    /// published stale. Nothing when it is not loaded, or not a <see cref="PostgresAssetProvider"/> of this process.
+    /// </summary>
+    public Task ReloadSharedAsync(CancellationToken ct) =>
+        _shared.UnwrapToConcrete() is PostgresAssetProvider shared
+            ? shared.ReloadLoadedCacheAsync(ct)
+            : Task.CompletedTask;
+
+    /// <summary>
+    /// Re-reads every cache this process has loaded, for writes whose announcements were missed (XD01-508, on every
+    /// subscription to them): the shared catalog reloaded when loaded; each organization's catalog in use here
+    /// <see cref="RefreshScopeAsync">refreshed as a whole scope</see> — a store-served one only drops its by-id cache, so a
+    /// large organization costs no read. Answers how many caches were re-read.
+    /// </summary>
+    public async Task<int> ReconcileAsync(CancellationToken ct)
+    {
+        var reconciled = 0;
+        if (_shared.UnwrapToConcrete() is PostgresAssetProvider { HoldsWholeCache: true } shared)
+        {
+            await shared.ReloadLoadedCacheAsync(ct).ConfigureAwait(false);
+            reconciled++;
+        }
+
+        foreach (var organizationId in _entries.Keys.ToArray())
+        {
+            if (!TryGetCreated(organizationId, out var entry)) continue;
+
+            await entry.WarmOnceAsync().WaitAsync(ct).ConfigureAwait(false);
+            await entry.Provider.ReloadLoadedCacheAsync(ct).ConfigureAwait(false);
+            reconciled++;
+        }
+
+        return reconciled;
+    }
+
+    /// <summary>
     /// Whether <paramref name="organizationId"/>'s catalog is served from PostgreSQL rather than cached whole (XD01-449);
     /// <c>false</c> for <see cref="Guid.Empty"/> and for an organization this process has not used or sized yet.
     /// </summary>
@@ -157,6 +242,12 @@ public sealed class PostgresOrganizationAssetCatalogs : IOrganizationCatalogFact
         _entries.Clear();
     }
 
+    private bool TryGetCreated(Guid organizationId, [NotNullWhen(true)] out Entry? entry)
+    {
+        entry = _entries.TryGetValue(organizationId, out var lazy) && lazy.IsValueCreated ? lazy.Value : null;
+        return entry is not null;
+    }
+
     private Entry EntryFor(Guid organizationId) =>
         _entries.GetOrAdd(organizationId, id => new Lazy<Entry>(() => Create(id))).Value;
 
@@ -168,7 +259,7 @@ public sealed class PostgresOrganizationAssetCatalogs : IOrganizationCatalogFact
     }
 
     private PostgresAssetProvider NewProvider(Guid organizationId) =>
-        new(_dbOptions, organizationId, _loggerFactory.CreateLogger<PostgresAssetProvider>(), _timeProvider, _tileInvalidation, _catalogOptions);
+        new(_dbOptions, organizationId, _loggerFactory.CreateLogger<PostgresAssetProvider>(), _timeProvider, _tileInvalidation, _catalogOptions, _featureWrites);
 
     private static ValidatingAssetProvider Validating(PostgresAssetProvider provider) => new(provider);
 
