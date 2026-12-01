@@ -1,9 +1,11 @@
 using FluentAssertions;
+using GeoAssets.Core.Classification;
 using GeoAssets.Core.Interfaces;
 using GeoAssets.Core.Plugins;
 using GeoAssets.Core.Rendering;
 using GeoAssets.Core.Services;
 using GeoAssets.Provider.PostgreSQL;
+using GeoAssets.Provider.PostgreSQL.Repositories;
 using GeoAssets.Server.Modules.PostgresSpatial;
 using GeoAssets.Server.Tests.Routing;
 using Microsoft.AspNetCore.Builder;
@@ -130,5 +132,23 @@ public sealed class PostgresSpatialModuleTests
         services.Should().ContainSingle(d => d.ServiceType == typeof(ITileInvalidation));
         services.Should().ContainSingle(d => d.ServiceType == typeof(ITileCache));
         services.Should().ContainSingle(d => d.ServiceType == typeof(GeoAssets.Server.Tiles.TileServing));
+    }
+
+    [Fact]
+    public void ConfigureServices_RegistersThePostgresAttributeClassificationQuery_PerRequest()
+    {
+        var services = new ServiceCollection();
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>(StringComparer.Ordinal) { ["ConnectionStrings:GeoAssets"] = "Host=localhost;Database=x" })
+            .Build();
+        services.AddSingleton<IAssetProvider>(new TestAssetProvider());
+
+        new PostgresSpatialModule().ConfigureServices(services, configuration);
+
+        services.Should().ContainSingle(d => d.ServiceType == typeof(IAttributeClassificationQuery))
+            .Which.Lifetime.Should().Be(ServiceLifetime.Scoped);
+        using var provider = services.BuildServiceProvider();
+        using var scope = provider.CreateScope();
+        scope.ServiceProvider.GetRequiredService<IAttributeClassificationQuery>().Should().BeOfType<PostgresAttributeClassificationQuery>();
     }
 }

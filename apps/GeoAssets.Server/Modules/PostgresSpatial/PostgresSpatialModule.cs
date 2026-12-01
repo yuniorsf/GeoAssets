@@ -10,7 +10,8 @@ namespace GeoAssets.Server.Modules.PostgresSpatial;
 /// The PostgreSQL/PostGIS spatial plane as a module of this host (XD01-359, ADR-001 Phase 1): the <c>"postgres"</c>
 /// provider plugin the kernel's catalog pool builds the asset store with (XD01-371), organization-scoped catalogs and
 /// their middleware over the pool's default catalog, the PostGIS spatial query, the PostGIS render query behind
-/// <c>IAssetRenderQuery</c> (XD01-372), the PostGIS vector tile source behind <c>IVectorTileSource</c> (XD01-432), the
+/// <c>IAssetRenderQuery</c> (XD01-372), the PostGIS attribute classification behind <c>IAttributeClassificationQuery</c>
+/// (XD01-502), the PostGIS vector tile source behind <c>IVectorTileSource</c> (XD01-432), the
 /// applied-batch store, the bulk feature importer behind <c>IFeatureBulkImporter</c>, both WMS routes and the tile endpoints
 /// with their cache and dirty-tile invalidation (XD01-434). Without it the kernel boots on whatever <see cref="IAssetProvider"/>
 /// the host registers (invariant I5).
@@ -47,6 +48,9 @@ public sealed class PostgresSpatialModule : IGeoAssetsModule, IModuleMiddleware
 
         // WMS (XD01-372): the PostGIS render pushdown behind IAssetRenderQuery, scoped to the request's tenant.
         services.AddPostgresAssetRenderQuery(connectionString);
+
+        // Attribute classification (XD01-502): class breaks and counts pushed down to PostGIS, scoped to the request's tenant.
+        services.AddPostgresAttributeClassificationQuery(connectionString);
 
         // Vector tiles (XD01-432): the PostGIS ST_AsMVT source behind IVectorTileSource, scoped to the request's tenant.
         services.AddPostgresVectorTileSource(connectionString);
