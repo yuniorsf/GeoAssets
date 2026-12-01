@@ -45,6 +45,8 @@ internal sealed class NoProjectSessionService : IProjectSessionService
 
     public void SetLayerScope(ProjectLayerScope scope) => throw NoneOpen();
 
+    public void ResetLayerScope() => throw NoneOpen();
+
     public void SetViewState(ProjectViewState viewState) => throw NoneOpen();
 
     public Task<bool> CanAsync(string permissionCode, CancellationToken ct = default) => Task.FromResult(true);

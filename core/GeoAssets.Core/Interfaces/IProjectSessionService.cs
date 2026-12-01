@@ -120,6 +120,16 @@ public interface IProjectSessionService
     /// <summary>Overrides the LayerScope on the live working copy and marks the session dirty.</summary>
     void SetLayerScope(ProjectLayerScope scope);
 
+    /// <summary>
+    /// Reverts a <see cref="ProjectKind.User"/> Project's LayerScope to inheriting its
+    /// <see cref="ProjectKind.General"/> parent's (XD01-501): the live working copy's LayerScope becomes
+    /// <c>null</c>, <see cref="Current"/> shows the parent's, and the session is marked dirty, so the next
+    /// <see cref="SaveAsync"/> (or autosave tick) persists the <c>null</c>.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">No Project is open, or the open one is a
+    /// <see cref="ProjectKind.General"/> Project — which has no parent to inherit from.</exception>
+    void ResetLayerScope();
+
     /// <summary>Overrides the ViewState on the live working copy and marks the session dirty.</summary>
     void SetViewState(ProjectViewState viewState);
 

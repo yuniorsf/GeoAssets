@@ -18,7 +18,7 @@ namespace GeoAssets.Shared.Tests.Services;
 /// Coverage of <see cref="BlazorProjectSessionService"/> (XD01-142) — the load/reconnect flow,
 /// the raw-vs-resolved two-tier design, dirty tracking, save/discard, and the close guard.
 /// </summary>
-public class BlazorProjectSessionServiceTests
+public partial class BlazorProjectSessionServiceTests
 {
     // ── Fakes ─────────────────────────────────────────────────────────────────
 
@@ -31,6 +31,9 @@ public class BlazorProjectSessionServiceTests
         public Dictionary<Guid, Guid> RedirectTo { get; } = [];
 
         public List<(string Scope, Guid RequestedId)> Calls { get; } = [];
+
+        /// <summary>Every LayerScope argument <see cref="UpdateLayerScopeAsync"/> received, in order (XD01-501).</summary>
+        public List<ProjectLayerScope?> LayerScopeUpdates { get; } = [];
 
         public FakeProjectClient(params Project[] seed) => _store = seed.ToDictionary(p => p.Id, Clone);
 
@@ -57,8 +60,11 @@ public class BlazorProjectSessionServiceTests
         public Task<Project> UpdateAssetTypeScopeAsync(Guid id, ProjectAssetTypeScope? scope, CancellationToken ct = default) =>
             ApplyAsync(id, "asset-types", p => p.AssetTypeScope = scope);
 
-        public Task<Project> UpdateLayerScopeAsync(Guid id, ProjectLayerScope? scope, CancellationToken ct = default) =>
-            ApplyAsync(id, "layers", p => p.LayerScope = scope);
+        public Task<Project> UpdateLayerScopeAsync(Guid id, ProjectLayerScope? scope, CancellationToken ct = default)
+        {
+            LayerScopeUpdates.Add(CloneLayerScope(scope));
+            return ApplyAsync(id, "layers", p => p.LayerScope = CloneLayerScope(scope));
+        }
 
         public Task<Project> UpdateViewStateAsync(Guid id, ProjectViewState? viewState, CancellationToken ct = default) =>
             ApplyAsync(id, "view", p => p.ViewState = viewState);
@@ -80,9 +86,14 @@ public class BlazorProjectSessionServiceTests
             Kind = p.Kind, ParentProjectId = p.ParentProjectId,
             Providers = p.Providers is null ? null : [.. p.Providers],
             AssetTypeScope = p.AssetTypeScope is null ? null : new ProjectAssetTypeScope { VisibleAssetTypeIds = [.. p.AssetTypeScope.VisibleAssetTypeIds] },
-            LayerScope = p.LayerScope is null ? null : new ProjectLayerScope { Overrides = [.. p.LayerScope.Overrides] },
+            LayerScope = CloneLayerScope(p.LayerScope),
             ViewState = p.ViewState is null ? null : new ProjectViewState { Lat = p.ViewState.Lat, Lon = p.ViewState.Lon, Zoom = p.ViewState.Zoom },
         };
+
+        // Deep (JSON) copy so the store never shares the schema v2 nested entries (style overrides, classification
+        // classes) with the session under test — like a real server round trip (XD01-501).
+        private static ProjectLayerScope? CloneLayerScope(ProjectLayerScope? scope) =>
+            scope is null ? null : JsonSerializer.Deserialize<ProjectLayerScope>(JsonSerializer.Serialize(scope));
     }
 
     private sealed class FakeProviderPlugin(string id) : IProviderPlugin

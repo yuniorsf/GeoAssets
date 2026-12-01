@@ -101,4 +101,73 @@ public class ProjectResolverTests
         resolved.Kind.Should().Be(ProjectKind.User);
         resolved.ParentProjectId.Should().Be(parent.Id);
     }
+
+    // ── Schema v2 LayerScope (XD01-501) ──────────────────────────────────────
+
+    private static ProjectLayerScope V2LayerScope(string tenantDomain) => new()
+    {
+        Overrides = [new ProjectLayerOverride { TenantDomain = tenantDomain, LayerId = Guid.NewGuid(), Selectable = false }],
+        RuleOverrides = [new ProjectRuleOverride { TenantDomain = tenantDomain, RuleId = Guid.NewGuid(), Visible = false }],
+        Classifications = [new ProjectClassificationScheme { TenantDomain = tenantDomain, FieldName = "material" }],
+        Labels = [new ProjectLabelConfig { TenantDomain = tenantDomain, Enabled = true, TextField = "code" }],
+    };
+
+    [Fact]
+    public void Resolve_UserProjectInheritingLayerScope_GetsTheParentsWholeV2Scope()
+    {
+        var parent = GeneralParent();
+        parent.LayerScope = V2LayerScope("coelba.local");
+        var userProject = new Project { Kind = ProjectKind.User, ParentProjectId = parent.Id };
+
+        var resolved = ProjectResolver.Resolve(userProject, parent);
+
+        resolved.LayerScope.Should().BeSameAs(parent.LayerScope);
+        resolved.LayerScope!.RuleOverrides.Should().ContainSingle().Which.Visible.Should().BeFalse();
+        resolved.LayerScope.Classifications.Should().ContainSingle();
+        resolved.LayerScope.Labels.Should().ContainSingle();
+    }
+
+    [Fact]
+    public void Resolve_UserProjectWithOwnV2LayerScope_UsesItWholeWithoutMergingTheParents()
+    {
+        var parent = GeneralParent();
+        parent.LayerScope = V2LayerScope("coelba.local");
+        var own = V2LayerScope("cemig.local");
+        var userProject = new Project { Kind = ProjectKind.User, ParentProjectId = parent.Id, LayerScope = own };
+
+        var resolved = ProjectResolver.Resolve(userProject, parent);
+
+        resolved.LayerScope.Should().BeSameAs(own);
+        resolved.LayerScope!.RuleOverrides.Should().OnlyContain(r => r.TenantDomain == "cemig.local");
+        resolved.LayerScope.Classifications.Should().OnlyContain(c => c.TenantDomain == "cemig.local");
+        resolved.LayerScope.Labels.Should().OnlyContain(l => l.TenantDomain == "cemig.local");
+    }
+
+    [Fact]
+    public void Resolve_UserProjectWithEmptyOwnLayerScope_OverridesTheParentsWithNothing()
+    {
+        // An empty (non-null) scope is a local override, not inheritance — the parent's v2 entries must not leak in.
+        var parent = GeneralParent();
+        parent.LayerScope = V2LayerScope("coelba.local");
+        var userProject = new Project
+        {
+            Kind = ProjectKind.User, ParentProjectId = parent.Id, LayerScope = new ProjectLayerScope(),
+        };
+
+        var resolved = ProjectResolver.Resolve(userProject, parent);
+
+        resolved.LayerScope!.Overrides.Should().BeEmpty();
+        resolved.LayerScope.RuleOverrides.Should().BeEmpty();
+        resolved.LayerScope.Classifications.Should().BeEmpty();
+        resolved.LayerScope.Labels.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Resolve_CarriesTheUserProjectsSchemaVersion()
+    {
+        var parent = GeneralParent();
+        var userProject = new Project { Kind = ProjectKind.User, ParentProjectId = parent.Id };
+
+        ProjectResolver.Resolve(userProject, parent).SchemaVersion.Should().Be(2);
+    }
 }

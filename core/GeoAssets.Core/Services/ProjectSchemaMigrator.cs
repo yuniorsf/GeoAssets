@@ -10,10 +10,12 @@ namespace GeoAssets.Core.Services;
 /// </summary>
 public static class ProjectSchemaMigrator
 {
-    /// <summary>One upgrade step per entry, keyed by the version being upgraded <i>from</i>. Empty for now —
-    /// nothing to migrate yet at <see cref="Project.CurrentSchemaVersion"/> 1. Add an entry here (and bump
+    /// <summary>One upgrade step per entry, keyed by the version being upgraded <i>from</i>. Add an entry here (and bump
     /// <see cref="Project.CurrentSchemaVersion"/>) the next time the persisted shape changes.</summary>
-    private static readonly Dictionary<int, Func<JsonNode, JsonNode>> Migrations = new();
+    private static readonly Dictionary<int, Func<JsonNode, JsonNode>> Migrations = new()
+    {
+        [1] = UpgradeV1ToV2,
+    };
 
     /// <summary>Upgrades <paramref name="payload"/> from <paramref name="fromVersion"/> to <paramref name="toVersion"/>,
     /// one registered step at a time. A no-op when the two versions are equal.</summary>
@@ -32,5 +34,43 @@ public static class ProjectSchemaMigrator
         }
 
         return current;
+    }
+
+    /// <summary>
+    /// v1 → v2 (XD01-501), lossless: a non-null <c>layerScope</c> gains the empty <c>ruleOverrides</c>,
+    /// <c>classifications</c> and <c>labels</c> lists and each of its <c>overrides</c> a <c>tenantDomain</c> of
+    /// <c>null</c> (the shared kernel) and <c>selectable: true</c>; every value already present is kept, and a
+    /// <c>null</c>/absent <c>layerScope</c> (a User Project still inheriting it) stays as it is. The payload's
+    /// <c>schemaVersion</c> becomes 2. Property names are the camelCase ones every Project serializer writes.
+    /// </summary>
+    private static JsonNode UpgradeV1ToV2(JsonNode payload)
+    {
+        if (payload is not JsonObject project)
+            return payload;
+
+        if (project["layerScope"] is JsonObject scope)
+        {
+            if (scope["overrides"] is JsonArray overrides)
+            {
+                foreach (var entry in overrides.OfType<JsonObject>())
+                {
+                    AddIfMissing(entry, "tenantDomain", () => null);
+                    AddIfMissing(entry, "selectable", () => JsonValue.Create(true));
+                }
+            }
+
+            AddIfMissing(scope, "ruleOverrides", () => new JsonArray());
+            AddIfMissing(scope, "classifications", () => new JsonArray());
+            AddIfMissing(scope, "labels", () => new JsonArray());
+        }
+
+        project["schemaVersion"] = 2;
+        return project;
+    }
+
+    private static void AddIfMissing(JsonObject target, string propertyName, Func<JsonNode?> value)
+    {
+        if (!target.ContainsKey(propertyName))
+            target[propertyName] = value();
     }
 }

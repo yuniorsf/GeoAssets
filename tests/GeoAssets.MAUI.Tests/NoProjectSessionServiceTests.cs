@@ -48,6 +48,12 @@ public sealed class NoProjectSessionServiceTests
     }
 
     [Fact]
+    public void ResettingTheLayerScope_IsRefused_AsNoProjectIsOpen()
+    {
+        _session.Invoking(s => s.ResetLayerScope()).Should().Throw<InvalidOperationException>().WithMessage("No Project is open.");
+    }
+
+    [Fact]
     public async Task TheClient_ListsAndFindsNoProject()
     {
         (await _client.GetByOrganizationAsync(Guid.NewGuid())).Should().BeEmpty();
