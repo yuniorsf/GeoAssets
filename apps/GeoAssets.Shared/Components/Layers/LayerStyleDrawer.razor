@@ -36,13 +36,13 @@
             @switch (_tab)
             {
                 case LayerStyleDrawerTab.Classification:
-                    <LayerStyleClassificationTab Source="_source" Draft="_draft" Wizard="_wizard" AttributeKeys="_attributeKeys" OnChanged="OnDraftChanged" />
+                    <LayerStyleClassificationTab Source="_source" Draft="_draft" Wizard="_wizard" AttributeKeys="_attributeKeys" TileAttributes="_tileAttributes" OnChanged="OnDraftChanged" />
                     break;
                 case LayerStyleDrawerTab.ScaleAndLabels:
-                    <LayerStyleScaleTab Source="_source" Draft="_draft" AttributeKeys="_attributeKeys" OnChanged="OnDraftChanged" />
+                    <LayerStyleScaleTab Source="_source" Draft="_draft" AttributeKeys="_attributeKeys" TileAttributes="_tileAttributes" OnChanged="OnDraftChanged" />
                     break;
                 default:
-                    <LayerStyleSymbologyTab Source="_source" Draft="_draft" AttributeKeys="_attributeKeys" InitialRuleId="Key.RuleId" OnChanged="OnDraftChanged" />
+                    <LayerStyleSymbologyTab Source="_source" Draft="_draft" AttributeKeys="_attributeKeys" TileAttributes="_tileAttributes" InitialRuleId="Key.RuleId" OnChanged="OnDraftChanged" />
                     break;
             }
         </div>

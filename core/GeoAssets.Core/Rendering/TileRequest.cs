@@ -17,4 +17,10 @@ public sealed record TileRequest
 
     /// <summary>Which tile.</summary>
     public TileAddress Address { get; }
+
+    /// <summary>
+    /// The custom attributes each discrete feature also carries beyond those its layer rules read (XD01-512, the canonical
+    /// <see cref="TileRequestedProperties"/>); empty = none. Aggregate and raster tiles ignore them.
+    /// </summary>
+    public IReadOnlyList<string> Properties { get; init => field = value ?? []; } = [];
 }

@@ -1053,7 +1053,7 @@
   "layerStyle.labels.haloColor": "Halo color",
   "layerStyle.labels.haloWidth": "Halo width (px)",
   "layerStyle.labels.minZoom": "Show from zoom",
-  "layerStyle.labels.help": "Labels are drawn in the MapLibre map mode.",
+  "layerStyle.labels.help": "Labels are drawn in the MapLibre map mode, from the tiles: an attribute no layer rule reads is added to this tenant's tiles (up to 8 per tenant; past that only the overlay features carry it).",
   "layerStyle.useCurrentZoom": "Use current zoom",
   "layerStyle.livePreview": "Live preview on the map",
   "layerStyle.cancel": "Cancel",
@@ -1076,5 +1076,13 @@
   "layerStyle.markerShape.icon": "Icon",
   "layerStyle.iconPreview": "Icon preview",
   "layerStyle.iconOriginRefused": "Icons from {0} are not allowed on the map — the point is drawn as a circle and the icon is never requested.",
-  "layerStyle.iconMissing": "Enter the icon's URL (PNG, JPEG, WebP or SVG)."
+  "layerStyle.iconMissing": "Enter the icon's URL (PNG, JPEG, WebP or SVG).",
+  "layerStyle.tiles.inTiles": "In the tiles",
+  "layerStyle.tiles.added": "Will be added to the tiles",
+  "layerStyle.tiles.overLimit": "Over the limit, overlay only",
+  "layerStyle.tiles.inTilesHelp": "A layer rule reads it, so every tile feature carries it.",
+  "layerStyle.tiles.addedHelp": "No layer rule reads it: the map asks this tenant's tiles for it.",
+  "layerStyle.tiles.overLimitHelp": "This tenant's tiles already carry the most attributes the map may ask for ({0}): only the overlay features have it.",
+  "layerStyle.tiles.invalid": "Not a valid attribute name",
+  "layerStyle.tiles.invalidHelp": "Attribute names in the tiles use letters, digits and _ . : - (at most 64): only the overlay features have it."
 }

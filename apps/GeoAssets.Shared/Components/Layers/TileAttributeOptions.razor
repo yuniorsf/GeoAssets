@@ -1,0 +1,15 @@
+@inherits GeoAssets.Shared.Components.Localization.LocalizedComponentBase
+
+<datalist id="@Id">
+    @foreach (var key in Keys)
+    {
+        @if (LabelOf(key) is { } label)
+        {
+            <option value="@key" label="@label"></option>
+        }
+        else
+        {
+            <option value="@key"></option>
+        }
+    }
+</datalist>

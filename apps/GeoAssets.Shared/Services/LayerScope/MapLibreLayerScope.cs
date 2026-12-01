@@ -10,6 +10,8 @@ namespace GeoAssets.Shared.Services.LayerScope;
 /// doesn't know is dropped. Since XD01-505 each set also carries its drawn labels (<see cref="MapLibreTileSetScope.Labels"/>),
 /// which the map draws as symbol layers in its self-hosted glyphs. Since XD01-509 each set also carries the catalog's point
 /// markers (<see cref="MapLibreTileSetScope.Markers"/>) of its asset types that aren't all circles — with or without a scope.
+/// Since XD01-512 each set also names the custom attributes its vector tiles are asked for (<see cref="MapLibreTileSetScope.Properties"/>,
+/// <see cref="PropertiesOf"/>), so its labels and classifications read them from the tiles.
 /// </summary>
 public sealed record MapLibreLayerScope(IReadOnlyList<MapLibreTileSetScope> TileSets)
 {
@@ -63,6 +65,7 @@ public sealed record MapLibreLayerScope(IReadOnlyList<MapLibreTileSetScope> Tile
             {
                 Labels = labels,
                 Markers = typeMarkers,
+                Properties = scope is null ? [] : PropertiesOf(scope, tenantDomain, catalogOf).Requested,
             });
         }
 
@@ -135,6 +138,20 @@ public sealed record MapLibreLayerScope(IReadOnlyList<MapLibreTileSetScope> Tile
         ArgumentNullException.ThrowIfNull(scope);
         var seen = new HashSet<Guid>();
         return [.. scope.Labels.Where(l => IsDrawn(l) && TenantLayerScope.SameTenant(l.TenantDomain, tenantDomain) && seen.Add(l.AssetTypeId))];
+    }
+
+    /// <summary>
+    /// The custom attributes <paramref name="scope"/> needs in <paramref name="tenantDomain"/>'s vector tiles (XD01-512,
+    /// <see cref="MapLibreTileProperties.Plan"/>), each asset type's rule keys read from <paramref name="catalogOf"/> (none for
+    /// a type no provider on the client serves).
+    /// </summary>
+    public static MapLibreTilePropertyPlan PropertiesOf(
+        ProjectLayerScope? scope,
+        string? tenantDomain,
+        Func<string?, Guid, (IReadOnlyList<LayerRule> Rules, IReadOnlyList<Layer> Layers)?> catalogOf)
+    {
+        ArgumentNullException.ThrowIfNull(catalogOf);
+        return MapLibreTileProperties.Plan(scope, tenantDomain, id => MapLibreTileProperties.RuleKeysOf(catalogOf(tenantDomain, id)?.Rules));
     }
 
     private static bool IsDrawn(ProjectLabelConfig label) => label is { Enabled: true } && !string.IsNullOrWhiteSpace(label.TextField);

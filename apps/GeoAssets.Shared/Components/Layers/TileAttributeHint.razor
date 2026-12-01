@@ -1,0 +1,10 @@
+@inherits GeoAssets.Shared.Components.Localization.LocalizedComponentBase
+@using GeoAssets.Shared.Services.LayerScope
+
+@if (Status is { } status)
+{
+    <div id="@Id" class="form-text tile-attribute-hint" aria-live="polite">
+        <span class="tile-attribute-badge @BadgeClass(status)">@L[InvalidKey ? "layerStyle.tiles.invalid" : TextKey(status)]</span>
+        <span>@HelpOf(status)</span>
+    </div>
+}

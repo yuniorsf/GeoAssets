@@ -34,6 +34,10 @@
  *   • labels (XD01-505): an open Project's label settings (applyProjectLayerScope, `labels` per tile set) are symbol
  *     layers over the tile set's asset type layers, in the self-hosted glyphs (`glyphs` = the page's own
  *     _content/GeoAssets.Shared/glyphs/{fontstack}/{range}.pbf, glyphsUrlFor) — no CDN, same origin, offline in MAUI.
+ *   • tile properties (XD01-512): a tile set's `properties` (applyProjectLayerScope) — the custom attributes its
+ *     Project's labels, classifications and rotations read that no layer rule does — go in its vector source's tile URLs
+ *     as ?props= (withTileProps, canonical, at most TILE_PROPS_MAX), so those features carry them; a change re-points
+ *     that set's vector source only (one reload of that set), and a {v} swap keeps them (planStyleUpdate).
  *   • offline map packs (XD01-460): a raster pack is a raster source and a vector pack a vector source whose tiles are
  *     asked of .NET (the layer's LocalRasterTileReader / LocalVectorTileReader, GetTileFromJs) through the
  *     geoassets-pack:// protocol — read on the device, nothing fetched.
@@ -200,12 +204,14 @@ function withoutTiles(source) {
 }
 
 /**
- * What it takes to go from the tile style on the map (`current`, null before the first) to `next`:
+ * What it takes to go from the tile style on the map (`current`, null before the first) to `next` — both as the server
+ * wrote them (no ?props=):
  *   'none'    — same {v}, same sources and layers;
- *   'tiles'   — only the sources' tile URLs differ (a new {v}): `tiles` lists each source to re-point, nothing else moves;
+ *   'tiles'   — only the sources' tile URLs differ (a new {v}): `tiles` lists each source to re-point, nothing else moves —
+ *               the tile set's vector source with its `props` (XD01-512, sourceTileUrls), so a {v} swap keeps them;
  *   'rebuild' — the layers or the sources themselves changed (a new {style}): the tile layers are replaced.
  */
-export function planStyleUpdate(current, next) {
+export function planStyleUpdate(current, next, props = []) {
     if (!next || typeof next !== 'object') return { kind: 'none', tiles: [] };
     if (!current) return { kind: 'rebuild', tiles: [] };
 
@@ -221,7 +227,7 @@ export function planStyleUpdate(current, next) {
         if (JSON.stringify(withoutTiles(currentSources[id])) !== JSON.stringify(withoutTiles(nextSources[id])))
             return { kind: 'rebuild', tiles: [] };
         if (JSON.stringify(currentSources[id].tiles || []) !== JSON.stringify(nextSources[id].tiles || []))
-            tiles.push({ sourceId: id, tiles: (nextSources[id].tiles || []).slice() });
+            tiles.push({ sourceId: id, tiles: sourceTileUrls(id, nextSources[id].tiles || [], props) });
     }
     return { kind: tiles.length > 0 ? 'tiles' : 'none', tiles };
 }
@@ -241,6 +247,79 @@ export function isUnder(url, scope) {
     } catch {
         return false;
     }
+}
+
+// ─── Tile properties (XD01-512) ──────────────────────────────────────────────────────────────────────────────────────
+// The custom attributes a tile set's vector tiles are asked for beyond those its layer rules read: the kernel's ?props=
+// (C# TileRequestedProperties) — keys of 1 to 64 of A-Z a-z 0-9 _ . : -, the reserved names dropped, de-duplicated,
+// ordinal-sorted, at most TILE_PROPS_MAX (the kernel's default GeoAssets:Tiles:MaxRequestedProperties), so the client
+// never sends a list the kernel refuses (400 tiles.invalid-props / tiles.too-many-props).
+
+/** The vector tile URLs' query parameter. */
+export const TILE_PROPS_PARAM = 'props';
+
+/** The most keys a tile set asks for (the kernel's default cap); the rest stay overlay-only. */
+export const TILE_PROPS_MAX = 8;
+
+/** The properties every tile feature carries — never asked for. */
+export const TILE_RESERVED_PROPS = Object.freeze(['id', 'name', 'assetTypeId', 'layerId']);
+
+const TILE_PROP_KEY = /^[A-Za-z0-9_.:-]{1,64}$/;
+
+/** Whether `key` may be asked for (C# TileRequestedProperties.IsValidKey). */
+export function isTilePropKey(key) { return typeof key === 'string' && TILE_PROP_KEY.test(key); }
+
+/**
+ * The canonical form of `keys` (C# TileRequestedProperties.Canonical, then the cap): each trimmed, the invalid and
+ * reserved ones dropped, de-duplicated, ordinal-sorted — { props: the first `max`, overLimit: the rest }.
+ */
+export function canonicalTileProps(keys, max = TILE_PROPS_MAX) {
+    const seen = new Set();
+    (Array.isArray(keys) ? keys : []).forEach(k => {
+        const key = typeof k === 'string' ? k.trim() : k;
+        if (isTilePropKey(key) && !TILE_RESERVED_PROPS.includes(key)) seen.add(key);
+    });
+    const sorted = [...seen].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+    const take = Math.max(0, Number.isInteger(max) ? max : TILE_PROPS_MAX);
+    return { props: sorted.slice(0, take), overLimit: sorted.slice(take) };
+}
+
+/** Whether two canonical key lists are the same. */
+export function sameTileProps(a, b) {
+    const x = a || [], y = b || [];
+    return x.length === y.length && x.every((k, i) => k === y[i]);
+}
+
+/**
+ * `url` (a tile URL template, its {z}/{x}/{y} untouched) with ?props= set to the canonical `props` — replacing one it
+ * has, keeping its other parameters and fragment; without props, the URL without the parameter (as the style wrote it).
+ */
+export function withTileProps(url, props) {
+    if (typeof url !== 'string') return url;
+    const hashAt = url.indexOf('#');
+    const hash = hashAt >= 0 ? url.slice(hashAt) : '';
+    const rest = hashAt >= 0 ? url.slice(0, hashAt) : url;
+    const queryAt = rest.indexOf('?');
+    const path = queryAt >= 0 ? rest.slice(0, queryAt) : rest;
+    const params = (queryAt >= 0 ? rest.slice(queryAt + 1).split('&') : [])
+        .filter(p => p && p !== TILE_PROPS_PARAM && !p.startsWith(TILE_PROPS_PARAM + '='));
+    const keys = canonicalTileProps(props).props;
+    if (keys.length) params.push(TILE_PROPS_PARAM + '=' + keys.join(','));
+    return path + (params.length ? '?' + params.join('&') : '') + hash;
+}
+
+/** Whether the map source `id` is a tile set's own vector source (the kernel's or a silo's) — the only one ?props= goes to. */
+export function isTileVectorSource(id) { return unscopeTileId(id).id === TILE_VECTOR_SOURCE; }
+
+/** The tile URLs of the map source `id`: a tile set's vector source's with `props` (withTileProps), any other's as given. */
+export function sourceTileUrls(id, tiles, props) {
+    const urls = Array.isArray(tiles) ? tiles.slice() : [];
+    return isTileVectorSource(id) ? urls.map(url => withTileProps(url, props)) : urls;
+}
+
+/** The canonical keys the tile set `key`'s vector tiles are asked for under `payload` (applyProjectLayerScope's). */
+export function tileSetPropsOf(payload, key) {
+    return canonicalTileProps(tileSetScopeOf(payload, key)?.properties).props;
 }
 
 // ─── Tile sets: the kernel's style and the silos' (XD01-484) ─────────────────────────────────────────────────────────
@@ -1038,8 +1117,8 @@ export function compileTileSetScope(scope, tileLayers, key, iconIdOf = null) {
 // ─── Labels (XD01-505) ───────────────────────────────────────────────────────────────────────────────────────────────
 // A tile set's `labels` (ProjectLabelConfig, C#) are symbol layers over its asset types' source-layers, drawn in the
 // glyphs the GlyphBuilder tool renders from DejaVu Sans into GeoAssets.Shared's wwwroot/glyphs/. The text is a tile
-// property: `name` always; a custom attribute only when one of its type's layer rules reads it (the tiles carry no
-// other), as a classification's field.
+// property: `name` always; a custom attribute when one of its type's layer rules reads it or the set's `properties` ask
+// the tiles for it (?props=, XD01-512 — up to TILE_PROPS_MAX per set), as a classification's field.
 
 /** The font stack the labels are drawn in — the directory of its glyph ranges (no space: it is a URL path segment). */
 export const LABEL_FONT_STACK = 'DejaVuSans-Regular';
@@ -1791,6 +1870,7 @@ export function createTileSet(state, key, styleUrl, tokenScope) {
         tileLayers: [],
         tilesHidden: true,          // until showTileLayers; hideTileLayers again (XD01-436, XD01-486)
         hiddenTileIds: [],          // setHiddenTileFeatures: ids whose tile copy is filtered out (XD01-436)
+        tileProps: [],              // the custom attributes its vector tiles are asked for, ?props= (XD01-512)
         scopePlan: null,            // compileTileSetScope of the map's Project layer scope for this set (XD01-503)
         scopeApplied: null,         // { paint, layout }: layer id → the properties the scope set on it, to restore
         labelLayers: [],            // the symbol layers of the scope's labels on the map, as compiled (XD01-505)
@@ -1828,7 +1908,10 @@ function removeTileStyle(state, set) {
 function addTileStyle(state, set, style) {
     const map = state.map;
     Object.entries(style.sources || {}).forEach(([id, source]) => {
-        if (!map.getSource(id)) map.addSource(id, JSON.parse(JSON.stringify(source)));
+        if (map.getSource(id)) return;
+        const copy = JSON.parse(JSON.stringify(source));
+        if (Array.isArray(copy.tiles)) copy.tiles = sourceTileUrls(id, copy.tiles, set.tileProps);
+        map.addSource(id, copy);
     });
     set.tileLayers = [];
     (style.layers || []).forEach(layer => {
@@ -1869,12 +1952,13 @@ function whenTilesSettle(state, set, timeoutMs) {
  */
 function applyTileStyle(state, set, next) {
     const previous = set.tileStyle;
-    const plan = planStyleUpdate(previous, next);
+    const plan = planStyleUpdate(previous, next, set.tileProps);
     const settled = previous && plan.kind !== 'none' ? whenTilesSettle(state, set, TILE_SETTLE_TIMEOUT_MS) : null;
     if (plan.kind === 'tiles') {
         plan.tiles.forEach(({ sourceId, tiles }) => state.map.getSource(sourceId)?.setTiles(tiles));
     } else if (plan.kind === 'rebuild') {
         removeTileStyle(state, set);
+        set.tileProps = tileSetPropsOf(state.layerScope, set.key);
         addTileStyle(state, set, next);
         set.scopeApplied = null;    // the layers are the style's own again
         applyLayerScope(state, set);
@@ -1907,8 +1991,23 @@ function loadTileStyle(state, set) {
 function reloadTileSources(state, set) {
     Object.entries(set.tileStyle?.sources || {}).forEach(([id, source]) => {
         const s = state.map.getSource(id);
-        if (s && s.setTiles && source.tiles) s.setTiles(source.tiles.slice());
+        if (s && s.setTiles && source.tiles) s.setTiles(sourceTileUrls(id, source.tiles, set.tileProps));
     });
+}
+
+/**
+ * Asks a set's vector tiles for the custom attributes the map's layer scope needs of it (XD01-512, tileSetPropsOf): when
+ * the list changed, re-points that set's vector source only — one reload of its tiles, no other set's, no raster or keyed
+ * source. A set whose style isn't on the map yet takes them when it is (applyTileStyle).
+ */
+function applyTileProps(state, set) {
+    const next = tileSetPropsOf(state.layerScope, set.key);
+    if (sameTileProps(set.tileProps, next)) return;
+    set.tileProps = next;
+    const id = scopedTileId(set.key, TILE_VECTOR_SOURCE);
+    const tiles = set.tileStyle?.sources?.[id]?.tiles;
+    const source = state.map.getSource(id);
+    if (tiles && source && source.setTiles) source.setTiles(sourceTileUrls(id, tiles, next));
 }
 
 /** Asks a set's refused tiles again, once per token answer. */
@@ -2893,13 +2992,17 @@ function setHiddenTileFeatures(divId, featureIds, tenantDomain) {
 /**
  * Applies an open Project's layer scope (XD01-503; .NET's MapLibreLayerScope, null = none): kept for the map and applied
  * to every tile set now and again whenever its style is rebuilt (a new tile set, a style that changed) — a {v} swap keeps
- * the layers, and so the scope. Each tile set takes only its own tenant domain's entry. No tile is fetched again.
+ * the layers, and so the scope. Each tile set takes only its own tenant domain's entry. No tile is fetched again — but
+ * for a set whose `properties` changed (XD01-512, applyTileProps): its vector tiles are asked again with the new ?props=.
  */
 function applyProjectLayerScope(divId, payload) {
     const state = _maps[divId];
     if (!state) return;
     state.layerScope = payload && Array.isArray(payload.tileSets) && payload.tileSets.length ? payload : null;
-    state.tileSets.forEach(set => applyLayerScope(state, set));
+    state.tileSets.forEach(set => {
+        applyTileProps(state, set);
+        applyLayerScope(state, set);
+    });
 }
 
 // ─── Public API: features ────────────────────────────────────────────────────────────────────────────────────────────

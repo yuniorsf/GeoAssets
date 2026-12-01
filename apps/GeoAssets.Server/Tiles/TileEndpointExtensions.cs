@@ -23,7 +23,12 @@ namespace GeoAssets.Server.Tiles;
 ///   <item><c>GET /tiles/{set}/{v}/{z}/{x}/{y}.mvt</c> — a Mapbox Vector Tile of the set's vector/aggregate-tier layers
 ///   at that zoom (<see cref="IVectorTileSource"/>), gzip-encoded once when drawn (<c>Content-Encoding: gzip</c>,
 ///   <c>Vary: Accept-Encoding</c>; decoded for a client that refuses gzip — the response compression middleware never
-///   touches it). An empty tile is <c>204 No Content</c>, which MapLibre takes as an empty tile.</item>
+///   touches it). An empty tile is <c>204 No Content</c>, which MapLibre takes as an empty tile.
+///   <c>?props=</c> (XD01-512, <see cref="TileRequestedProperties"/>) adds custom attributes to each discrete feature beyond its
+///   rules' — comma-separated keys, canonicalized, at most <see cref="TileServingOptions.MaxRequestedProperties"/>; an invalid
+///   key is 400 <see cref="TilePropertiesRequest.InvalidProblemCode"/>, too many 400 <see cref="TilePropertiesRequest.TooManyProblemCode"/>; the
+///   canonical list is part of the tile's cache key (<see cref="TileCacheKey.Properties"/>), and a tile without it is the
+///   same tile, under the same key, as before. The <c>.png</c> and keyed-source routes ignore it.</item>
 ///   <item><c>GET /tiles/{set}/{v}/{z}/{x}/{y}.png</c> — a 256 px PNG of the set's raster-tier layers
 ///   (<see cref="IRasterTileSource"/>; a metatile source's whole block is drawn once and cached). An empty tile is a
 ///   transparent 256 px PNG (<c>200</c>): MapLibre's raster sources expect an image.</item>
@@ -171,6 +176,10 @@ public static class TileEndpointExtensions
 
         var services = http.RequestServices;
         var serving = services.GetRequiredService<TileServing>();
+        IReadOnlyList<string> properties = [];
+        if (format == TileFormat.Mvt && TilePropertiesRequest.Read(http.Request, serving.Options, out properties) is { } refused)
+            return refused;
+
         var descriptor = TileLayerSetDescriptor.Resolve(layer, services.GetRequiredService<IAssetProvider>(), serving.Lod);
         if (descriptor is null) return Results.NotFound();
 
@@ -180,7 +189,7 @@ public static class TileEndpointExtensions
         {
             if (serving.Sync is { } sync) await sync.EnsureCurrentAsync(organization, ct).ConfigureAwait(false);
             var current = serving.Versions.IsCurrent(v, descriptor.StyleHash, organization);
-            var (payload, cache) = await TileAsync(http, serving, descriptor, address, format, ct).ConfigureAwait(false);
+            var (payload, cache) = await TileAsync(http, serving, descriptor, address, format, properties, ct).ConfigureAwait(false);
             return new TileResult(payload, format, current, cache);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -263,7 +272,8 @@ public static class TileEndpointExtensions
     }
 
     private static async Task<(TilePayload Payload, string Cache)> TileAsync(
-        HttpContext http, TileServing serving, TileLayerSetDescriptor descriptor, TileAddress address, TileFormat format, CancellationToken ct)
+        HttpContext http, TileServing serving, TileLayerSetDescriptor descriptor, TileAddress address, TileFormat format,
+        IReadOnlyList<string> properties, CancellationToken ct)
     {
         var layerSet = descriptor.LayerSetAt(format, address.Z);
         if (layerSet is null) return (TilePayload.Empty(format.ContentType()), TileMetrics.Uncached);
@@ -275,13 +285,13 @@ public static class TileEndpointExtensions
             services.GetService<IFeatureReadGrants>(),
             ct).ConfigureAwait(false);
         var cacheVersion = serving.Versions.CacheVersion(descriptor.StyleHash);
-        var key = new TileCacheKey(scope, descriptor.Id, cacheVersion, address, format);
+        var key = new TileCacheKey(scope, descriptor.Id, cacheVersion, address, format, properties);
         var cacheable = address.Z <= serving.Options.MaxCachedZoom;
 
         if (cacheable && await serving.Cache.GetAsync(key, ct).ConfigureAwait(false) is { } cached)
             return (cached, TileMetrics.Hit);
 
-        var request = new TileRequest(layerSet, address);
+        var request = new TileRequest(layerSet, address) { Properties = properties };
         var started = serving.TimeProvider.GetTimestamp();
         var drawing = format == TileFormat.Mvt
             ? await DrawVectorAsync(services.GetRequiredService<IVectorTileSource>(), serving, request, ct).ConfigureAwait(false)
@@ -292,7 +302,7 @@ public static class TileEndpointExtensions
 
         // Bookkeeping of finished work: never cut short by the caller going away.
         foreach (var (tile, payload) in drawing.Tiles)
-            await serving.Cache.SetAsync(new TileCacheKey(scope, descriptor.Id, cacheVersion, tile, format), payload, CancellationToken.None).ConfigureAwait(false);
+            await serving.Cache.SetAsync(new TileCacheKey(scope, descriptor.Id, cacheVersion, tile, format, properties), payload, CancellationToken.None).ConfigureAwait(false);
 
         // A write invalidated since the drawing began: what it drew may predate the write, so it must not stay cached.
         if (serving.Versions.Generation != drawing.Generation)

@@ -23,6 +23,9 @@ public sealed class MapInteropServiceLayerScopeTests
     private const string Div = "map1";
     private static readonly AssetType Type = new() { Id = Guid.NewGuid(), Color = "#aa0000" };
 
+    // Blazor's IJSRuntime serializes its arguments with the web defaults (camelCase).
+    private static readonly JsonSerializerOptions JsInteropJson = new(JsonSerializerDefaults.Web);
+
     private sealed class RecordingJsRuntime : IJSRuntime
     {
         public List<(string Identifier, object?[] Args)> Calls { get; } = [];
@@ -316,6 +319,41 @@ public sealed class MapInteropServiceLayerScopeTests
         payload.TileSets.Single(s => s.TenantDomain.Length == 0).Rules.Should().ContainSingle();
         payload.TileSets.Single(s => string.Equals(s.TenantDomain, "coelba.local", StringComparison.Ordinal)).Rules.Should().BeEmpty(
             "the kernel provider's rules are never a silo's");
+    }
+
+    [Fact]
+    public async Task MapLibre_EachTileSet_NamesTheAttributesItsTilesAreAskedFor_LessItsOwnRulesKeys()
+    {
+        // XD01-512: the same field on the kernel and a silo goes to each set; a key the silo's rules read is never asked of it.
+        var siloRule = new LayerRule
+        {
+            AssetTypeId = Type.Id, Priority = 1, Conditions = [new LayerRuleCondition { Attribute = "material", Value = "wood" }],
+        };
+        var siloInner = RepoWithType();
+        siloInner.AddLayerRule(siloRule);
+        var pool = new ProviderPool();
+        pool.Add("silo", SiloProviderProxy.Over(siloInner, "coelba.local"));
+        pool.Add("kernel", RepoWithType());
+        var js = new RecordingJsRuntime();
+        await using var sut = Sut(js, new TestAssetProvider(), MapRenderMode.MapLibre, pool);
+        var scope = new ProjectLayerScope
+        {
+            Labels =
+            [
+                new ProjectLabelConfig { AssetTypeId = Type.Id, Enabled = true, TextField = "NU_ALTURA" },
+                new ProjectLabelConfig { TenantDomain = "COELBA.local", AssetTypeId = Type.Id, Enabled = true, TextField = "material" },
+            ],
+            Classifications = [new ProjectClassificationScheme { TenantDomain = "coelba.local", AssetTypeId = Type.Id, FieldName = "NU_ALTURA" }],
+        };
+
+        await sut.ApplyProjectLayerScopeAsync(Div, scope);
+
+        var payload = (MapLibreLayerScope)js.Last("GeoAssetsMapLibre.applyProjectLayerScope")[1]!;
+        payload.TileSets.Single(s => s.TenantDomain.Length == 0).Properties.Should().Equal("NU_ALTURA");
+        payload.TileSets.Single(s => string.Equals(s.TenantDomain, "coelba.local", StringComparison.OrdinalIgnoreCase)).Properties.Should().Equal(
+            ["NU_ALTURA"], "the silo's rule reads 'material', so its tiles carry it already");
+        var json = JsonSerializer.SerializeToElement(payload, JsInteropJson);
+        json.GetProperty("tileSets")[0].GetProperty("properties").EnumerateArray().Select(e => e.GetString()).Should().Equal("NU_ALTURA");
     }
 
     // ── BuildStyleMap ──────────────────────────────────────────────────────────────────────────────────────────
