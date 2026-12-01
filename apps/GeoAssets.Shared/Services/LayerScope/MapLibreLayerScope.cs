@@ -7,7 +7,8 @@ namespace GeoAssets.Shared.Services.LayerScope;
 /// What <c>GeoAssetsMapLibre.applyProjectLayerScope</c> is given for a <see cref="ProjectLayerScope"/> (XD01-503): one
 /// <see cref="MapLibreTileSetScope"/> per tenant domain the scope names, each with the rules its rule overrides need
 /// (the tiles carry no rule id, so the map evaluates the rules' conditions itself). A rule override whose rule the client
-/// doesn't know is dropped.
+/// doesn't know is dropped. Since XD01-505 each set also carries its drawn labels (<see cref="MapLibreTileSetScope.Labels"/>),
+/// which the map draws as symbol layers in its self-hosted glyphs.
 /// </summary>
 public sealed record MapLibreLayerScope(IReadOnlyList<MapLibreTileSetScope> TileSets)
 {
@@ -26,6 +27,7 @@ public sealed record MapLibreLayerScope(IReadOnlyList<MapLibreTileSetScope> Tile
         var domains = scope.Overrides.Select(o => o.TenantDomain)
             .Concat(scope.RuleOverrides.Select(o => o.TenantDomain))
             .Concat(scope.Classifications.Select(c => c.TenantDomain))
+            .Concat(scope.Labels.Where(IsDrawn).Select(l => l.TenantDomain))
             .Select(KeyOf)
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
@@ -35,12 +37,16 @@ public sealed record MapLibreLayerScope(IReadOnlyList<MapLibreTileSetScope> Tile
         {
             var tenantDomain = key.Length == 0 ? null : key;
             var tenant = TenantLayerScope.For(scope, tenantDomain);
-            if (tenant is null) continue;
+            var labels = LabelsOf(scope, tenantDomain);
+            if (tenant is null && labels.Count == 0) continue;
             sets.Add(new MapLibreTileSetScope(
                 key,
-                [.. tenant.Layers.Values],
-                RulesOf(tenant, tenantDomain, catalogOf),
-                [.. tenant.Classifications.Values]));
+                tenant is null ? [] : [.. tenant.Layers.Values],
+                tenant is null ? [] : RulesOf(tenant, tenantDomain, catalogOf),
+                tenant is null ? [] : [.. tenant.Classifications.Values])
+            {
+                Labels = labels,
+            });
         }
 
         return new MapLibreLayerScope(sets);
@@ -50,6 +56,19 @@ public sealed record MapLibreLayerScope(IReadOnlyList<MapLibreTileSetScope> Tile
     /// lower case, <c>tileSetKeyOf</c>).</summary>
     public static string KeyOf(string? tenantDomain) =>
         string.IsNullOrWhiteSpace(tenantDomain) ? string.Empty : tenantDomain.Trim();
+
+    /// <summary>
+    /// The labels of <paramref name="scope"/> the map draws for <paramref name="tenantDomain"/> (XD01-505): enabled, with
+    /// a non-blank <see cref="ProjectLabelConfig.TextField"/>, the first per asset type — in the scope's order.
+    /// </summary>
+    public static IReadOnlyList<ProjectLabelConfig> LabelsOf(ProjectLayerScope scope, string? tenantDomain)
+    {
+        ArgumentNullException.ThrowIfNull(scope);
+        var seen = new HashSet<Guid>();
+        return [.. scope.Labels.Where(l => IsDrawn(l) && TenantLayerScope.SameTenant(l.TenantDomain, tenantDomain) && seen.Add(l.AssetTypeId))];
+    }
+
+    private static bool IsDrawn(ProjectLabelConfig label) => label is { Enabled: true } && !string.IsNullOrWhiteSpace(label.TextField);
 
     private static List<MapLibreRuleScope> RulesOf(
         TenantLayerScope tenant,
