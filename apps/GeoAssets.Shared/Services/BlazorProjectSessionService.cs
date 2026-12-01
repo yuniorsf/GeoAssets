@@ -303,6 +303,18 @@ public sealed class BlazorProjectSessionService : IProjectSessionService, IDispo
         SetDirty(true);
     }
 
+    public void ResetLayerScope()
+    {
+        EnsureOpen();
+        if (_liveRaw!.Kind != ProjectKind.User)
+            throw new InvalidOperationException("Only a User Project's LayerScope can be reset to inherit its parent's.");
+
+        _liveRaw.LayerScope = null;
+        Current!.LayerScope = (_parent ?? throw new InvalidOperationException(
+            "Resolved User Project has no known parent.")).LayerScope;
+        SetDirty(true);
+    }
+
     public void SetViewState(ProjectViewState viewState)
     {
         EnsureOpen();
@@ -364,10 +376,7 @@ public sealed class BlazorProjectSessionService : IProjectSessionService, IDispo
         {
             VisibleAssetTypeIds = [.. source.AssetTypeScope.VisibleAssetTypeIds]
         },
-        LayerScope = source.LayerScope is null ? null : new ProjectLayerScope
-        {
-            Overrides = [.. source.LayerScope.Overrides]
-        },
+        LayerScope = CloneLayerScope(source.LayerScope),
         ViewState = source.ViewState is null ? null : new ProjectViewState
         {
             Lat  = source.ViewState.Lat,
@@ -375,6 +384,12 @@ public sealed class BlazorProjectSessionService : IProjectSessionService, IDispo
             Zoom = source.ViewState.Zoom
         },
     };
+
+    // A deep copy through JSON (XD01-501): schema v2's entries carry nested style overrides and
+    // classification classes, which a shallow list copy would share between the baseline and the
+    // live copy, hiding an in-place edit from SaveAsync's diff.
+    private static ProjectLayerScope? CloneLayerScope(ProjectLayerScope? scope) =>
+        scope is null ? null : JsonSerializer.Deserialize<ProjectLayerScope>(JsonSerializer.Serialize(scope, DiffOptions), DiffOptions);
 
     public void Dispose() => DetachPoolTracking();
 }

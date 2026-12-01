@@ -48,11 +48,9 @@ public class ProjectAutosaveServiceTests
         public bool IsDirty { get; set; }
         public IReadOnlyList<ProviderReconnectFailure> LastReconnectFailures { get; set; } = [];
         // Never fire — this test double tracks no subscribers, no test relies on these.
-#pragma warning disable CS0067
-        public event EventHandler? DirtyChanged;
-        public event EventHandler<Project>? Saved;
-        public event EventHandler? CurrentChanged;
-#pragma warning restore CS0067
+        public event EventHandler? DirtyChanged { add { } remove { } }
+        public event EventHandler<Project>? Saved { add { } remove { } }
+        public event EventHandler? CurrentChanged { add { } remove { } }
         public Func<Task<ProjectCloseChoice>>? CloseRequested { get; set; }
 
         public int SaveCallCount { get; private set; }
@@ -72,6 +70,7 @@ public class ProjectAutosaveServiceTests
         public Task<bool> RequestCloseAsync() => throw new NotSupportedException();
         public void SetAssetTypeScope(ProjectAssetTypeScope scope) => throw new NotSupportedException();
         public void SetLayerScope(ProjectLayerScope scope) => throw new NotSupportedException();
+        public void ResetLayerScope() => throw new NotSupportedException();
         public void SetViewState(ProjectViewState viewState) => throw new NotSupportedException();
         public Project? RawCurrent => throw new NotSupportedException();
         public Task<bool> CanAsync(string permissionCode, CancellationToken ct = default) => throw new NotSupportedException();
