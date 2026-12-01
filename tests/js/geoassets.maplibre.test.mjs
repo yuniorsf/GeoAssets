@@ -12,7 +12,8 @@ import {
     tileSetReadOnly, numericValue, styleOffset, styleRotation, tileSetScopeOf, typeScopeOf, ruleConditionExpression,
     ruleExpression, ruleMatchExpression, classExpression, ruleConditionHolds, matchedRuleIndex, classIndexOf, graduatedSize,
     combineFilters, scopeVisibilityFilter, scopedPropertyValue, tileLayerOrder, isTileFeatureUnselectable,
-    compileTileSetScope
+    compileTileSetScope, LABEL_FONT_STACK, GLYPHS_PATH, LABEL_DEFAULTS, glyphsUrlFor, labelFontSize, labelTextOffset,
+    labelZoomRange, labelLayerOf, labelLayersOf
 } from '../../apps/GeoAssets.Shared/wwwroot/js/geoassets.maplibre.js';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -996,4 +997,268 @@ test('parity: classIndexOf answers as .NET\'s ProjectLayerScopeStyles.ClassIndex
 test('parity: matchedRuleIndex answers as .NET\'s LayerResolver.MatchingRule (rules already in priority order)', () => {
     for (const [properties, expected] of PARITY_RULE_CASES)
         assert.equal(matchedRuleIndex(PARITY_RULES, properties), expected, JSON.stringify(properties));
+});
+
+// ─── Labels (XD01-505) ───────────────────────────────────────────────────────────────────────────────────────────────
+
+const POINT_GEOMETRY = ['Point', 'MultiPoint', 'Polygon', 'MultiPolygon'];
+const LINE_GEOMETRY = ['LineString', 'MultiLineString'];
+const labelFilter = (geometry, field) => ['all', ['!', ['has', 'count']], ['in', ['geometry-type'], ['literal', geometry]], ['has', field]];
+
+test('labels: the font stack is the committed glyphs\' directory, under GeoAssets.Shared\'s static assets', () => {
+    assert.equal(LABEL_FONT_STACK, 'DejaVuSans-Regular');
+    assert.equal(GLYPHS_PATH, '_content/GeoAssets.Shared/glyphs/');
+    assert.deepEqual({ ...LABEL_DEFAULTS }, { fontSize: 12, textColor: '#000000', haloColor: '#ffffff', haloWidth: 1 });
+    assert.ok(Object.isFrozen(LABEL_DEFAULTS));
+    const glyphs = new URL('../../apps/GeoAssets.Shared/wwwroot/glyphs/DejaVuSans-Regular/0-255.pbf', import.meta.url);
+    assert.ok(readFileSync(glyphs).length > 0, 'the stack the layers ask for is committed');
+});
+
+test('glyphsUrlFor: the glyphs under the page\'s base, its {fontstack}/{range} placeholders not escaped', () => {
+    assert.equal(glyphsUrlFor('https://app.example/'), 'https://app.example/_content/GeoAssets.Shared/glyphs/{fontstack}/{range}.pbf');
+    assert.equal(glyphsUrlFor('https://app.example/geo/'), 'https://app.example/geo/_content/GeoAssets.Shared/glyphs/{fontstack}/{range}.pbf');
+    assert.equal(glyphsUrlFor('https://app.example/geo/index.html?x=1#map'),
+        'https://app.example/geo/_content/GeoAssets.Shared/glyphs/{fontstack}/{range}.pbf', 'a page\'s base is its folder');
+    assert.equal(glyphsUrlFor('https://app.example/geo'), 'https://app.example/_content/GeoAssets.Shared/glyphs/{fontstack}/{range}.pbf',
+        'without a trailing slash the last segment is a file, as the browser resolves it');
+    assert.equal(glyphsUrlFor('https://0.0.0.1/'), 'https://0.0.0.1/_content/GeoAssets.Shared/glyphs/{fontstack}/{range}.pbf', 'MAUI\'s BlazorWebView origin');
+    assert.ok(!glyphsUrlFor('https://app.example/').includes('%7B'));
+    assert.throws(() => glyphsUrlFor('not a url'), TypeError);
+});
+
+test('labelFontSize: a positive fontSize, else the default 12', () => {
+    assert.equal(labelFontSize({ fontSize: 14 }), 14);
+    assert.equal(labelFontSize({ fontSize: 9.5 }), 9.5);
+    assert.equal(labelFontSize({ fontSize: 0 }), 12);
+    assert.equal(labelFontSize({ fontSize: -3 }), 12);
+    assert.equal(labelFontSize({ fontSize: '14' }), 12, 'not a number');
+    assert.equal(labelFontSize({ fontSize: NaN }), 12);
+    assert.equal(labelFontSize({ fontSize: Infinity }), 12);
+    assert.equal(labelFontSize({}), 12);
+    assert.equal(labelFontSize(null), 12);
+    assert.equal(labelFontSize(undefined), 12);
+});
+
+test('labelTextOffset: pixels in ems of the text size, a missing side 0; undefined for none or zeros', () => {
+    assert.deepEqual(labelTextOffset({ offsetX: 6, offsetY: -3, fontSize: 12 }), [0.5, -0.25]);
+    assert.deepEqual(labelTextOffset({ offsetY: 7, fontSize: 14 }), [0, 0.5]);
+    assert.deepEqual(labelTextOffset({ offsetX: 6 }), [0.5, 0], 'the default size, 12');
+    assert.deepEqual(labelTextOffset({ offsetX: 6, fontSize: 0 }), [0.5, 0], 'an unusable size is the default');
+    assert.equal(labelTextOffset({ offsetX: 0, offsetY: 0, fontSize: 20 }), undefined);
+    assert.equal(labelTextOffset({ offsetX: 0 }), undefined);
+    assert.equal(labelTextOffset({ fontSize: 20 }), undefined);
+    assert.equal(labelTextOffset({ offsetX: '6' }), undefined, 'not a number');
+    assert.equal(labelTextOffset(null), undefined);
+});
+
+test('labelZoomRange: the type\'s layers\' zooms, raised to the label\'s minZoom − 1; null with no layer or no run', () => {
+    assert.equal(labelZoomRange({}, null), null);
+    assert.equal(labelZoomRange({}, []), null);
+    assert.deepEqual(labelZoomRange({}, [{}]), [0, undefined], 'no minzoom is 0, no maxzoom no limit');
+    assert.deepEqual(labelZoomRange({}, [{ minzoom: 3, maxzoom: 14 }, { minzoom: 5, maxzoom: 16 }]), [3, 16], 'the lowest min, the highest max');
+    assert.deepEqual(labelZoomRange({}, [{ minzoom: 3, maxzoom: 14 }, { minzoom: 5 }]), [3, undefined], 'one without a max: no limit');
+    assert.deepEqual(labelZoomRange({ minZoom: 10 }, [{ minzoom: 3, maxzoom: 16 }]), [9, 16], 'Leaflet 10 is MapLibre 9');
+    assert.deepEqual(labelZoomRange({ minZoom: 2 }, [{ minzoom: 3, maxzoom: 16 }]), [3, 16], 'never below the type\'s layers');
+    assert.deepEqual(labelZoomRange({ minZoom: 4 }, [{ minzoom: 3, maxzoom: 16 }]), [3, 16], 'MapLibre 3 = the layers\' own min');
+    assert.deepEqual(labelZoomRange({ minZoom: 16 }, [{ minzoom: 3, maxzoom: 16 }]), [15, 16]);
+    assert.equal(labelZoomRange({ minZoom: 17 }, [{ minzoom: 3, maxzoom: 16 }]), null, 'MapLibre 16 is the layers\' max: an empty run');
+    assert.equal(labelZoomRange({ minZoom: 30 }, [{ minzoom: 3, maxzoom: 16 }]), null);
+    assert.deepEqual(labelZoomRange({ minZoom: 30 }, [{ minzoom: 3 }]), [29, undefined], 'no max, no empty run');
+    assert.equal(labelZoomRange({}, [{ minzoom: 16, maxzoom: 16 }]), null);
+    assert.deepEqual(labelZoomRange({ minZoom: '10' }, [{ minzoom: 3, maxzoom: 16 }]), [3, 16], 'a minZoom that is not a number is none');
+    assert.deepEqual(labelZoomRange(null, [{ minzoom: 3 }]), [3, undefined]);
+});
+
+test('labelLayerOf: a point label — its layer, filter, layout and paint, defaults filled in', () => {
+    assert.deepEqual(labelLayerOf({ textField: 'name' }, 'a', 'point', [0, undefined], '', noScope), {
+        id: 'a-label',
+        type: 'symbol',
+        source: 'geoassets',
+        'source-layer': 'a',
+        filter: labelFilter(POINT_GEOMETRY, 'name'),
+        layout: {
+            'symbol-placement': 'point',
+            'text-field': ['to-string', ['get', 'name']],
+            'text-font': ['DejaVuSans-Regular'],
+            'text-size': 12,
+            'text-allow-overlap': false
+        },
+        paint: { 'text-color': '#000000', 'text-halo-color': '#ffffff', 'text-halo-width': 1 }
+    });
+});
+
+test('labelLayerOf: a styled point label — size, offset in ems, a fixed rotation, colors, no halo, zooms', () => {
+    const label = { textField: 'code', fontSize: 10, offsetX: 5, offsetY: -10, rotationAngle: 30, textColor: '#123456', haloColor: '#fedcba', haloWidth: 0 };
+    const layer = labelLayerOf(label, 'a', 'point', [9, 16], '', noScope);
+    assert.equal(layer.layout['text-size'], 10);
+    assert.deepEqual(layer.layout['text-offset'], [0.5, -1]);
+    assert.equal(layer.layout['text-rotate'], 30);
+    assert.deepEqual(layer.paint, { 'text-color': '#123456', 'text-halo-color': '#fedcba', 'text-halo-width': 0 });
+    assert.equal(layer.minzoom, 9);
+    assert.equal(layer.maxzoom, 16);
+});
+
+test('labelLayerOf: a rotation field reads the feature\'s attribute, the angle as its fallback', () => {
+    const layer = labelLayerOf({ textField: 'n', rotationField: 'bearing', rotationAngle: 15 }, 'a', 'point', [0, undefined], '', noScope);
+    assert.deepEqual(layer.layout['text-rotate'], ['case', ['has', 'bearing'], ['to-number', ['get', 'bearing'], 15], 15]);
+    const noAngle = labelLayerOf({ textField: 'n', rotationField: 'bearing' }, 'a', 'point', [0, undefined], '', noScope);
+    assert.deepEqual(noAngle.layout['text-rotate'], ['case', ['has', 'bearing'], ['to-number', ['get', 'bearing'], 0], 0]);
+    const none = labelLayerOf({ textField: 'n', rotationField: '  ' }, 'a', 'point', [0, undefined], '', noScope);
+    assert.equal('text-rotate' in none.layout, false, 'a blank field and no angle rotate nothing');
+});
+
+test('labelLayerOf: a line label is placed along the line\'s middle and never rotated', () => {
+    const layer = labelLayerOf({ textField: 'name', rotationAngle: 30, rotationField: 'bearing', offsetY: 6 }, 'c', 'line', [2, 18], '', noScope);
+    assert.equal(layer.id, 'c-label-line');
+    assert.equal(layer.layout['symbol-placement'], 'line-center');
+    assert.deepEqual(layer.filter, labelFilter(LINE_GEOMETRY, 'name'));
+    assert.equal('text-rotate' in layer.layout, false);
+    assert.deepEqual(layer.layout['text-offset'], [0, 0.5], 'the offset still applies');
+    assert.equal(layer.minzoom, 2);
+    assert.equal(layer.maxzoom, 18);
+});
+
+test('labelLayerOf: a silo\'s label is scoped to its tile set', () => {
+    const layer = labelLayerOf({ textField: 'name' }, 'a', 'point', [0, undefined], 'coelba.local', noScope);
+    assert.equal(layer.id, 'geoassets-silo:coelba.local/a-label');
+    assert.equal(layer.source, 'geoassets-silo:coelba.local/geoassets');
+    assert.equal(layer['source-layer'], 'a', 'the tiles\' own layer name');
+});
+
+test('labelLayerOf: the hidden rules and classes of the type\'s scope hide their labels too', () => {
+    const typeScope = { layer: null, rules: [{ conditions: [eq('k', 'v')], visible: false }], scheme: null };
+    const layer = labelLayerOf({ textField: 'name' }, 'a', 'point', [0, undefined], '', typeScope);
+    assert.deepEqual(layer.filter, ['all', labelFilter(POINT_GEOMETRY, 'name'), ['!', ['==', get('k'), 'v']]]);
+});
+
+test('labelLayerOf: unusable colors and halo widths fall back to the defaults', () => {
+    const layer = labelLayerOf({ textField: 'n', textColor: ' ', haloColor: '', haloWidth: -1 }, 'a', 'point', [0, undefined], '', noScope);
+    assert.deepEqual(layer.paint, { 'text-color': '#000000', 'text-halo-color': '#ffffff', 'text-halo-width': 1 });
+    assert.equal(labelLayerOf({ textField: 'n', haloWidth: '2' }, 'a', 'point', [0, undefined], '', noScope).paint['text-halo-width'], 1);
+});
+
+test('labelLayerOf: null without a text field, a source-layer, a known kind or a zoom range', () => {
+    assert.equal(labelLayerOf({ textField: '' }, 'a', 'point', [0, undefined], '', noScope), null);
+    assert.equal(labelLayerOf({ textField: '   ' }, 'a', 'point', [0, undefined], '', noScope), null);
+    assert.equal(labelLayerOf({}, 'a', 'point', [0, undefined], '', noScope), null);
+    assert.equal(labelLayerOf(null, 'a', 'point', [0, undefined], '', noScope), null);
+    assert.equal(labelLayerOf({ textField: 'n' }, '', 'point', [0, undefined], '', noScope), null);
+    assert.equal(labelLayerOf({ textField: 'n' }, 'a', 'polygon', [0, undefined], '', noScope), null);
+    assert.equal(labelLayerOf({ textField: 'n' }, 'a', 'point', null, '', noScope), null);
+    assert.deepEqual(labelLayerOf({ textField: 'n' }, 'a', 'point', [0, undefined], '', null).filter, labelFilter(POINT_GEOMETRY, 'n'),
+        'no type scope adds no filter');
+});
+
+const labelTileLayers = () => [
+    ...kernelTileLayers(),
+    tileLayer('c-line', 'c', 'line', 'geoassets'),
+    tileLayer('d-point', 'd', 'circle', 'geoassets', { minzoom: 12, maxzoom: 20 }),
+    tileLayer('d-line', 'd', 'line', 'geoassets', { minzoom: 10, maxzoom: 18 }),
+    tileLayer('e-aggregate', 'e', 'circle', 'geoassets')
+];
+
+test('labelLayersOf: nothing without a scope or labels', () => {
+    assert.deepEqual(labelLayersOf(null, labelTileLayers(), ''), []);
+    assert.deepEqual(labelLayersOf({}, labelTileLayers(), ''), []);
+    assert.deepEqual(labelLayersOf({ labels: [] }, labelTileLayers(), ''), []);
+    assert.deepEqual(labelLayersOf({ labels: [{ assetTypeId: 'a', textField: 'name' }] }, null, ''), []);
+});
+
+test('labelLayersOf: a point layer over -point/-fill, a line layer over -line, each at its own layers\' zooms', () => {
+    const scope = { labels: [
+        { assetTypeId: 'A', textField: 'name' },
+        { assetTypeId: 'c', textField: 'code' },
+        { assetTypeId: 'd', textField: 'name', minZoom: 15 }
+    ] };
+    const layers = labelLayersOf(scope, labelTileLayers(), '');
+    assert.deepEqual(layers.map(l => l.id), ['a-label', 'c-label-line', 'd-label', 'd-label-line']);
+    assert.deepEqual(layers.map(l => l['source-layer']), ['a', 'c', 'd', 'd']);
+    assert.deepEqual(layers.map(l => [l.minzoom, l.maxzoom]), [[undefined, undefined], [undefined, undefined], [14, 20], [14, 18]]);
+    assert.deepEqual(layers[1].layout['text-field'], ['to-string', ['get', 'code']]);
+});
+
+test('labelLayersOf: disabled and blank labels are skipped, an unset enabled draws, the first label of a type wins', () => {
+    const scope = { labels: [
+        { assetTypeId: 'a', enabled: false, textField: 'skipped' },
+        { assetTypeId: 'a', enabled: true, textField: '  ' },
+        { assetTypeId: 'a', textField: 'first' },
+        { assetTypeId: 'A', enabled: true, textField: 'second' },
+        null
+    ] };
+    const layers = labelLayersOf(scope, labelTileLayers(), '');
+    assert.equal(layers.length, 1);
+    assert.deepEqual(layers[0].layout['text-field'], ['to-string', ['get', 'first']]);
+});
+
+test('labelLayersOf: no label for a type without feature layers — an aggregate alone or another source\'s layer', () => {
+    const scope = { labels: [{ assetTypeId: 'e', textField: 'n' }, { assetTypeId: 'zzz', textField: 'n' }] };
+    assert.deepEqual(labelLayersOf(scope, labelTileLayers(), ''), []);
+    const otherSource = [tileLayer('f-point', 'f', 'circle', 'geoassets-features')];
+    assert.deepEqual(labelLayersOf({ labels: [{ assetTypeId: 'f', textField: 'n' }] }, otherSource, ''), []);
+});
+
+test('labelLayersOf: the tiles\' own source-layer name is kept, matched ignoring case', () => {
+    const layers = labelLayersOf({ labels: [{ assetTypeId: 'abc', textField: 'n' }] },
+        [tileLayer('ABC-point', 'ABC', 'circle', 'geoassets')], '');
+    assert.deepEqual(layers.map(l => [l.id, l['source-layer']]), [['ABC-label', 'ABC']]);
+});
+
+test('labelLayersOf: a label\'s minZoom past its layers\' zooms draws nothing', () => {
+    const scope = { labels: [{ assetTypeId: 'd', textField: 'n', minZoom: 20 }] };
+    assert.deepEqual(labelLayersOf(scope, labelTileLayers(), '').map(l => l.id), ['d-label'], 'd-line stops at 18, d-point at 20');
+    assert.deepEqual(labelLayersOf({ labels: [{ assetTypeId: 'd', textField: 'n', minZoom: 22 }] }, labelTileLayers(), ''), []);
+});
+
+test('labelLayersOf: the type\'s hidden rules and classes filter its labels', () => {
+    const scope = {
+        rules: [{ assetTypeId: 'a', conditions: [eq('k', 'v')], visible: false }],
+        classifications: [{ assetTypeId: 'c', fieldName: 'f', method: 'uniqueValues', classes: [{ value: 'p', visible: false }] }],
+        labels: [{ assetTypeId: 'a', textField: 'n' }, { assetTypeId: 'c', textField: 'n' }, { assetTypeId: 'b', textField: 'n' }]
+    };
+    const layers = labelLayersOf(scope, labelTileLayers(), '');
+    assert.deepEqual(layers.map(l => l.id), ['a-label', 'c-label-line', 'b-label']);
+    assert.deepEqual(layers[0].filter, ['all', labelFilter(POINT_GEOMETRY, 'n'), ['!', ['==', get('k'), 'v']]]);
+    assert.equal(layers[1].filter[0], 'all');
+    assert.deepEqual(layers[1].filter[1], labelFilter(LINE_GEOMETRY, 'n'));
+    assert.equal(layers[1].filter.length, 3, 'the hidden class\'s filter');
+    assert.deepEqual(layers[2].filter, labelFilter(POINT_GEOMETRY, 'n'), 'another type\'s hidden rule doesn\'t touch b');
+});
+
+test('labelLayersOf: tenant isolation — a set labels only its own source\'s layers, under its own ids', () => {
+    const scope = { labels: [{ assetTypeId: 'a', textField: 'n' }, { assetTypeId: 'b', textField: 'n' }] };
+    const layers = [...kernelTileLayers(), ...siloTileLayers()];
+    const silo = labelLayersOf(scope, layers, 'coelba.local');
+    assert.deepEqual(silo.map(l => l.id), ['geoassets-silo:coelba.local/a-label', 'geoassets-silo:coelba.local/b-label']);
+    assert.ok(silo.every(l => l.source === siloSource));
+    const kernel = labelLayersOf(scope, layers, '');
+    assert.deepEqual(kernel.map(l => l.id), ['a-label', 'b-label']);
+    assert.ok(kernel.every(l => l.source === 'geoassets'));
+    assert.deepEqual(labelLayersOf(scope, siloTileLayers(), ''), [], 'the kernel\'s set over a silo\'s layers alone labels nothing');
+});
+
+test('compileTileSetScope: labels are labelLayersOf the set\'s scope; none without a scope', () => {
+    assert.deepEqual(compileTileSetScope(null, kernelTileLayers(), '').labels, []);
+    assert.deepEqual(compileTileSetScope({ layers: [], rules: [], classifications: [] }, kernelTileLayers(), '').labels, []);
+    const scope = { tenantDomain: '', layers: [{ layerId: 'b', visible: false }], rules: [], classifications: [],
+        labels: [{ assetTypeId: 'a', enabled: true, textField: 'name', fontSize: 14 }] };
+    const plan = compileTileSetScope(scope, labelTileLayers(), '');
+    assert.deepEqual(plan.labels, labelLayersOf(scope, labelTileLayers(), ''));
+    assert.deepEqual(plan.labels.map(l => l.id), ['a-label']);
+    assert.equal(plan.labels[0].layout['text-size'], 14);
+    assert.equal(plan.layers.has('a-label'), false, 'the labels are not tile layers the scope restyles');
+});
+
+test('compileTileSetScope: each tile set draws only its own tenant\'s labels', () => {
+    const payload = { tileSets: [
+        { tenantDomain: 'COELBA.local', layers: [], rules: [], classifications: [], labels: [{ assetTypeId: 'b', enabled: true, textField: 'silo' }] },
+        { tenantDomain: '', layers: [], rules: [], classifications: [], labels: [{ assetTypeId: 'a', enabled: true, textField: 'kernel' }] }
+    ] };
+    const layers = [...kernelTileLayers(), ...siloTileLayers()];
+    const kernel = compileTileSetScope(tileSetScopeOf(payload, ''), layers, '');
+    assert.deepEqual(kernel.labels.map(l => [l.id, l.layout['text-field']]), [['a-label', ['to-string', ['get', 'kernel']]]]);
+    const silo = compileTileSetScope(tileSetScopeOf(payload, 'coelba.local'), layers, 'coelba.local');
+    assert.deepEqual(silo.labels.map(l => [l.id, l.layout['text-field']]),
+        [['geoassets-silo:coelba.local/b-label', ['to-string', ['get', 'silo']]]]);
+    const other = compileTileSetScope(tileSetScopeOf(payload, 'cemig.local'), layers, 'cemig.local');
+    assert.deepEqual(other.labels, []);
 });

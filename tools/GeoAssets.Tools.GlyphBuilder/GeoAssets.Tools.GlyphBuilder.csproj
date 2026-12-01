@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- XD01-505: renders MapLibre's PBF glyph ranges (signed distance fields) from a TrueType font, for the self-hosted
+       glyphs under apps/GeoAssets.Shared/wwwroot/glyphs/. A developer tool: run by hand, its output committed. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>GeoAssets.Tools.GlyphBuilder</RootNamespace>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="GeoAssets.Tools.GlyphBuilder.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="SkiaSharp" Version="3.119.2" />
+    <!-- Linux has no system Skia: the tool (and its tests on CI) carry the native library, as GeoAssets.Server does. -->
+    <PackageReference Include="SkiaSharp.NativeAssets.Linux.NoDependencies" Version="3.119.2" />
+  </ItemGroup>
+
+</Project>

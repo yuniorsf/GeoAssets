@@ -31,6 +31,9 @@
  * and terra-draw from the CDN (pinned, with SRI) only then — a Leaflet map pays nothing. With options.libraryBaseUrl
  * (MAUI, XD01-460) they come from the app's own copies instead — MapLibre's CSP build, its worker read (SRI-checked)
  * into a blob: URL — so the map starts offline and the page names no script origin.
+ *   • labels (XD01-505): an open Project's label settings (applyProjectLayerScope, `labels` per tile set) are symbol
+ *     layers over the tile set's asset type layers, in the self-hosted glyphs (`glyphs` = the page's own
+ *     _content/GeoAssets.Shared/glyphs/{fontstack}/{range}.pbf, glyphsUrlFor) — no CDN, same origin, offline in MAUI.
  *   • offline map packs (XD01-460): a raster pack is a raster source and a vector pack a vector source whose tiles are
  *     asked of .NET (the layer's LocalRasterTileReader / LocalVectorTileReader, GetTileFromJs) through the
  *     geoassets-pack:// protocol — read on the device, nothing fetched.
@@ -722,7 +725,8 @@ const SCOPE_PAINT = Object.freeze({
     ]
 });
 
-// Layout properties a style override sets on a symbol layer (none in the tile style today; labels are XD01-505).
+// Layout properties a style override sets on a symbol layer of the tile style (it has none today; the labels' own
+// symbol layers are not the style's — labelLayersOf, XD01-505).
 const SCOPE_LAYOUT = Object.freeze({
     symbol: [
         { prop: 'icon-offset', value: styleOffset },
@@ -967,10 +971,11 @@ function scopedProperties(rows, layer, typeScope, own, aggregate) {
 /**
  * Compiles a tile set's scope (tileSetScopeOf; null = none) over its style layers `tileLayers` (as the style has them):
  * { hiddenTypes (lower-case asset type ids whose layers are off), layers (map id → { filter, paint, layout } it sets —
- * only layers it changes), order (tileLayerOrder), unselectable ((sourceLayer, properties) → boolean, or null) }.
+ * only layers it changes), order (tileLayerOrder), unselectable ((sourceLayer, properties) → boolean, or null), labels
+ * (the symbol layers of its labels, labelLayersOf — XD01-505) }.
  */
 export function compileTileSetScope(scope, tileLayers, key) {
-    const plan = { hiddenTypes: new Set(), layers: new Map(), order: [], unselectable: null };
+    const plan = { hiddenTypes: new Set(), layers: new Map(), order: [], unselectable: null, labels: [] };
     const sortOrders = new Map();
     (scope?.layers || []).forEach(l => {
         if (!l) return;
@@ -991,7 +996,150 @@ export function compileTileSetScope(scope, tileLayers, key) {
         if (filter || Object.keys(paint).length || Object.keys(layout).length) plan.layers.set(layer.id, { filter, paint, layout });
     });
     if (hasUnselectable(scope)) plan.unselectable = (sourceLayer, properties) => isTileFeatureUnselectable(scope, sourceLayer, properties);
+    plan.labels = labelLayersOf(scope, tileLayers, key);
     return plan;
+}
+
+// ─── Labels (XD01-505) ───────────────────────────────────────────────────────────────────────────────────────────────
+// A tile set's `labels` (ProjectLabelConfig, C#) are symbol layers over its asset types' source-layers, drawn in the
+// glyphs the GlyphBuilder tool renders from DejaVu Sans into GeoAssets.Shared's wwwroot/glyphs/. The text is a tile
+// property: `name` always; a custom attribute only when one of its type's layer rules reads it (the tiles carry no
+// other), as a classification's field.
+
+/** The font stack the labels are drawn in — the directory of its glyph ranges (no space: it is a URL path segment). */
+export const LABEL_FONT_STACK = 'DejaVuSans-Regular';
+
+/** Where the glyph ranges are, relative to the page's base: GeoAssets.Shared's static assets, on the Web and in MAUI. */
+export const GLYPHS_PATH = '_content/GeoAssets.Shared/glyphs/';
+
+/** ProjectLabelConfig's defaults, for a value the payload leaves out or makes unusable. */
+export const LABEL_DEFAULTS = Object.freeze({ fontSize: 12, textColor: '#000000', haloColor: '#ffffff', haloWidth: 1 });
+
+// The symbol layers of a labelled asset type, by what its tile layers draw: points and polygons (their pole of
+// inaccessibility) labelled at a point, lines along their middle — the label's rotation applies to the first only.
+const LABEL_KINDS = Object.freeze({
+    point: Object.freeze({ suffix: '-label', placement: 'point', of: ['-point', '-fill'], rotates: true,
+        geometry: ['Point', 'MultiPoint', 'Polygon', 'MultiPolygon'] }),
+    line: Object.freeze({ suffix: '-label-line', placement: 'line-center', of: ['-line'], rotates: false,
+        geometry: ['LineString', 'MultiLineString'] })
+});
+
+/**
+ * The map style's `glyphs` URL: `{GLYPHS_PATH}{fontstack}/{range}.pbf` resolved against `documentBase` (the page's
+ * document.baseURI) — the placeholders are appended after resolving, since URL() would escape their braces.
+ */
+export function glyphsUrlFor(documentBase) {
+    return new URL(GLYPHS_PATH, documentBase).href + '{fontstack}/{range}.pbf';
+}
+
+/** A label's text-size in pixels: its fontSize when positive, else LABEL_DEFAULTS.fontSize. */
+export function labelFontSize(label) {
+    const size = finite(label?.fontSize);
+    return size !== undefined && size > 0 ? size : LABEL_DEFAULTS.fontSize;
+}
+
+/**
+ * A label's `text-offset`: its offsetX/offsetY (pixels, a missing one 0) in ems of its text size — px ÷ labelFontSize,
+ * MapLibre's em being the text-size — or undefined when it has none (or both are 0).
+ */
+export function labelTextOffset(label) {
+    const offset = styleOffset(label);
+    if (!offset || (offset[0] === 0 && offset[1] === 0)) return undefined;
+    const size = labelFontSize(label);
+    return [offset[0] / size, offset[1] / size];
+}
+
+/**
+ * The zooms [minzoom, maxzoom] (MapLibre scale; maxzoom undefined = no limit) a label is drawn at over `typeLayers`, the
+ * tile layers of its type it labels: from the lowest of their minzooms (none = 0) — and from its own minZoom (Leaflet
+ * scale, so minZoom − 1) when higher — to the highest of their maxzooms (undefined when one has none). Null when there
+ * is no such layer or the run is empty — so a label is drawn only where its type's features are (never its aggregates).
+ */
+export function labelZoomRange(label, typeLayers) {
+    if (!typeLayers || typeLayers.length === 0) return null;
+    let min = Math.min(...typeLayers.map(l => finite(l.minzoom) ?? 0));
+    const maxes = typeLayers.map(l => finite(l.maxzoom));
+    const max = maxes.includes(undefined) ? undefined : Math.max(...maxes);
+    const from = finite(label?.minZoom);
+    if (from !== undefined) min = Math.max(min, toMapLibreZoom(from));
+    if (max !== undefined && min >= max) return null;
+    return [min, max];
+}
+
+/**
+ * The symbol layer of `label` (a ProjectLabelConfig) for the asset type `sourceLayer` of the tile set `key`, of the
+ * kind 'point' (points and polygons) or 'line', drawn at `zooms` (labelZoomRange; null = none): id
+ * scopedTileId(key, sourceLayer + '-label' | '-label-line'); its filter the type's features (no aggregate) of the kind
+ * with the text field, and not of a rule or class the type's scope (`typeScope`, typeScopeOf) hides; `text-field`
+ * ['to-string', ['get', textField]], `text-font` [LABEL_FONT_STACK], `text-size`, `text-offset` (labelTextOffset),
+ * `text-rotate` (a point label's: styleRotation of its rotationAngle/rotationField), `text-allow-overlap` false (MapLibre's
+ * own collision drops what doesn't fit); paint `text-color`, `text-halo-color`, `text-halo-width`. Null when the label has
+ * no text field or there is no zoom to draw it at.
+ */
+export function labelLayerOf(label, sourceLayer, kind, zooms, key, typeScope) {
+    const spec = LABEL_KINDS[kind];
+    const field = nonBlank(label?.textField);
+    if (!spec || !field || !sourceLayer || !zooms) return null;
+
+    const layout = {
+        'symbol-placement': spec.placement,
+        'text-field': ['to-string', ['get', field]],
+        'text-font': [LABEL_FONT_STACK],
+        'text-size': labelFontSize(label),
+        'text-allow-overlap': false
+    };
+    const offset = labelTextOffset(label);
+    if (offset) layout['text-offset'] = offset;
+    const rotate = spec.rotates ? styleRotation(label) : undefined;
+    if (rotate !== undefined) layout['text-rotate'] = rotate;
+
+    const halo = finite(label.haloWidth);
+    const own = ['all', ['!', ['has', 'count']], ['in', ['geometry-type'], ['literal', spec.geometry.slice()]], ['has', field]];
+    const layer = {
+        id: scopedTileId(key, sourceLayer + spec.suffix),
+        type: 'symbol',
+        source: scopedTileId(key, TILE_VECTOR_SOURCE),
+        'source-layer': sourceLayer,
+        filter: combineFilters(own, scopeVisibilityFilter(typeScope)),
+        layout,
+        paint: {
+            'text-color': nonBlank(label.textColor) ?? LABEL_DEFAULTS.textColor,
+            'text-halo-color': nonBlank(label.haloColor) ?? LABEL_DEFAULTS.haloColor,
+            'text-halo-width': halo !== undefined && halo >= 0 ? halo : LABEL_DEFAULTS.haloWidth
+        }
+    };
+    if (zooms[0] > 0) layer.minzoom = zooms[0];
+    if (zooms[1] !== undefined) layer.maxzoom = zooms[1];
+    return layer;
+}
+
+/**
+ * The label layers of a tile set's scope (tileSetScopeOf; its `labels`) over its style layers `tileLayers`: for each
+ * label (enabled unless `enabled` is false, with a text field; the first per asset type) whose type has feature layers
+ * in the set's vector source, a 'point' layer over its -point/-fill layers and a 'line' one over its -line layer
+ * (labelLayerOf, at labelZoomRange of those). [] without a scope or labels.
+ */
+export function labelLayersOf(scope, tileLayers, key) {
+    const labels = (scope?.labels || []).filter(l => l && l.enabled !== false && nonBlank(l.textField));
+    if (labels.length === 0) return [];
+    const vector = scopedTileId(key, TILE_VECTOR_SOURCE);
+    const featureLayers = (tileLayers || []).filter(l => l && l.source === vector && l['source-layer'] && !String(l.id).endsWith('-aggregate'));
+    const layers = [];
+    const labelled = new Set();
+    labels.forEach(label => {
+        const type = lowerId(label.assetTypeId);
+        if (labelled.has(type)) return;
+        labelled.add(type);
+        const typeLayers = featureLayers.filter(l => lowerId(l['source-layer']) === type);
+        if (typeLayers.length === 0) return;
+        const typeScope = typeScopeOf(scope, type);
+        Object.entries(LABEL_KINDS).forEach(([kind, spec]) => {
+            const drawn = typeLayers.filter(l => spec.of.some(suffix => String(l.id).endsWith(suffix)));
+            const layer = labelLayerOf(label, typeLayers[0]['source-layer'], kind, labelZoomRange(label, drawn), key, typeScope);
+            if (layer) layers.push(layer);
+        });
+    });
+    return layers;
 }
 
 // ─── Browser-only helpers ────────────────────────────────────────────────────────────────────────────────────────────
@@ -1214,6 +1362,7 @@ export function createTileSet(state, key, styleUrl, tokenScope) {
         hiddenTileIds: [],          // setHiddenTileFeatures: ids whose tile copy is filtered out (XD01-436)
         scopePlan: null,            // compileTileSetScope of the map's Project layer scope for this set (XD01-503)
         scopeApplied: null,         // { paint, layout }: layer id → the properties the scope set on it, to restore
+        labelLayers: [],            // the symbol layers of the scope's labels on the map, as compiled (XD01-505)
         styleLoad: null,
         unauthorizedRetry: false,
         lastUnauthorizedRefresh: 0,
@@ -1235,6 +1384,8 @@ function createSiloTileSet(state, key, styleUrl) {
 
 function removeTileStyle(state, set) {
     const map = state.map;
+    set.labelLayers.forEach(layer => { if (map.getLayer(layer.id)) map.removeLayer(layer.id); });
+    set.labelLayers = [];
     set.tileLayers.forEach(layer => { if (map.getLayer(layer.id)) map.removeLayer(layer.id); });
     set.tileLayers = [];
     Object.keys(set.tileStyle?.sources || {}).forEach(id => { if (map.getSource(id)) map.removeSource(id); });
@@ -1489,7 +1640,7 @@ function applyVisibility(state) {
     const map = state.map;
     const hidden = hiddenTypes(state);
     state.featureLayers.forEach(def => { if (map.getLayer(def.id)) map.setFilter(def.id, featureFilter(state, def)); });
-    state.tileSets.forEach(set => set.tileLayers.forEach(layer => {
+    state.tileSets.forEach(set => set.tileLayers.concat(set.labelLayers).forEach(layer => {
         if (!map.getLayer(layer.id)) return;
         map.setLayoutProperty(layer.id, 'visibility', isTileLayerOff(set, layer, hidden) ? 'none' : 'visible');
     }));
@@ -1503,13 +1654,16 @@ function idTileLayers(set) {
 
 /**
  * Filters the tile copies of setHiddenTileFeatures' ids out of a set's vector tile layers (XD01-436), over the style's
- * own filter and the hidden rules and classes of the set's Project layer scope (XD01-503).
+ * own filter and the hidden rules and classes of the set's Project layer scope (XD01-503) — their labels too (XD01-505).
  */
 function applyTileMask(state, set) {
     const map = state.map;
     idTileLayers(set).forEach(layer => {
         const scoped = combineFilters(layer.filter, set.scopePlan?.layers.get(layer.id)?.filter);
         if (map.getLayer(layer.id)) map.setFilter(layer.id, withoutHiddenIds(scoped, set.hiddenTileIds));
+    });
+    set.labelLayers.forEach(layer => {
+        if (map.getLayer(layer.id)) map.setFilter(layer.id, withoutHiddenIds(layer.filter, set.hiddenTileIds));
     });
 }
 
@@ -1539,9 +1693,42 @@ function applyTileLayerOrder(state, order) {
 }
 
 /**
+ * Puts a set's label layers (compileTileSetScope's `labels`, XD01-505) on the map: a layer the previous scope drew the
+ * same is kept, a changed or dropped one removed, a new one added — then every set's labels are raised over the tile
+ * layers (just under the overlay), so a rebuilt set's layers never cover another set's labels.
+ */
+function applyLabelLayers(state, set, labels) {
+    const map = state.map;
+    const next = new Map(labels.map(layer => [layer.id, JSON.stringify(layer)]));
+    const kept = new Set();
+    set.labelLayers.forEach(layer => {
+        if (next.get(layer.id) === JSON.stringify(layer) && map.getLayer(layer.id)) { kept.add(layer.id); return; }
+        if (map.getLayer(layer.id)) map.removeLayer(layer.id);
+    });
+    labels.forEach(layer => {
+        if (!kept.has(layer.id) && !map.getLayer(layer.id)) map.addLayer(JSON.parse(JSON.stringify(layer)), firstOverlayLayer());
+    });
+    set.labelLayers = labels;
+    raiseLabelLayers(state);
+}
+
+/** Moves every set's label layers (kernel first) right under the overlay, unless they already are there in that order. */
+function raiseLabelLayers(state) {
+    const map = state.map;
+    const ids = [];
+    state.tileSets.forEach(set => set.labelLayers.forEach(layer => { if (map.getLayer(layer.id)) ids.push(layer.id); }));
+    if (ids.length === 0) return;
+    const order = typeof map.getLayersOrder === 'function' ? map.getLayersOrder() : (map.getStyle()?.layers || []).map(l => l.id);
+    const overlay = order.indexOf(firstOverlayLayer());
+    if (overlay >= ids.length && JSON.stringify(order.slice(overlay - ids.length, overlay)) === JSON.stringify(ids)) return;
+    ids.forEach(id => map.moveLayer(id, firstOverlayLayer()));
+}
+
+/**
  * Applies the map's Project layer scope to one tile set (state.layerScope, by its key): compiled from the style's own
  * layers, it restores whatever the previous scope set and this one no longer does, then sets its paint, layout, order,
- * filters and hidden types, and registers its unselectable features for hitTest. Called again for a rebuilt style.
+ * filters and hidden types, registers its unselectable features for hitTest and puts its labels' symbol layers on the
+ * map (XD01-505). Called again for a rebuilt style.
  */
 function applyLayerScope(state, set) {
     const map = state.map;
@@ -1558,6 +1745,7 @@ function applyLayerScope(state, set) {
     if (plan.unselectable) state.unselectablePredicates.set(set.key, plan.unselectable);
     else state.unselectablePredicates.delete(set.key);
     applyTileLayerOrder(state, plan.order);
+    applyLabelLayers(state, set, plan.labels);
     applyVisibility(state);
     applyTileMask(state, set);
     applyStates(state);
@@ -1861,7 +2049,7 @@ function unbindSelectionInput(state) {
 function baseStyle(options) {
     const tiles = Array.isArray(options?.basemapTiles) ? options.basemapTiles
         : ['https://a.tile.openstreetmap.org/{z}/{x}/{y}.png', 'https://b.tile.openstreetmap.org/{z}/{x}/{y}.png', 'https://c.tile.openstreetmap.org/{z}/{x}/{y}.png'];
-    const style = { version: 8, sources: {}, layers: [] };
+    const style = { version: 8, glyphs: glyphsUrlFor(document.baseURI), sources: {}, layers: [] };   // labels, XD01-505
     if (tiles.length) {
         style.sources.osm = {
             type: 'raster', tiles, tileSize: 256, maxzoom: 19,
