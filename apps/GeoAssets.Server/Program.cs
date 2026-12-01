@@ -247,6 +247,9 @@ app.UseGeoAssetsAuthentication();
 // After authorization, before the modules' middleware warms the caller's organization catalog (XD01-471, XD01-492).
 app.UseCallerMembershipOrganization(app.Configuration);
 
+// A feature write whose id or asset type id the store can't hold (XD01-498) is 400 feature.invalid-id, not a 500.
+app.UseFeatureIdentifierTranslation();
+
 // Module middleware, after authentication (XD01-359) — e.g. PostgresSpatialModule loads the
 // caller's organization's asset catalog before its endpoint runs (XD01-338).
 app.UseGeoAssetsModules();

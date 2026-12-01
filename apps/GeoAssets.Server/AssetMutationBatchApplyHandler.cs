@@ -156,7 +156,8 @@ public sealed partial class AssetMutationBatchApplyHandler : IIntegrationEventHa
         {
             AssetMutationFeatureNotFoundException missing => (AssetMutationBatchRejectionCodes.FeatureNotFound, (IReadOnlyList<string>)[missing.FeatureId]),
             KeyNotFoundException => (AssetMutationBatchRejectionCodes.FeatureNotFound, []),
-            GeoFeatureAttributeValidationException or GeoFeatureGeometryMismatchException => (AssetMutationBatchRejectionCodes.ValidationFailed, []),
+            GeoFeatureAttributeValidationException or GeoFeatureGeometryMismatchException or GeoFeatureIdentifierException
+                => (AssetMutationBatchRejectionCodes.ValidationFailed, []),
             NotSupportedException => (AssetMutationBatchRejectionCodes.Unsupported, []),
             _ => (AssetMutationBatchRejectionCodes.InvalidBatch, []),
         };

@@ -345,6 +345,7 @@ public sealed partial class PostgresAssetProvider : IAssetProvider, ISyncProvide
     public void Add(GeoFeature feature)
     {
         ArgumentNullException.ThrowIfNull(feature);
+        GeoFeatureIdentifiers.EnsureValid(feature);
         StampOrganization(feature);
         var row = GeoEntityRowMapper.MapToRow(feature);
         _db.GeoEntities.Add(row);
@@ -359,6 +360,7 @@ public sealed partial class PostgresAssetProvider : IAssetProvider, ISyncProvide
     public void Update(GeoFeature feature)
     {
         ArgumentNullException.ThrowIfNull(feature);
+        GeoFeatureIdentifiers.EnsureValid(feature);
         RefuseRowsOfAnotherOrganization([feature.Id]);
         StampOrganization(feature);
         feature.Properties.UpdatedAt = _timeProvider.GetUtcNow().UtcDateTime;
@@ -379,6 +381,7 @@ public sealed partial class PostgresAssetProvider : IAssetProvider, ISyncProvide
     public void AddRange(IEnumerable<GeoFeature> features)
     {
         var list = features.ToList();
+        GeoFeatureIdentifiers.EnsureValid(list);
         var ids = list.Select(f => f.Id).ToList();
         RefuseRowsOfAnotherOrganization(ids);
         foreach (var f in list)
@@ -434,6 +437,7 @@ public sealed partial class PostgresAssetProvider : IAssetProvider, ISyncProvide
     {
         ArgumentNullException.ThrowIfNull(features);
         var list = features.ToList();
+        GeoFeatureIdentifiers.EnsureValid(list);
         RefuseRowsOfAnotherOrganization([.. list.Select(f => f.Id)]);
         var removed = _db.GeoEntities.ToList();
         _db.GeoEntities.RemoveRange(removed);

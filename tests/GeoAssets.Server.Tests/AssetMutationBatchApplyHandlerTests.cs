@@ -169,6 +169,8 @@ public sealed class AssetMutationBatchApplyHandlerTests : IDisposable
         { new KeyNotFoundException("Layer not found."), AssetMutationBatchRejectionCodes.FeatureNotFound, [] },
         { new GeoFeatureAttributeValidationException(Guid.NewGuid(), ["plate is required"]), AssetMutationBatchRejectionCodes.ValidationFailed, [] },
         { new GeoFeatureGeometryMismatchException(Guid.NewGuid(), GeometryType.Point, GeometryType.Polygon), AssetMutationBatchRejectionCodes.ValidationFailed, [] },
+        { new GeoFeatureIdentifierException("id", 40), AssetMutationBatchRejectionCodes.ValidationFailed, [] },
+        { new GeoFeatureIdentifierException("assetTypeId", 37), AssetMutationBatchRejectionCodes.ValidationFailed, [] },
         { new NotSupportedException("Mutation kind not supported."), AssetMutationBatchRejectionCodes.Unsupported, [] },
         { new MalformedBatchException("The batch is malformed."), AssetMutationBatchRejectionCodes.InvalidBatch, [] },
     };
