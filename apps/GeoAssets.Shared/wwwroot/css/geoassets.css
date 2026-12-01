@@ -425,8 +425,9 @@ html, body {
     filter: grayscale(1);
 }
 
-/* Point marker shapes (XD01-509): geoassets.js draws a built-in shape as an inline <svg> in an L.divIcon — no box of
-   Leaflet's own around it; a feature state recolours the shape itself (the ring above stays for icons). */
+/* Point marker shapes (XD01-509): geoassets.js draws a built-in shape (a <polygon>) or a Project shape (a <path>, XD01-511)
+   as an inline <svg> in an L.divIcon — no box of Leaflet's own around it; a feature state recolours the shape itself (the
+   ring above stays for icons). */
 .leaflet-marker-icon.geoassets-marker-icon {
     background: none;
     border: 0;
@@ -435,11 +436,11 @@ html, body {
     display: block;
     overflow: visible;
 }
-.leaflet-marker-icon.geoassets-state-selected .geoassets-marker-shape polygon,
-.leaflet-marker-icon.geoassets-state-highlighted .geoassets-marker-shape polygon,
-.leaflet-marker-icon.geoassets-state-conflict .geoassets-marker-shape polygon,
-.leaflet-marker-icon.geoassets-state-pending .geoassets-marker-shape polygon,
-.leaflet-marker-icon.geoassets-state-done .geoassets-marker-shape polygon {
+.leaflet-marker-icon.geoassets-state-selected .geoassets-marker-shape :is(polygon, path),
+.leaflet-marker-icon.geoassets-state-highlighted .geoassets-marker-shape :is(polygon, path),
+.leaflet-marker-icon.geoassets-state-conflict .geoassets-marker-shape :is(polygon, path),
+.leaflet-marker-icon.geoassets-state-pending .geoassets-marker-shape :is(polygon, path),
+.leaflet-marker-icon.geoassets-state-done .geoassets-marker-shape :is(polygon, path) {
     fill: var(--map-state-color);
     stroke: var(--map-state-color);
 }
@@ -2414,6 +2415,58 @@ textarea.form-control { resize: vertical; min-height: 70px; }
 .marker-shape-picker { align-items: center; }
 
 .marker-shape-option { display: inline-flex; align-items: center; justify-content: center; padding: 4px 6px; }
+
+/* Project shapes (XD01-511): the picker's "Project shapes" group, the Shapes tab of the Layers panel and the shape editor. */
+.marker-shape-group-label { align-self: center; margin-right: 6px; font-size: 0.75rem; color: var(--text-secondary); }
+
+.marker-shape-library-list { display: flex; flex-direction: column; gap: 4px; margin-bottom: 8px; }
+
+.marker-shape-library-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 4px 6px;
+    border: 1px solid var(--panel-border);
+    border-radius: 6px;
+}
+
+.marker-shape-library-preview { flex: none; color: var(--accent); }
+
+.marker-shape-library-text { flex: 1; min-width: 0; }
+
+.marker-shape-library-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.marker-shape-editor {
+    width: min(440px, calc(100vw - 32px));
+    max-height: calc(100vh - 32px);
+    overflow-y: auto;
+    font-size: 0.87rem;
+    --marker-shape-preview-light-bg: #eff1f5;
+    --marker-shape-preview-light-fg: #1e66f5;
+    --marker-shape-preview-dark-bg: #1e1e2e;
+    --marker-shape-preview-dark-fg: #89b4fa;
+}
+
+.marker-shape-editor:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.marker-shape-editor-code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.8rem; }
+
+.marker-shape-editor-preview { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 8px 0; }
+
+.marker-shape-editor-tile {
+    display: flex;
+    align-items: center;
+    justify-content: space-evenly;
+    min-height: 48px;
+    border: 1px solid var(--panel-border);
+    border-radius: 6px;
+}
+
+.marker-shape-editor-light { background: var(--marker-shape-preview-light-bg); color: var(--marker-shape-preview-light-fg); }
+
+.marker-shape-editor-dark { background: var(--marker-shape-preview-dark-bg); color: var(--marker-shape-preview-dark-fg); }
+
+.marker-shape-editor-error { color: var(--danger); font-size: 0.8rem; }
 
 .marker-icon-preview { margin-top: 6px; }
 

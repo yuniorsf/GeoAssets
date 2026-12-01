@@ -1,4 +1,5 @@
 using System.Globalization;
+using GeoAssets.Core.MarkerOutlines;
 using GeoAssets.Core.Models;
 
 namespace GeoAssets.Shared.Services.LayerScope;
@@ -12,9 +13,14 @@ namespace GeoAssets.Shared.Services.LayerScope;
 /// markers (<see cref="MapLibreTileSetScope.Markers"/>) of its asset types that aren't all circles — with or without a scope.
 /// Since XD01-512 each set also names the custom attributes its vector tiles are asked for (<see cref="MapLibreTileSetScope.Properties"/>,
 /// <see cref="PropertiesOf"/>), so its labels and classifications read them from the tiles.
+/// Since XD01-511 the map also gets, once, the Project shapes its overrides draw (<see cref="MarkerSymbols"/>), whatever
+/// tile set they are drawn on.
 /// </summary>
 public sealed record MapLibreLayerScope(IReadOnlyList<MapLibreTileSetScope> TileSets)
 {
+    /// <summary>The Project shapes (XD01-511) some style override of the scope draws (<see cref="SymbolsOf"/>), each once.</summary>
+    public IReadOnlyList<MapLibreMarkerSymbol> MarkerSymbols { get; init; } = [];
+
     /// <summary>
     /// The payload of <paramref name="scope"/>; <c>null</c> for no scope. <paramref name="catalogOf"/> answers, for a tenant
     /// domain (null = the kernel's) and an asset type, that type's rules and the layers they name — null when no provider
@@ -69,7 +75,28 @@ public sealed record MapLibreLayerScope(IReadOnlyList<MapLibreTileSetScope> Tile
             });
         }
 
-        return new MapLibreLayerScope(sets);
+        return new MapLibreLayerScope(sets) { MarkerSymbols = SymbolsOf(scope) };
+    }
+
+    /// <summary>
+    /// The shapes of <paramref name="scope"/>'s library (XD01-511) that one of its style overrides draws — asset types' or
+    /// rules', any tenant — with a readable outline, in the library's order; a reference to a missing one is left out (a circle).
+    /// </summary>
+    public static IReadOnlyList<MapLibreMarkerSymbol> SymbolsOf(ProjectLayerScope? scope)
+    {
+        if (scope is null || scope.MarkerSymbols.Count == 0) return [];
+        var used = scope.Overrides.Select(o => o.Style)
+            .Concat(scope.RuleOverrides.Select(o => o.StyleOverride))
+            .Where(s => s is { MarkerShape: MarkerShape.Custom, MarkerSymbolId: not null })
+            .Select(s => s!.MarkerSymbolId!.Value)
+            .ToHashSet();
+        var seen = new HashSet<Guid>();
+        return
+        [
+            .. scope.MarkerSymbols
+                .Where(s => used.Contains(s.Id) && seen.Add(s.Id) && ProjectMarkerSymbols.IsDrawable(s.Outline))
+                .Select(s => new MapLibreMarkerSymbol(IdOf(s.Id), SvgPathOutline.VersionOf(s.Outline), s.Outline, s.Anchor == MarkerSymbolAnchor.Bottom ? "bottom" : null)),
+        ];
     }
 
     /// <summary>

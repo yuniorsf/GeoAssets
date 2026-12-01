@@ -23,7 +23,7 @@
 
 <h3 class="style-section-title">@L["layerStyle.assetTypeStyle"]</h3>
 <LayerStyleFields Style="Draft.LayerStyle" Base="TypeBase" Geometry="Geometry" AttributeKeys="AttributeKeys"
-                  TileAttributes="TileAttributes" IdPrefix="style-type" OnChanged="OnChanged" />
+                  TileAttributes="TileAttributes" MarkerSymbols="Draft.MarkerSymbols" IdPrefix="style-type" OnChanged="OnChanged" />
 
 <h3 class="style-section-title">@L["layerStyle.rules"]</h3>
 @if (Draft.Rules.Count == 0)
@@ -63,7 +63,8 @@ else
                 {
                     <div class="card-body style-rule-body" id="@($"style-rule-{rule.RuleId:N}")">
                         <LayerStyleFields Style="rule.Style" Base="LayerStylePreview.RuleBase(Source, Draft, rule)" Geometry="Geometry"
-                                          AttributeKeys="AttributeKeys" TileAttributes="TileAttributes" IdPrefix="@($"style-rule-{rule.RuleId:N}")" OnChanged="OnChanged" />
+                                          AttributeKeys="AttributeKeys" TileAttributes="TileAttributes" MarkerSymbols="Draft.MarkerSymbols"
+                                          IdPrefix="@($"style-rule-{rule.RuleId:N}")" OnChanged="OnChanged" />
                     </div>
                 }
             </li>

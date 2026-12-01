@@ -5,7 +5,7 @@
     @foreach (var shape in MarkerShapes.All)
     {
         var name = MarkerShapes.Name(shape);
-        var selected = Shown == shape;
+        var selected = ShownSymbol is null && Shown == shape;
         <button type="button" role="radio" id="@IdPrefix-shape-@name" aria-checked="@(selected ? "true" : "false")"
                 class="btn marker-shape-option @(selected ? "btn-primary" : "btn-outline-secondary")"
                 title="@L["layerStyle.markerShape." + name]" aria-label="@L["layerStyle.markerShape." + name]"
@@ -33,3 +33,37 @@
                 title="@L["layerStyle.inherit"]" aria-label="@L["layerStyle.inherit"]" @onclick="() => Pick(null)">↺</button>
     }
 </div>
+
+@if (ProjectShapes is not null)
+{
+    <div class="marker-shape-picker marker-shape-project btn-group btn-group-sm flex-wrap mt-1" role="radiogroup"
+         id="@IdPrefix-project-shapes" aria-label="@L["layerStyle.markerShape.projectShapes"]">
+        <span class="marker-shape-group-label" aria-hidden="true">@L["layerStyle.markerShape.projectShapes"]</span>
+        @foreach (var symbol in ProjectShapes)
+        {
+            var selected = ShownSymbol == symbol.Id;
+            <button type="button" role="radio" id="@IdPrefix-shape-custom-@symbol.Id.ToString("N")" aria-checked="@(selected ? "true" : "false")"
+                    class="btn marker-shape-option @(selected ? "btn-primary" : "btn-outline-secondary")"
+                    title="@symbol.Name" aria-label="@symbol.Name" @onclick="() => PickSymbol(symbol.Id)">
+                <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false">
+                    @if (MarkerShapeOutlines.CustomPath(symbol.Outline, 8, 8, 6.5) is { } d)
+                    {
+                        <path d="@d" fill-rule="evenodd" fill="currentColor" />
+                    }
+                </svg>
+            </button>
+        }
+        @if (CanEditShapes)
+        {
+            <button type="button" class="btn btn-outline-secondary marker-shape-option" id="@IdPrefix-shape-new"
+                    title="@L["layerStyle.markerShape.newShape"]" aria-label="@L["layerStyle.markerShape.newShape"]"
+                    disabled="@(ProjectShapes.Count >= ProjectMarkerSymbol.MaxPerProject)" @onclick="() => _editing = true">＋</button>
+        }
+    </div>
+}
+
+@if (_editing)
+{
+    <MarkerShapeEditorDialog IdPrefix="@($"{IdPrefix}-shape-editor")" LibraryCount="@(ProjectShapes?.Count ?? 0)"
+                             OnSave="SaveNewShapeAsync" OnCancel="() => _editing = false" />
+}

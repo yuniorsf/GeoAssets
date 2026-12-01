@@ -30,12 +30,12 @@ public class ProjectSchemaMigratorTests
     [Fact]
     public void Migrate_NoRegisteredStepForRequestedUpgrade_Throws()
     {
-        // 1 → 2 is registered since XD01-501; 2 → 3 is the next unregistered step.
+        // 1 → 2 is registered since XD01-501, 2 → 3 since XD01-511; 3 → 4 is the next unregistered step.
         var payload = JsonNode.Parse("""{"name":"unchanged"}""")!;
 
-        var act = () => ProjectSchemaMigrator.Migrate(payload, 2, 3);
+        var act = () => ProjectSchemaMigrator.Migrate(payload, 3, 4);
 
         act.Should().Throw<InvalidOperationException>()
-            .WithMessage("*version 2*");
+            .WithMessage("*version 3*");
     }
 }

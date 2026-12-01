@@ -1,4 +1,5 @@
 using System.Globalization;
+using GeoAssets.Core.MarkerOutlines;
 using GeoAssets.Core.Models;
 
 namespace GeoAssets.Shared.Services;
@@ -30,6 +31,21 @@ public static class MarkerShapeOutlines
         Outlines.TryGetValue(shape, out var outline)
             ? string.Join(' ', outline.Select(p => $"{Number(cx + (p.X * radius))},{Number(cy + (p.Y * radius))}"))
             : null;
+
+    /// <summary>The SVG path data of a built-in shape's unit outline (XD01-511, the shape editor's templates); <c>null</c> for
+    /// a shape without one.</summary>
+    public static string? Path(MarkerShape shape) =>
+        Outlines.TryGetValue(shape, out var outline)
+            ? "M " + string.Join(" L ", outline.Select(p => $"{Number(p.X)} {Number(p.Y)}")) + " Z"
+            : null;
+
+    /// <summary>
+    /// The SVG path data of a Project shape's normalized <paramref name="outline"/> (XD01-511) scaled by
+    /// <paramref name="radius"/> around (<paramref name="cx"/>, <paramref name="cy"/>) — drawn with <c>fill-rule="evenodd"</c>;
+    /// <c>null</c> for no readable outline.
+    /// </summary>
+    public static string? CustomPath(string? outline, double cx, double cy, double radius) =>
+        SvgPathOutline.Scaled(outline, cx, cy, radius);
 
     private static (double X, double Y)[] Star()
     {

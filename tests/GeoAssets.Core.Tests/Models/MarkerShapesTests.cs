@@ -50,7 +50,7 @@ public sealed class MarkerShapesTests
         MarkerShapes.All.Should().Equal(
             MarkerShape.Circle, MarkerShape.Square, MarkerShape.Triangle, MarkerShape.Diamond,
             MarkerShape.Star, MarkerShape.Cross, MarkerShape.Icon);
-        MarkerShapes.All.Should().BeEquivalentTo(Enum.GetValues<MarkerShape>());
+        MarkerShapes.All.Should().BeEquivalentTo(Enum.GetValues<MarkerShape>().Where(s => s != MarkerShape.Custom), "Custom (XD01-511) is a Project's shape, not a picker entry");
     }
 
     [Theory]

@@ -24,6 +24,7 @@ public sealed class LayerStyleDraft
     {
         TenantDomain = tenantDomain;
         AssetTypeId = assetTypeId;
+        MarkerSymbols = [];
         LayerStyle = layerStyle;
         Rules = rules;
         Classification = classification;
@@ -48,6 +49,16 @@ public sealed class LayerStyleDraft
 
     /// <summary>Its label settings, edited in place (kept in the scope when enabled or when the scope had them).</summary>
     public ProjectLabelConfig Label { get; }
+
+    /// <summary>
+    /// The Project's marker shape library (XD01-511) the previews and pickers read — the scope's when the draft was made,
+    /// refreshed by the drawer when the library changes. Read only: <see cref="MergeInto"/> keeps the scope's own library.
+    /// </summary>
+    public IReadOnlyList<ProjectMarkerSymbol> MarkerSymbols { get; set; }
+
+    /// <summary>Whether the draft draws a Project shape (XD01-511) — what Promote leaves as the Project's override.</summary>
+    public bool UsesProjectShapes =>
+        LayerStyleOverrides.UsesProjectShape(LayerStyle) || Rules.Exists(r => LayerStyleOverrides.UsesProjectShape(r.Style));
 
     /// <summary>
     /// The draft of <paramref name="assetTypeId"/> as served by <paramref name="tenantDomain"/> in <paramref name="scope"/>
@@ -80,7 +91,10 @@ public sealed class LayerStyleDraft
             LayerStyleOverrides.Copy(layer?.Style),
             rules,
             LayerLegendTreeBuilder.FindClassification(copy, tenant, assetTypeId),
-            label);
+            label)
+        {
+            MarkerSymbols = copy.MarkerSymbols,
+        };
     }
 
     /// <summary>

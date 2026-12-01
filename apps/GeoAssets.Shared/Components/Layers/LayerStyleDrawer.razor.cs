@@ -21,7 +21,8 @@ namespace GeoAssets.Shared.Components.Layers;
 /// the working copy is dropped and the map draws the current scope again), Apply (<see cref="LayerScopeWorkspace.Apply"/>:
 /// the open Project's scope — dirty, saved by Save/autosave — else the session-only one) and, for a user who may write the
 /// catalog (<see cref="LayerCatalogPromotion.RequiredPermissions"/>) on a writable source, Promote to global catalog
-/// (<see cref="LayerCatalogPromotion"/> through <see cref="ILayerCatalogWriter"/>, then the rest applied as Apply does).
+/// (<see cref="LayerCatalogPromotion"/> through <see cref="ILayerCatalogWriter"/>, then the rest applied as Apply does) — a
+/// Project shape (XD01-511) stays the Project's override, as its confirmation says (<c>layer-style-promote-project-shapes</c>).
 /// </summary>
 public partial class LayerStyleDrawer
 {
@@ -187,9 +188,11 @@ public partial class LayerStyleDrawer
         else Workspace.ClearPreview();
     }
 
-    // The legend changed the scope meanwhile (Apply drops the preview): preview the draft over the new scope.
+    // The legend changed the scope meanwhile (Apply drops the preview): preview the draft over the new scope — with its
+    // marker shape library (XD01-511: a shape made from the picker is applied at once).
     private void OnScopeChanged(object? sender, EventArgs e) => _ = InvokeAsync(() =>
     {
+        if (_draft is not null) _draft.MarkerSymbols = Workspace.Current?.MarkerSymbols ?? [];
         RefreshTileAttributes();
         Preview();
         StateHasChanged();

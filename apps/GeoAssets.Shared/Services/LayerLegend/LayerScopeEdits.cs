@@ -182,6 +182,40 @@ public static class LayerScopeEdits
         return copy;
     }
 
+    /// <summary>
+    /// Adds <paramref name="symbol"/> to the Project's marker shape library (XD01-511), or replaces the shape of the same id
+    /// in place (a rename, or a new outline — a new version, so the map draws the new image). Adding a shape to a library
+    /// that already holds <see cref="ProjectMarkerSymbol.MaxPerProject"/> leaves it unchanged (copied).
+    /// </summary>
+    public static ProjectLayerScope UpsertMarkerSymbol(ProjectLayerScope? scope, ProjectMarkerSymbol symbol)
+    {
+        ArgumentNullException.ThrowIfNull(symbol);
+        var copy = Clone(scope);
+        var stored = Clone(new ProjectLayerScope { MarkerSymbols = [symbol] }).MarkerSymbols[0];
+        var index = copy.MarkerSymbols.FindIndex(s => s.Id == symbol.Id);
+        if (index >= 0) copy.MarkerSymbols[index] = stored;
+        else if (copy.MarkerSymbols.Count < ProjectMarkerSymbol.MaxPerProject) copy.MarkerSymbols.Add(stored);
+        return copy;
+    }
+
+    /// <summary>
+    /// Removes the shape <paramref name="symbolId"/> from the library (XD01-511); every style override that drew it
+    /// (<see cref="ProjectMarkerSymbols.UsesOf"/>, any tenant) draws a circle instead.
+    /// </summary>
+    public static ProjectLayerScope RemoveMarkerSymbol(ProjectLayerScope? scope, Guid symbolId)
+    {
+        var copy = Clone(scope);
+        copy.MarkerSymbols.RemoveAll(s => s.Id == symbolId);
+        foreach (var style in copy.Overrides.Select(o => o.Style).Concat(copy.RuleOverrides.Select(o => o.StyleOverride)))
+        {
+            if (!ProjectMarkerSymbols.Uses(style, symbolId)) continue;
+            style!.MarkerShape = MarkerShape.Circle;
+            style.MarkerSymbolId = null;
+        }
+
+        return copy;
+    }
+
     /// <summary><paramref name="ids"/> with <paramref name="id"/> moved to <paramref name="targetIndex"/>; <c>null</c> without it.</summary>
     internal static List<Guid>? Reordered(List<Guid> ids, Guid id, int targetIndex)
     {

@@ -110,7 +110,7 @@ public class ProjectLayerScopeV2Tests
 
         var restored = JsonSerializer.Deserialize<Project>(JsonSerializer.Serialize(original, options), options)!;
 
-        restored.SchemaVersion.Should().Be(2);
+        restored.SchemaVersion.Should().Be(3);
         restored.LayerScope.Should().BeEquivalentTo(original.LayerScope, o => o.WithStrictOrdering());
     }
 

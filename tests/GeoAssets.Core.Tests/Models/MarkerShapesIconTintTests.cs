@@ -178,5 +178,5 @@ public sealed class MarkerShapesIconTintTests
 
     [Fact]
     public void TheSchemaVersion_IsUnchanged_ByTheTint() =>
-        Project.CurrentSchemaVersion.Should().Be(2, "IconTint is an optional member of schema v2, no migration step");
+        Project.CurrentSchemaVersion.Should().Be(3, "IconTint is an optional member of schema v2, no migration step of its own (v3 is XD01-511's marker shape library)");
 }

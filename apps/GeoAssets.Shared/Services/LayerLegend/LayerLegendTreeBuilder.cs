@@ -57,7 +57,7 @@ public static class LayerLegendTreeBuilder
         AssetType type, LayerLegendSourceInput source, string? tenant, ProjectLayerScope? scope)
     {
         var layerOverride = FindLayerOverride(scope, tenant, type.Id);
-        var swatch = LayerLegendSwatches.Overlay(LayerLegendSwatches.ForAssetType(type, source.Layers), layerOverride?.Style);
+        var swatch = LayerLegendSwatches.Overlay(LayerLegendSwatches.ForAssetType(type, source.Layers), layerOverride?.Style, scope?.MarkerSymbols);
         var rules = source.Rules
             .Where(r => r.AssetTypeId == type.Id)
             .Select((rule, index) => (Node: BuildRule(rule, type, source, tenant, scope, swatch), Rule: rule, Index: index))
@@ -91,7 +91,7 @@ public static class LayerLegendTreeBuilder
         var layerOverride = FindLayerOverride(scope, tenant, rule.AssetTypeId);
         var baseSwatch = LayerLegendSwatches.ForRule(rule, source.Layers, typeSwatch, type);
         var swatch = LayerLegendSwatches.Overlay(
-            LayerLegendSwatches.Overlay(baseSwatch, layerOverride?.Style), ruleOverride?.StyleOverride);
+            LayerLegendSwatches.Overlay(baseSwatch, layerOverride?.Style, scope?.MarkerSymbols), ruleOverride?.StyleOverride, scope?.MarkerSymbols);
         if (swatch.Geometry is null) swatch = swatch with { Geometry = typeSwatch.Geometry };
 
         return new LayerLegendRuleNode(

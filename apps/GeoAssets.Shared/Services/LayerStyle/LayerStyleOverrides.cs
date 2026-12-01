@@ -20,6 +20,7 @@ public static class LayerStyleOverrides
                 DashArray = style.DashArray,
                 IconUrl = style.IconUrl,
                 MarkerShape = style.MarkerShape,
+                MarkerSymbolId = style.MarkerSymbolId,
                 IconTint = style.IconTint,
                 OffsetX = style.OffsetX,
                 OffsetY = style.OffsetY,
@@ -31,7 +32,7 @@ public static class LayerStyleOverrides
     /// <summary>
     /// <paramref name="style"/> as it is stored: a copy with blank colors, icon and rotation field read as inherited, or
     /// <c>null</c> when it changes nothing (<see cref="LayerLegendSwatches.Changes"/>). A blank dash pattern stays — it means
-    /// "solid" over a dashed layer.
+    /// "solid" over a dashed layer. A Project shape id (XD01-511) is kept only with <see cref="MarkerShape.Custom"/>.
     /// </summary>
     public static ProjectStyleOverride? Normalize(ProjectStyleOverride? style)
     {
@@ -42,6 +43,7 @@ public static class LayerStyleOverrides
         copy.IconUrl = NonBlank(copy.IconUrl);
         copy.RotationField = NonBlank(copy.RotationField);
         copy.DashArray = copy.DashArray?.Trim();
+        if (copy.MarkerShape != MarkerShape.Custom) copy.MarkerSymbolId = null;
         return LayerLegendSwatches.Changes(copy) ? copy : null;
     }
 
@@ -57,6 +59,7 @@ public static class LayerStyleOverrides
         style.DashArray = null;
         style.IconUrl = null;
         style.MarkerShape = null;
+        style.MarkerSymbolId = null;
         style.IconTint = null;
         style.OffsetX = null;
         style.OffsetY = null;
@@ -66,7 +69,8 @@ public static class LayerStyleOverrides
     }
 
     /// <summary>Clears the members a catalog <see cref="Layer"/> holds (color, fill, weight, radius, dash, icon, marker shape, icon tint) — what a
-    /// promotion to the catalog bakes in; offset and rotation stay (no <see cref="Layer"/> member holds them).</summary>
+    /// promotion to the catalog bakes in; offset and rotation stay (no <see cref="Layer"/> member holds them), and so does a
+    /// Project shape (XD01-511: the catalog can't name one — it stays the Project's override).</summary>
     public static void ClearCatalogMembers(ProjectStyleOverride style)
     {
         ArgumentNullException.ThrowIfNull(style);
@@ -77,7 +81,12 @@ public static class LayerStyleOverrides
         style.Radius = null;
         style.DashArray = null;
         style.IconUrl = null;
-        style.MarkerShape = null;
+        if (style.MarkerShape != MarkerShape.Custom)
+        {
+            style.MarkerShape = null;
+            style.MarkerSymbolId = null;
+        }
+
         style.IconTint = null;
     }
 
@@ -86,7 +95,10 @@ public static class LayerStyleOverrides
         style is not null
         && (NonBlank(style.Color) is not null || NonBlank(style.FillColor) is not null || style.FillOpacity is not null
             || style.Weight is not null || style.Radius is not null || style.DashArray is not null
-            || NonBlank(style.IconUrl) is not null || style.MarkerShape is not null || style.IconTint is not null);
+            || NonBlank(style.IconUrl) is not null || MarkerShapes.Catalog(style.MarkerShape) is not null || style.IconTint is not null);
+
+    /// <summary>Whether <paramref name="style"/> draws a Project shape (XD01-511) — a member Promote leaves as the Project's.</summary>
+    public static bool UsesProjectShape(ProjectStyleOverride? style) => style is { MarkerShape: MarkerShape.Custom };
 
     private static string? NonBlank(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 }

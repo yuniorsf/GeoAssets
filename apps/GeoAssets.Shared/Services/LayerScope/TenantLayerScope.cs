@@ -8,18 +8,20 @@ namespace GeoAssets.Shared.Services.LayerScope;
 /// <see cref="ProjectClassificationScheme"/>s by asset type — <c>null</c>/blank the shared kernel's, else a silo's host
 /// name, matched ignoring case. A <see cref="ProjectLayerOverride.LayerId"/> names the map layer the legend lists — the
 /// asset type (the tile style's <c>source-layer</c>), not a style <see cref="Layer"/>. When an id appears twice, the first
-/// entry wins.
+/// entry wins. Its <see cref="MarkerSymbols"/> (XD01-511) are the whole scope's — a Project shape is usable by any tenant.
 /// </summary>
 public sealed class TenantLayerScope
 {
     private TenantLayerScope(
         Dictionary<Guid, ProjectLayerOverride> layers,
         Dictionary<Guid, ProjectRuleOverride> rules,
-        Dictionary<Guid, ProjectClassificationScheme> classifications)
+        Dictionary<Guid, ProjectClassificationScheme> classifications,
+        IReadOnlyList<ProjectMarkerSymbol> markerSymbols)
     {
         Layers = layers;
         Rules = rules;
         Classifications = classifications;
+        MarkerSymbols = markerSymbols;
     }
 
     /// <summary>The layer (asset type) overrides, by asset type id.</summary>
@@ -30,6 +32,9 @@ public sealed class TenantLayerScope
 
     /// <summary>The classifications, by asset type id.</summary>
     public IReadOnlyDictionary<Guid, ProjectClassificationScheme> Classifications { get; }
+
+    /// <summary>The Project's marker shape library (XD01-511, <see cref="ProjectLayerScope.MarkerSymbols"/>).</summary>
+    public IReadOnlyList<ProjectMarkerSymbol> MarkerSymbols { get; }
 
     /// <summary>
     /// The entries of <paramref name="scope"/> for <paramref name="tenantDomain"/>; <c>null</c> when it has none (a
@@ -53,7 +58,7 @@ public sealed class TenantLayerScope
 
         return layers.Count == 0 && rules.Count == 0 && classifications.Count == 0
             ? null
-            : new TenantLayerScope(layers, rules, classifications);
+            : new TenantLayerScope(layers, rules, classifications, scope.MarkerSymbols);
     }
 
     /// <summary>Whether two tenant domains are the same: both blank (the kernel's), or equal ignoring case.</summary>

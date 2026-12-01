@@ -19,6 +19,11 @@ else
         <g transform="@Svg.Transform(Swatch)">
             @switch (Svg.Shape(Swatch))
             {
+                case GeometryType.Point when Marker == MarkerShape.Custom && Svg.CustomPath(Swatch) is { } path:
+                    <path class="legend-swatch-shape" d="@path" fill-rule="evenodd"
+                          fill="@Swatch.Color" fill-opacity="0.85"
+                          stroke="@Swatch.Color" stroke-width="1" stroke-linejoin="round" />
+                    break;
                 case GeometryType.Point when Svg.ShapePoints(Swatch, Marker) is { } points:
                     <polygon class="legend-swatch-shape" points="@points"
                              fill="@Swatch.Color" fill-opacity="0.85"
