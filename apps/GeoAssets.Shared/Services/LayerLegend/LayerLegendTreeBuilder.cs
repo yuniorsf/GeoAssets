@@ -80,7 +80,8 @@ public static class LayerLegendTreeBuilder
             swatch,
             rules,
             scheme,
-            classes);
+            classes,
+            scope?.Labels.Any(l => l.AssetTypeId == type.Id && LayerLegendTenant.Same(l.TenantDomain, tenant)) == true);
     }
 
     private static LayerLegendRuleNode BuildRule(

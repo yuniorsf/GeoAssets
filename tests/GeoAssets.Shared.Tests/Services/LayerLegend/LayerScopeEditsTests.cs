@@ -487,6 +487,24 @@ public sealed class LayerScopeEditsTests
     }
 
     [Fact]
+    public void ResetAssetType_DropsItsLabels_ForThatTenantOnly()
+    {
+        var scope = KernelAndCoelbaScope();
+        scope.Labels.Add(new ProjectLabelConfig { TenantDomain = Coelba, AssetTypeId = TypeA, Enabled = true, TextField = "name" });
+        scope.Labels.Add(new ProjectLabelConfig { TenantDomain = Coelba, AssetTypeId = TypeA, Enabled = false, TextField = "code" });
+        scope.Labels.Add(new ProjectLabelConfig { TenantDomain = null, AssetTypeId = TypeA, Enabled = true, TextField = "name" });
+        scope.Labels.Add(new ProjectLabelConfig { TenantDomain = Coelba, AssetTypeId = RuleA, Enabled = true, TextField = "name" });
+        var before = Snapshot(scope);
+
+        var result = LayerScopeEdits.ResetAssetType(scope, "COELBA.local", TypeA);
+
+        Snapshot(scope).Should().Be(before);
+        result.Labels.Should().HaveCount(2);
+        result.Labels.Should().ContainSingle(l => l.TenantDomain == null && l.AssetTypeId == TypeA);
+        result.Labels.Should().ContainSingle(l => l.AssetTypeId == RuleA, "another asset type's label stays");
+    }
+
+    [Fact]
     public void ResetAssetType_NothingToReset_ReturnsAnEquivalentCopy()
     {
         var scope = KernelAndCoelbaScope();

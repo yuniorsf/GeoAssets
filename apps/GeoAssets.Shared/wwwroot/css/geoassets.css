@@ -2338,7 +2338,8 @@ textarea.form-control { resize: vertical; min-height: 70px; }
 
 .layer-style-drawer:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 
-.layer-style-drawer .nav-link.active { color: var(--accent); }
+/* The drawer renders inside the sidebar's .geo-nav, whose active pill paints --accent behind the label. */
+.layer-style-drawer .nav-link.active { color: var(--accent); background: transparent; box-shadow: inset 0 -2px 0 var(--accent); }
 
 .layer-style-drawer .offcanvas-body { overflow-y: auto; }
 

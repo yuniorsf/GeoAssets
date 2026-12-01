@@ -140,8 +140,8 @@ public static class LayerScopeEdits
     }
 
     /// <summary>
-    /// "Reset to inherited style" of an asset type: drops its style, visibility and selectability overrides, its rules' and its
-    /// classification. Its draw order and its rules' priorities stay (they are the legend's order, not a style); an override
+    /// "Reset to inherited style" of an asset type: drops its style, visibility and selectability overrides, its rules', its
+    /// classification and its label. Its draw order and its rules' priorities stay (they are the legend's order, not a style); an override
     /// left with nothing else is removed.
     /// </summary>
     public static ProjectLayerScope ResetAssetType(ProjectLayerScope? scope, string? tenantDomain, Guid assetTypeId)
@@ -157,6 +157,7 @@ public static class LayerScopeEdits
             ResetRuleOverride(copy, rule);
 
         copy.Classifications.RemoveAll(c => c.AssetTypeId == assetTypeId && LayerLegendTenant.Same(c.TenantDomain, tenantDomain));
+        copy.Labels.RemoveAll(l => l.AssetTypeId == assetTypeId && LayerLegendTenant.Same(l.TenantDomain, tenantDomain));
         return copy;
     }
 
