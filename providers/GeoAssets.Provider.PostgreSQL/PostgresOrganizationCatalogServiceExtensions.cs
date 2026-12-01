@@ -28,7 +28,8 @@ public static class PostgresOrganizationCatalogServiceExtensions
     /// cached whole and how the others are served from PostgreSQL is <see cref="OrganizationCatalogOptions"/> (XD01-449;
     /// bind <see cref="OrganizationCatalogOptions.SectionName"/> to configure it). Each organization's
     /// provider uses <paramref name="connectionString"/>, which must be the shared catalog's database. A
-    /// <see cref="TimeProvider"/> is added when none is registered.
+    /// <see cref="TimeProvider"/> is added when none is registered. The organizations' providers announce their committed
+    /// feature writes to the other kernel replicas when the host registers a <see cref="FeatureWriteAnnouncer"/> (XD01-508).
     /// </summary>
     /// <exception cref="InvalidOperationException">No singleton <see cref="IAssetProvider"/> is registered.</exception>
     public static IServiceCollection AddPostgresOrganizationAssetCatalogs(
@@ -53,7 +54,8 @@ public static class PostgresOrganizationCatalogServiceExtensions
             sp.GetRequiredService<ILoggerFactory>(),
             sp.GetRequiredService<TimeProvider>(),
             sp.GetService<ITileInvalidation>(),
-            sp.GetRequiredService<IOptions<OrganizationCatalogOptions>>().Value));
+            sp.GetRequiredService<IOptions<OrganizationCatalogOptions>>().Value,
+            sp.GetService<FeatureWriteAnnouncer>()));
         services.AddSingleton<IOrganizationCatalogFactory>(sp => sp.GetRequiredService<PostgresOrganizationAssetCatalogs>());
         services.AddScoped(sp => sp.GetRequiredService<IOrganizationCatalogFactory>()
             .GetForOrganization(sp.GetService<ITenantContext>()?.CurrentOrganizationId ?? Guid.Empty));

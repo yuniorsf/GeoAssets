@@ -10,10 +10,11 @@ namespace GeoAssets.Provider.PostgreSQL;
 /// <summary>
 /// Builds <see cref="PostgresAssetProvider"/>s: the host's catalogs through <see cref="PostgresProviderPlugin"/>
 /// (XD01-371), and one-off connections such as the GeoJSON importer's — each reporting its committed feature writes' dirty
-/// tiles to <paramref name="tileInvalidation"/>, when the host has one (XD01-432).
+/// tiles to <paramref name="tileInvalidation"/>, when the host has one (XD01-432), and announcing them to the other kernel
+/// replicas through <paramref name="featureWrites"/>, when the host has one (XD01-508).
 /// </summary>
 public sealed class PostgresProviderFactory(
-    ILoggerFactory loggerFactory, TimeProvider timeProvider, ITileInvalidation? tileInvalidation = null)
+    ILoggerFactory loggerFactory, TimeProvider timeProvider, ITileInvalidation? tileInvalidation = null, FeatureWriteAnnouncer? featureWrites = null)
     : IPostgresProviderFactory
 {
     public IAssetProvider Create(string connectionString)
@@ -30,7 +31,7 @@ public sealed class PostgresProviderFactory(
         // Apply any pending migrations (idempotent)
         db.Database.Migrate();
 
-        return new PostgresAssetProvider(db, options, logger, timeProvider, tileInvalidation);
+        return new PostgresAssetProvider(db, options, logger, timeProvider, tileInvalidation, featureWrites);
     }
 
     /// <summary>
@@ -58,7 +59,7 @@ public sealed class PostgresProviderFactory(
 
         await db.Database.MigrateAsync(ct).ConfigureAwait(false);
 
-        var provider = new PostgresAssetProvider(db, options, logger, timeProvider, tileInvalidation);
+        var provider = new PostgresAssetProvider(db, options, logger, timeProvider, tileInvalidation, featureWrites);
         if (warmCache) await provider.WarmCacheAsync(ct).ConfigureAwait(false);
         return provider;
     }

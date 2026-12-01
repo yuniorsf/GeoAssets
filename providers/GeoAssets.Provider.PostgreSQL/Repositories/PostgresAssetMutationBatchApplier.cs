@@ -41,6 +41,10 @@ namespace GeoAssets.Provider.PostgreSQL.Repositories;
 /// batch's writes changed are handed to it once, after the transaction commits — never for a batch
 /// that rolls back or that was already applied (it writes nothing) — and its failure never fails the
 /// batch.</para>
+///
+/// <para><b>Other replicas (XD01-508).</b> With a <see cref="FeatureWriteAnnouncer"/>, the batch's written features are
+/// announced once, on the batch's connection right before its commit — delivered with it, never for a batch that rolls
+/// back or was already applied — so every other kernel replica re-reads them into its caches.</para>
 /// </summary>
 public sealed class PostgresAssetMutationBatchApplier : IAssetMutationBatchApplier
 {
@@ -48,6 +52,7 @@ public sealed class PostgresAssetMutationBatchApplier : IAssetMutationBatchAppli
     private readonly ILoggerFactory _loggerFactory;
     private readonly TimeProvider _timeProvider;
     private readonly ITileInvalidation? _tileInvalidation;
+    private readonly FeatureWriteAnnouncer? _featureWrites;
 
     /// <param name="dbOptions">
     /// Options for the per-batch contexts. Must not enable a retrying execution strategy: each
@@ -56,11 +61,16 @@ public sealed class PostgresAssetMutationBatchApplier : IAssetMutationBatchAppli
     /// <param name="loggerFactory">Creates the per-batch <see cref="PostgresAssetProvider"/>'s logger.</param>
     /// <param name="timeProvider">Stamps the features' update time and the batch record.</param>
     /// <param name="tileInvalidation">Where a committed batch reports its dirty tiles; <c>null</c> = nowhere.</param>
+    /// <param name="featureWrites">
+    /// Announces each batch's written features to the other kernel replicas, once, inside the batch's transaction
+    /// (XD01-508); <c>null</c> = nothing announced.
+    /// </param>
     public PostgresAssetMutationBatchApplier(
         DbContextOptions<GeoAssetsDbContext> dbOptions,
         ILoggerFactory loggerFactory,
         TimeProvider timeProvider,
-        ITileInvalidation? tileInvalidation = null)
+        ITileInvalidation? tileInvalidation = null,
+        FeatureWriteAnnouncer? featureWrites = null)
     {
         ArgumentNullException.ThrowIfNull(dbOptions);
         ArgumentNullException.ThrowIfNull(loggerFactory);
@@ -70,6 +80,7 @@ public sealed class PostgresAssetMutationBatchApplier : IAssetMutationBatchAppli
         _loggerFactory = loggerFactory;
         _timeProvider = timeProvider;
         _tileInvalidation = tileInvalidation;
+        _featureWrites = featureWrites;
     }
 
     public Task<AssetBatchAppliedEvent> ApplyAsync(AssetMutationBatchRequestedEvent batch, CancellationToken ct)
@@ -110,8 +121,8 @@ public sealed class PostgresAssetMutationBatchApplier : IAssetMutationBatchAppli
         // stay shared.
         var logger = _loggerFactory.CreateLogger<PostgresAssetProvider>();
         var postgres = batch.OrganizationId == Guid.Empty
-            ? new PostgresAssetProvider(db, options, logger, _timeProvider, _tileInvalidation)
-            : new PostgresAssetProvider(db, options, tenant, logger, _timeProvider, _tileInvalidation);
+            ? new PostgresAssetProvider(db, options, logger, _timeProvider, _tileInvalidation, _featureWrites)
+            : new PostgresAssetProvider(db, options, tenant, logger, _timeProvider, _tileInvalidation, _featureWrites);
         // Reads by id through the batch's own transaction, never a load of the organization's whole catalog (XD01-449).
         postgres.ServeFromStoreThroughWriteContext();
         var catalog = new ValidatingAssetProvider(postgres);
@@ -128,6 +139,8 @@ public sealed class PostgresAssetMutationBatchApplier : IAssetMutationBatchAppli
                     .ApplyAsync(batch, ct)
                     .ConfigureAwait(false);
 
+                // Delivered with the commit, never without it (XD01-508); nothing for a batch already applied.
+                await postgres.AnnounceDeferredFeatureWritesAsync(AfterCommitTileInvalidation.MutationBatchWriter, ct).ConfigureAwait(false);
                 await transaction.CommitAsync(ct).ConfigureAwait(false);
                 await postgres.PublishDeferredDirtyTilesAsync(AfterCommitTileInvalidation.MutationBatchWriter).ConfigureAwait(false);
                 return applied;

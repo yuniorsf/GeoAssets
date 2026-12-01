@@ -16,7 +16,8 @@ public sealed partial class PostgresAssetProvider
     /// Re-reads <paramref name="ids"/> through a short-lived context (this provider's scope: its organization's rows, or the
     /// shared ones without one) and brings the whole cache, when loaded, and the by-id cache in line: a feature the
     /// database holds replaces the cached copy (or is added), one it no longer holds is removed. A cache not loaded yet stays
-    /// unloaded; its first read loads it fresh.
+    /// unloaded, and a provider served from PostgreSQL only drops those ids from its by-id cache — neither reads anything
+    /// (XD01-508).
     /// </summary>
     internal async Task RefreshFeaturesAsync(IReadOnlyCollection<string> ids, CancellationToken ct)
     {
@@ -24,6 +25,16 @@ public sealed partial class PostgresAssetProvider
         if (ids.Count == 0) return;
 
         string[] wanted = [.. ids.Distinct(StringComparer.Ordinal)];
+
+        // A whole-cache load under way may have read these rows before their write: it reads again (XD01-508).
+        MarkCacheChanged();
+        if (!HoldsWholeCache)
+        {
+            // Nothing to replace: served from PostgreSQL (only its by-id cache holds copies) or not loaded yet.
+            _byId?.Remove(wanted);
+            return;
+        }
+
         Dictionary<string, Entities.GeoEntityRow> rows;
         var db = NewContext();
         await using (db.ConfigureAwait(false))

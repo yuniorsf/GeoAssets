@@ -49,30 +49,48 @@ public sealed partial class PostgresAssetProvider : IAssetProvider, ISyncProvide
     public event EventHandler? CollectionChanged;
 
     /// <param name="tileInvalidation">Where committed feature writes report their dirty tiles (XD01-432); <c>null</c> = nowhere, nothing tracked.</param>
+    /// <param name="featureWrites">Announces committed feature writes to the other kernel replicas, inside their transactions (XD01-508); <c>null</c> = nothing announced.</param>
     public PostgresAssetProvider(
         GeoAssetsDbContext db,
         DbContextOptions<GeoAssetsDbContext> dbOptions,
         ILogger<PostgresAssetProvider> logger,
         TimeProvider timeProvider,
-        ITileInvalidation? tileInvalidation = null)
+        ITileInvalidation? tileInvalidation = null,
+        FeatureWriteAnnouncer? featureWrites = null)
     {
-        _db           = db;
-        _dbOptions    = dbOptions;
-        _logger       = logger;
-        _timeProvider = timeProvider;
-        _tiles        = AfterCommitTileInvalidation.For(tileInvalidation, logger);
+        _db            = db;
+        _dbOptions     = dbOptions;
+        _logger        = logger;
+        _timeProvider  = timeProvider;
+        _tiles         = AfterCommitTileInvalidation.For(tileInvalidation, logger);
+        _featureWrites = featureWrites;
     }
 
     // ── Cache helpers ──────────────────────────────────────────────────────────
 
     private Dictionary<string, GeoFeature> Cache =>
-        _cache ??= LoadCacheFromDb();
+        Volatile.Read(ref _cache) ?? LoadCacheFromDb();
 
+    /// <summary>
+    /// Reads the whole cache for the read that found none. The rows are kept only when no write or refresh changed the cache
+    /// while they were read (XD01-508: a peer's refresh arriving meanwhile found no cache to update); otherwise they answer
+    /// this read alone and the next one loads again.
+    /// </summary>
     private Dictionary<string, GeoFeature> LoadCacheFromDb()
     {
         var startTimestamp = _timeProvider.GetTimestamp();
+        long seen;
+        lock (_cacheGate)
+            seen = _cacheChanges;
+
         var rows = _db.GeoEntities.AsNoTracking().ToList();
         var cache = rows.Select(MapToFeature).ToDictionary(f => f.Id, StringComparer.Ordinal);
+        lock (_cacheGate)
+        {
+            if (_cacheChanges == seen)
+                _cache = cache;
+        }
+
         var elapsedMs = _timeProvider.GetElapsedTime(startTimestamp).TotalMilliseconds;
         LogCacheLoaded(_logger, rows.Count, elapsedMs);
         return cache;
@@ -81,7 +99,12 @@ public sealed partial class PostgresAssetProvider : IAssetProvider, ISyncProvide
     /// <summary>Drops the whole cache and the by-id entries of <paramref name="ids"/> (all of them when <c>null</c>).</summary>
     private void InvalidateCache(IEnumerable<string>? ids = null)
     {
-        _cache = null;
+        lock (_cacheGate)
+        {
+            _cache = null;
+            _cacheChanges++;
+        }
+
         if (ids is null)
             _byId?.Clear();
         else
@@ -97,20 +120,48 @@ public sealed partial class PostgresAssetProvider : IAssetProvider, ISyncProvide
     /// <see cref="Cache"/> property remain a defensive fallback only, not the primary path, once
     /// this has run (XD01-161).
     /// </summary>
+    /// <remarks>
+    /// The rows read are published only when no write dropped or re-read the cache meanwhile (XD01-508: a reload racing
+    /// this process's own write must not bring back the rows from before it); otherwise they are read again, up to
+    /// <see cref="MaxWarmAttempts"/> times, after which the cache is left dropped for the next read to load.
+    /// </remarks>
     internal async Task WarmCacheAsync(CancellationToken ct = default)
     {
-        var startTimestamp = _timeProvider.GetTimestamp();
-        var db = NewContext();
-        try
+        for (var attempt = 1; ; attempt++)
         {
-            var rows = await db.GeoEntities.AsNoTracking().ToListAsync(ct).ConfigureAwait(false);
-            _cache = rows.Select(MapToFeature).ToDictionary(f => f.Id, StringComparer.Ordinal);
-            var elapsedMs = _timeProvider.GetElapsedTime(startTimestamp).TotalMilliseconds;
-            LogCacheWarmed(_logger, rows.Count, elapsedMs);
-        }
-        finally
-        {
-            await db.DisposeAsync().ConfigureAwait(false);
+            var startTimestamp = _timeProvider.GetTimestamp();
+            long seen;
+            lock (_cacheGate)
+                seen = _cacheChanges;
+
+            List<GeoEntityRow> rows;
+            var db = NewContext();
+            try
+            {
+                rows = await db.GeoEntities.AsNoTracking().ToListAsync(ct).ConfigureAwait(false);
+            }
+            finally
+            {
+                await db.DisposeAsync().ConfigureAwait(false);
+            }
+
+            var loaded = rows.Select(MapToFeature).ToDictionary(f => f.Id, StringComparer.Ordinal);
+            lock (_cacheGate)
+            {
+                if (_cacheChanges == seen)
+                {
+                    _cache = loaded;
+                    var elapsedMs = _timeProvider.GetElapsedTime(startTimestamp).TotalMilliseconds;
+                    LogCacheWarmed(_logger, rows.Count, elapsedMs);
+                    return;
+                }
+
+                if (attempt == MaxWarmAttempts)
+                {
+                    _cache = null;
+                    return;
+                }
+            }
         }
     }
 
@@ -347,10 +398,13 @@ public sealed partial class PostgresAssetProvider : IAssetProvider, ISyncProvide
         ArgumentNullException.ThrowIfNull(feature);
         GeoFeatureIdentifiers.EnsureValid(feature);
         StampOrganization(feature);
-        var row = GeoEntityRowMapper.MapToRow(feature);
-        _db.GeoEntities.Add(row);
-        _db.GeoEntityAttributes.AddRange(GeoEntityRowMapper.MapToAttributeRows(feature));
-        SaveChanges();
+        SaveFeatureChanges(
+            () =>
+            {
+                _db.GeoEntities.Add(GeoEntityRowMapper.MapToRow(feature));
+                _db.GeoEntityAttributes.AddRange(GeoEntityRowMapper.MapToAttributeRows(feature));
+            },
+            WrittenFeatures.Of([feature.Id]));
         PublishDirtyTiles([BoundsOf(feature)]);
         InvalidateCache([feature.Id]);
         FeatureAdded?.Invoke(this, feature);
@@ -371,7 +425,7 @@ public sealed partial class PostgresAssetProvider : IAssetProvider, ISyncProvide
             _db.GeoEntityAttributes.Where(a => a.EntityId == feature.Id).ExecuteDelete();
             _db.GeoEntityAttributes.AddRange(GeoEntityRowMapper.MapToAttributeRows(feature));
             _db.GeoEntities.Update(row);
-        });
+        }, WrittenFeatures.Of([feature.Id]));
         PublishDirtyTiles([.. before, BoundsOf(feature)]);
         InvalidateCache([feature.Id]);
         FeatureUpdated?.Invoke(this, feature);
@@ -404,7 +458,7 @@ public sealed partial class PostgresAssetProvider : IAssetProvider, ISyncProvide
                     _db.GeoEntities.Add(row);
                 _db.GeoEntityAttributes.AddRange(GeoEntityRowMapper.MapToAttributeRows(f));
             }
-        });
+        }, WrittenFeatures.Of(ids));
         PublishDirtyTiles([.. before, .. list.Select(BoundsOf)]);
         InvalidateCache(ids);
         CollectionChanged?.Invoke(this, EventArgs.Empty);
@@ -415,8 +469,7 @@ public sealed partial class PostgresAssetProvider : IAssetProvider, ISyncProvide
         var row = _db.GeoEntities.Find(id);
         if (row is null) return;
         // geo_entity_attribute rows for this id are cleaned up via DB-level FK cascade.
-        _db.GeoEntities.Remove(row);
-        SaveChanges();
+        SaveFeatureChanges(() => _db.GeoEntities.Remove(row), WrittenFeatures.Of([id]));
         PublishDirtyTiles([BoundsOf(row)]);
         InvalidateCache([id]);
         FeatureDeleted?.Invoke(this, id);
@@ -426,8 +479,7 @@ public sealed partial class PostgresAssetProvider : IAssetProvider, ISyncProvide
     public void Clear()
     {
         var removed = _db.GeoEntities.ToList();
-        _db.GeoEntities.RemoveRange(removed);
-        SaveChanges();
+        SaveFeatureChanges(() => _db.GeoEntities.RemoveRange(removed), WrittenFeatures.WholeScope);
         PublishDirtyTiles(removed.Select(BoundsOf));
         InvalidateCache();
         CollectionChanged?.Invoke(this, EventArgs.Empty);
@@ -440,14 +492,19 @@ public sealed partial class PostgresAssetProvider : IAssetProvider, ISyncProvide
         GeoFeatureIdentifiers.EnsureValid(list);
         RefuseRowsOfAnotherOrganization([.. list.Select(f => f.Id)]);
         var removed = _db.GeoEntities.ToList();
-        _db.GeoEntities.RemoveRange(removed);
         foreach (var f in list)
-        {
             StampOrganization(f);
-            _db.GeoEntities.Add(GeoEntityRowMapper.MapToRow(f));
-            _db.GeoEntityAttributes.AddRange(GeoEntityRowMapper.MapToAttributeRows(f));
-        }
-        SaveChanges();
+        SaveFeatureChanges(
+            () =>
+            {
+                _db.GeoEntities.RemoveRange(removed);
+                foreach (var f in list)
+                {
+                    _db.GeoEntities.Add(GeoEntityRowMapper.MapToRow(f));
+                    _db.GeoEntityAttributes.AddRange(GeoEntityRowMapper.MapToAttributeRows(f));
+                }
+            },
+            WrittenFeatures.WholeScope);
         PublishDirtyTiles([.. removed.Select(BoundsOf), .. list.Select(BoundsOf)]);
         InvalidateCache();
         CollectionChanged?.Invoke(this, EventArgs.Empty);
@@ -705,15 +762,17 @@ public sealed partial class PostgresAssetProvider : IAssetProvider, ISyncProvide
     /// Runs <paramref name="stage"/> — which may write directly (<c>ExecuteDelete</c>) as well as
     /// stage tracked changes — and saves, in one transaction, so a failed write leaves every row
     /// as it was (XD01-341). Inside a transaction the context's owner already began (as
-    /// <see cref="PostgresAssetMutationBatchApplier"/> does), that one is used; otherwise one is
+    /// <see cref="PostgresAssetMutationBatchApplier"/> does), that one is used and <paramref name="written"/> is kept
+    /// for its owner to announce (<see cref="AnnounceDeferredFeatureWritesAsync"/>); otherwise one is
     /// begun under the context's execution strategy, which a retrying one requires of a
-    /// user-initiated transaction.
+    /// user-initiated transaction, and <paramref name="written"/> is announced in it (XD01-508).
     /// </summary>
-    private void SaveChangesInTransaction(Action stage)
+    private void SaveChangesInTransaction(Action stage, WrittenFeatures written)
     {
         if (_db.Database.CurrentTransaction is not null)
         {
             StageAndSaveChanges(stage);
+            DeferFeatureWrites(written);
             return;
         }
 
@@ -721,6 +780,7 @@ public sealed partial class PostgresAssetProvider : IAssetProvider, ISyncProvide
         {
             using var transaction = _db.Database.BeginTransaction();
             StageAndSaveChanges(stage);
+            _featureWrites?.Announce(_db.Database, WriterOrganization, written.Ids, AfterCommitTileInvalidation.ProviderWriter);
             transaction.Commit();
         });
     }

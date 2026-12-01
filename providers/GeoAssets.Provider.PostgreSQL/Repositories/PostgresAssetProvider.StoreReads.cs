@@ -132,12 +132,15 @@ public sealed partial class PostgresAssetProvider
         if (_byId is not null && _byId.TryGet(id, out var cached))
             return cached;
 
+        // A peer's refresh that removes this id while the row is read must not be undone by caching it (XD01-508).
+        var byId = _byId;
+        var generation = byId?.Generation ?? 0;
         var row = WithReadContext(db => db.GeoEntities.AsNoTracking().FirstOrDefault(r => r.Id == id));
         if (row is null)
             return null;
 
         var feature = MapToFeature(row);
-        _byId?.Set(feature);
+        byId?.SetIfUnchanged(feature, generation);
         return feature;
     }
 
