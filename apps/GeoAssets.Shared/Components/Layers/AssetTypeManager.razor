@@ -9,11 +9,16 @@
     <h6>@L["map.layers"]</h6>
 
     <div class="geo-tabs">
+        <button type="button" class="geo-tab @(_activeTab == "legend" ? "active" : "")" @onclick="ShowLegendTab">@L["map.layers.tabLegend"]</button>
         <button type="button" class="geo-tab @(_activeTab == "types" ? "active" : "")" @onclick="ShowTypesTab">@L["map.layers.tabTypes"]</button>
         <button type="button" class="geo-tab @(_activeTab == "styles" ? "active" : "")" @onclick="ShowStylesTab">@L["map.layers.tabStyles"]</button>
     </div>
 
-    @if (_activeTab == "types")
+    @if (_activeTab == "legend")
+    {
+        <LayerLegendPanel OnConfigureStyle="OpenStyleEditor" />
+    }
+    else if (_activeTab == "types")
     {
         <div class="asset-list">
             @foreach (var type in Repository.GetAssetTypes())

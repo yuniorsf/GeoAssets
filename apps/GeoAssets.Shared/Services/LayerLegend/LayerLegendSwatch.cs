@@ -1,0 +1,43 @@
+using GeoAssets.Core.Models.Geometry;
+
+namespace GeoAssets.Shared.Services.LayerLegend;
+
+/// <summary>
+/// The effective style a legend row previews (XD01-504): the layer's style with the Project scope's overrides laid over it,
+/// in the order the map applies them (asset type's <see cref="Core.Models.ProjectLayerOverride.Style"/>, then the rule's
+/// <see cref="Core.Models.ProjectRuleOverride.StyleOverride"/>, then a classification class's color).
+/// </summary>
+/// <param name="Geometry">The shape to preview; <c>null</c> = any geometry (previewed as an area).</param>
+/// <param name="Color">Marker or stroke color.</param>
+/// <param name="FillColor">Fill color.</param>
+/// <param name="FillOpacity">Fill opacity, 0–1.</param>
+/// <param name="Weight">Stroke weight in pixels.</param>
+/// <param name="Radius">Marker radius in pixels.</param>
+/// <param name="DashArray">Dash pattern; <c>null</c> = solid.</param>
+/// <param name="IconUrl">Marker icon URL; <c>null</c> = none.</param>
+/// <param name="OffsetX">Horizontal symbol offset in pixels.</param>
+/// <param name="OffsetY">Vertical symbol offset in pixels.</param>
+/// <param name="LineOffset">Perpendicular line offset in pixels.</param>
+/// <param name="RotationAngle">Fixed rotation in degrees, clockwise.</param>
+/// <param name="RotationField">The attribute a data-driven rotation reads; <c>null</c> = none.</param>
+public sealed record LayerLegendSwatch(
+    GeometryType? Geometry,
+    string Color,
+    string FillColor,
+    double FillOpacity,
+    double Weight,
+    double Radius,
+    string? DashArray,
+    string? IconUrl,
+    double? OffsetX = null,
+    double? OffsetY = null,
+    double? LineOffset = null,
+    double? RotationAngle = null,
+    string? RotationField = null)
+{
+    /// <summary>Whether the symbol is offset (an offset or line offset other than zero).</summary>
+    public bool HasOffset => (OffsetX is { } x && x != 0) || (OffsetY is { } y && y != 0) || (LineOffset is { } l && l != 0);
+
+    /// <summary>Whether the symbol is rotated (a non-zero angle or a rotation attribute).</summary>
+    public bool HasRotation => (RotationAngle is { } a && a != 0) || !string.IsNullOrWhiteSpace(RotationField);
+}

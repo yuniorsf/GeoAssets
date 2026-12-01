@@ -2208,3 +2208,113 @@ textarea.form-control { resize: vertical; min-height: 70px; }
     max-width: min(36rem, calc(100% - 2rem));
     margin: 0;
 }
+
+/* ─── Layer legend (XD01-504) ───────────────────────────────────────────── */
+
+.layer-legend { position: relative; font-size: 0.87rem; }
+
+.legend-header-actions { display: flex; justify-content: flex-end; margin-bottom: 6px; }
+
+.legend-ephemeral-hint { margin: 0 0 8px; color: var(--text-secondary); }
+
+.legend-empty,
+.legend-note { margin: 4px 0 4px 28px; font-size: 0.8rem; color: var(--text-secondary); }
+
+.legend-tree { margin: 0; }
+
+.legend-children { margin: 0 0 0 14px; padding-left: 6px; border-left: 1px solid var(--panel-border); }
+
+.legend-row {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    min-height: 28px;
+    padding: 1px 2px;
+    border-radius: 4px;
+    border-top: 2px solid transparent;
+    border-bottom: 2px solid transparent;
+}
+
+.legend-row:hover { background: var(--surface-tint); }
+
+.legend-source-row { font-weight: 600; }
+
+.legend-row.legend-hidden .legend-name,
+.legend-row.legend-hidden .legend-swatch { opacity: 0.5; }
+
+/* The drop indicator: where the dragged row lands. */
+.legend-row.legend-drop-before { border-top-color: var(--accent); }
+.legend-row.legend-drop-after { border-bottom-color: var(--accent); }
+
+.legend-row .btn-icon {
+    min-width: 24px;
+    min-height: 24px;
+    padding: 2px 4px;
+    line-height: 1;
+    border-radius: 4px;
+}
+
+.legend-row .btn-icon:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+.legend-handle { cursor: grab; letter-spacing: -0.2em; font-size: 0.75rem; }
+.legend-row[draggable="true"]:active .legend-handle { cursor: grabbing; }
+
+.legend-chevron-spacer,
+.legend-handle-spacer { display: inline-block; width: 24px; flex-shrink: 0; }
+
+.legend-check { flex-shrink: 0; margin: 0 2px; cursor: pointer; }
+
+.legend-swatch-button { display: inline-flex; align-items: center; justify-content: center; }
+
+.legend-swatch { display: block; flex-shrink: 0; }
+
+.legend-name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.legend-sub {
+    display: block;
+    font-size: 0.72rem;
+    color: var(--text-secondary);
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.legend-count { margin-left: 4px; font-size: 0.72rem; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+
+.legend-hint { font-size: 0.75rem; color: var(--text-secondary); }
+
+.legend-kind-badge,
+.legend-override-badge {
+    flex-shrink: 0;
+    font-size: 0.65rem;
+    font-weight: 500;
+    padding: 2px 5px;
+    color: var(--text-secondary);
+    background: var(--surface-tint-strong);
+}
+
+.legend-override-badge { color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); }
+
+.legend-select-toggle { color: var(--accent); }
+.legend-select-toggle.legend-select-off { color: var(--text-secondary); opacity: 0.55; }
+
+.legend-classification-title { margin: 4px 0 2px 28px; font-size: 0.72rem; color: var(--text-secondary); }
+
+.legend-menu-anchor { position: relative; flex-shrink: 0; }
+
+.legend-menu {
+    position: absolute;
+    top: 100%;
+    right: 0;
+    left: auto;
+    z-index: 1010;
+    min-width: 12rem;
+    font-size: 0.85rem;
+}
+
+.legend-menu-backdrop { position: fixed; inset: 0; z-index: 1005; }
