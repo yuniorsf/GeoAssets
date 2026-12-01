@@ -104,6 +104,20 @@ public sealed class PostgresOrganizationAssetCatalogs : IOrganizationCatalogFact
     }
 
     /// <summary>
+    /// Brings the shared catalog's cached copies of <paramref name="featureIds"/> in line with the database after a write
+    /// made outside it (XD01-507: a shared-scope mutation batch): only those features are re-read, replaced or removed —
+    /// every organization's catalog sees them through its shared side. Nothing when the shared catalog is not a
+    /// <see cref="PostgresAssetProvider"/> of this process.
+    /// </summary>
+    public Task RefreshSharedAsync(IReadOnlyCollection<string> featureIds, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(featureIds);
+        return _shared.UnwrapToConcrete() is PostgresAssetProvider shared
+            ? shared.RefreshFeaturesAsync(featureIds, ct)
+            : Task.CompletedTask;
+    }
+
+    /// <summary>
     /// Re-sizes <paramref name="organizationId"/>'s catalog when this process has one, and reloads its
     /// cache when it is still small; a store-served one only drops its by-id cache (XD01-449). Nothing
     /// otherwise (the next use sizes it fresh).

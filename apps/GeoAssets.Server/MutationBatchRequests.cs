@@ -19,8 +19,10 @@ namespace GeoAssets.Server;
 ///   the PostgreSQL one: every mutation and the batch's idempotency record in one transaction, the tiles it dirtied and
 ///   the organization's cached catalog refreshed only after the commit, the same path as the saga's. A batch that fails
 ///   leaves nothing applied and is not recorded, so the same <c>BatchId</c> can be sent again; one already applied
-///   answers its recorded result. Without such an applier (a host not on PostgreSQL), and for the shared catalog (no
-///   organization), the batch is applied over the request's catalog one mutation at a time, as before.</item>
+///   answers its recorded result. A batch of the shared catalog (no organization) is applied the same way through the
+///   host's <see cref="ISharedMutationBatchApplier"/> (XD01-507), the shared catalog's cached copies of its features
+///   re-read after the commit. Only a host with neither applier (not on PostgreSQL) applies it over the request's catalog
+///   one mutation at a time, as before.</item>
 ///   <item><b>Refusals.</b> A business failure is a problem with <see cref="RejectedProblemCode"/>, the
 ///   <see cref="AssetMutationBatchRejectionCodes"/> <c>reasonCode</c> and <c>applied: false</c>: <c>404</c> for a mutation
 ///   naming a feature the catalog doesn't hold, <c>400</c> otherwise. An invalid feature id stays
@@ -59,14 +61,7 @@ public static class MutationBatchRequests
         var scoped = batch with { OrganizationId = organizationId };
         try
         {
-            var applied = organizationId != Guid.Empty && services.GetService<IAssetMutationBatchApplier>() is { } atomic
-                ? await atomic.ApplyAsync(scoped, ct).ConfigureAwait(false)
-                : await new IdempotentMutationBatchApplier(
-                        services.GetRequiredService<IAssetProvider>(),
-                        services.GetRequiredService<IAppliedMutationBatchStore>(),
-                        services.GetRequiredService<TimeProvider>())
-                    .ApplyAsync(scoped, ct).ConfigureAwait(false);
-            return Results.Json(applied, options);
+            return Results.Json(await ApplyScopedAsync(services, scoped, ct).ConfigureAwait(false), options);
         }
         catch (Exception ex) when (ReasonCodeOf(ex) is { } reasonCode)
         {
@@ -83,6 +78,26 @@ public static class MutationBatchRequests
                     ["applied"] = false,
                 });
         }
+    }
+
+    /// <summary>
+    /// Applies <paramref name="batch"/> (its organization already decided): an organization's through the host's
+    /// <see cref="IAssetMutationBatchApplier"/>, the shared catalog's through its <see cref="ISharedMutationBatchApplier"/>
+    /// (XD01-507) — each whole or not at all; on a host with neither, item by item over the request's catalog.
+    /// </summary>
+    private static Task<AssetBatchAppliedEvent> ApplyScopedAsync(IServiceProvider services, AssetMutationBatchRequestedEvent batch, CancellationToken ct)
+    {
+        if (batch.OrganizationId != Guid.Empty && services.GetService<IAssetMutationBatchApplier>() is { } organizationApplier)
+            return organizationApplier.ApplyAsync(batch, ct);
+
+        if (batch.OrganizationId == Guid.Empty && services.GetService<ISharedMutationBatchApplier>() is { } sharedApplier)
+            return sharedApplier.ApplySharedAsync(batch, ct);
+
+        return new IdempotentMutationBatchApplier(
+                services.GetRequiredService<IAssetProvider>(),
+                services.GetRequiredService<IAppliedMutationBatchStore>(),
+                services.GetRequiredService<TimeProvider>())
+            .ApplyAsync(batch, ct);
     }
 
     /// <summary>
