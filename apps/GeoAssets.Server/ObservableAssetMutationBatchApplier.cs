@@ -73,7 +73,8 @@ public sealed class ObservableAssetMutationBatchApplier : IAssetMutationBatchApp
         OperationCanceledException => OutcomeCancelled,
         ArgumentException or KeyNotFoundException or NotSupportedException
             or Core.Services.GeoFeatureAttributeValidationException
-            or Core.Services.GeoFeatureGeometryMismatchException => OutcomeRejected,
+            or Core.Services.GeoFeatureGeometryMismatchException
+            or Core.Services.GeoFeatureIdentifierException => OutcomeRejected,
         _ => OutcomeError,
     };
 }

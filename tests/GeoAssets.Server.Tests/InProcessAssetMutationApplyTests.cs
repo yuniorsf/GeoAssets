@@ -184,6 +184,7 @@ public sealed class InProcessAssetMutationApplyTests : IDisposable
     [InlineData(typeof(NotSupportedException), ObservableAssetMutationBatchApplier.OutcomeRejected)]
     [InlineData(typeof(GeoFeatureAttributeValidationException), ObservableAssetMutationBatchApplier.OutcomeRejected)]
     [InlineData(typeof(GeoFeatureGeometryMismatchException), ObservableAssetMutationBatchApplier.OutcomeRejected)]
+    [InlineData(typeof(GeoFeatureIdentifierException), ObservableAssetMutationBatchApplier.OutcomeRejected)]
     [InlineData(typeof(OperationCanceledException), ObservableAssetMutationBatchApplier.OutcomeCancelled)]
     [InlineData(typeof(TimeoutException), ObservableAssetMutationBatchApplier.OutcomeError)]
     [InlineData(typeof(InvalidOperationException), ObservableAssetMutationBatchApplier.OutcomeError)]
