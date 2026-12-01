@@ -9,7 +9,10 @@ import {
     LOCAL_LIBRARIES, librariesFor, PACK_PROTOCOL, packTileTemplate, parsePackTileUrl, mvtLayerNames, packVectorLayers,
     toArrayBuffer, isRepeatedContextMenu, SILO_ID_PREFIX, isTenantDomain, tileSetKeyOf, scopedTileId, unscopeTileId,
     scopeTileStyle, siloTilesScope, siloStyleUrl, tokenSetFor, createTileSet, isTileLayerOff, wmsTokenScope,
-    tileSetReadOnly
+    tileSetReadOnly, numericValue, styleOffset, styleRotation, tileSetScopeOf, typeScopeOf, ruleConditionExpression,
+    ruleExpression, ruleMatchExpression, classExpression, ruleConditionHolds, matchedRuleIndex, classIndexOf, graduatedSize,
+    combineFilters, scopeVisibilityFilter, scopedPropertyValue, tileLayerOrder, isTileFeatureUnselectable,
+    compileTileSetScope
 } from '../../apps/GeoAssets.Shared/wwwroot/js/geoassets.maplibre.js';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -483,4 +486,514 @@ test('wmsTokenScope: the GetMap URL without its query; the kernel\'s WMS tiles g
     assert.equal(tokenSetFor([kernel, wms], tile), wms);
     assert.equal(tokenSetFor([kernel, wms], 'https://gw/tiles/assets/v/1/2/3.mvt'), kernel);
     assert.equal(tokenSetFor([kernel, wms], 'https://elsewhere/wms?SERVICE=WMS'), null);
+});
+
+// ─── Project layer scope (XD01-503) ──────────────────────────────────────────────────────────────────────────────────
+
+const eq = (attribute, value) => ({ attribute, operator: 'equals', value });
+const get = a => ['get', a];
+const numericGuard = a => ['all', ['has', a], ['!=', get(a), ''], ['==', ['to-number', get(a), 0], ['to-number', get(a), 1]]];
+const noScope = { layer: null, rules: [], scheme: null };
+const colorRow = { prop: 'line-color', value: s => s.color, cls: 'color' };
+const widthRow = { prop: 'line-width', value: s => s.weight };
+
+test('a resolved style carries the scope\'s hidden and interactive flags; the default ones are false and true', () => {
+    const f = { properties: { assetTypeId: 't' } };
+    const plain = effectiveStyle(f, null, { color: '#abcdef' });
+    assert.equal(plain.hidden, false);
+    assert.equal(plain.interactive, true);
+    const scoped = effectiveStyle(f, null, { color: '#abcdef', hidden: true, interactive: false });
+    assert.equal(scoped.hidden, true);
+    assert.equal(scoped.interactive, false);
+    assert.equal(effectiveStyle(f, null, { color: '#abcdef', hidden: 'yes', interactive: 0 }).hidden, false, 'only true hides');
+    assert.equal(effectiveStyle(f, null, { color: '#abcdef', interactive: 0 }).interactive, true, 'only false disables');
+});
+
+test('a non-interactive source feature is marked __unselectable; an interactive one is not', () => {
+    const feature = { id: 1, geometry: null, properties: { assetTypeId: 't' } };
+    assert.equal(toSourceFeature(feature, { color: '#111111', interactive: false }).properties.__unselectable, true);
+    assert.equal('__unselectable' in toSourceFeature(feature, { color: '#111111', interactive: true }).properties, false);
+    assert.equal('__unselectable' in toSourceFeature(feature, { color: '#111111' }).properties, false);
+});
+
+test('numericValue reads a number as .NET\'s invariant double.TryParse does, finite only', () => {
+    assert.equal(numericValue(5), 5);
+    assert.equal(numericValue(-0.5), -0.5);
+    assert.equal(numericValue(' 12.5 '), 12.5);
+    assert.equal(numericValue('1e3'), 1000);
+    assert.equal(numericValue('2.5E-1'), 0.25);
+    assert.equal(numericValue('.5'), 0.5);
+    assert.equal(numericValue('5.'), 5);
+    assert.equal(numericValue('+3'), 3);
+    assert.equal(numericValue('-3'), -3);
+    for (const bad of ['', '  ', 'abc', '1,5', '0x10', '1 2', 'Infinity', 'NaN', NaN, Infinity, -Infinity, null, undefined, true, {}, []])
+        assert.equal(numericValue(bad), undefined, `${String(bad)} is not a number`);
+});
+
+test('styleOffset: [x, y] with a missing side 0, undefined when neither is set', () => {
+    assert.deepEqual(styleOffset({ offsetX: 2, offsetY: -3 }), [2, -3]);
+    assert.deepEqual(styleOffset({ offsetX: 2 }), [2, 0]);
+    assert.deepEqual(styleOffset({ offsetY: -3 }), [0, -3]);
+    assert.equal(styleOffset({}), undefined);
+    assert.equal(styleOffset(null), undefined);
+    assert.equal(styleOffset(undefined), undefined);
+    assert.equal(styleOffset({ offsetX: NaN, offsetY: '4' }), undefined, 'non-finite and text values are not offsets');
+});
+
+test('styleRotation: the field read as a number with the angle (else 0) as fallback, else the angle, else undefined', () => {
+    assert.equal(styleRotation({ rotationAngle: 45 }), 45);
+    assert.deepEqual(styleRotation({ rotationField: 'heading' }),
+        ['case', ['has', 'heading'], ['to-number', get('heading'), 0], 0]);
+    assert.deepEqual(styleRotation({ rotationField: 'heading', rotationAngle: 30 }),
+        ['case', ['has', 'heading'], ['to-number', get('heading'), 30], 30]);
+    assert.equal(styleRotation({ rotationField: '   ', rotationAngle: 15 }), 15, 'a blank field is no field');
+    assert.equal(styleRotation({}), undefined);
+    assert.equal(styleRotation(null), undefined);
+    assert.equal(styleRotation({ rotationAngle: Infinity }), undefined);
+});
+
+test('tileSetScopeOf: the entry of a tile set key, silo domains matched in lower case; null when none', () => {
+    const kernel = { tenantDomain: '', layers: [] };
+    const nullDomain = { tenantDomain: null, layers: [] };
+    const silo = { tenantDomain: 'COELBA.local', layers: [] };
+    const payload = { tileSets: [silo, kernel] };
+    assert.equal(tileSetScopeOf(payload, ''), kernel);
+    assert.equal(tileSetScopeOf(payload, 'coelba.local'), silo);
+    assert.equal(tileSetScopeOf(payload, 'other.local'), null);
+    assert.equal(tileSetScopeOf({ tileSets: [nullDomain] }, ''), nullDomain, 'a null domain is the kernel\'s');
+    assert.equal(tileSetScopeOf({ tileSets: [{ tenantDomain: 'not a domain!' }] }, ''), null, 'an invalid domain is never the kernel\'s');
+    assert.equal(tileSetScopeOf(null, ''), null);
+    assert.equal(tileSetScopeOf({}, ''), null);
+    assert.equal(tileSetScopeOf({ tileSets: [null] }, ''), null);
+});
+
+test('typeScopeOf: an asset type\'s override, rules in their order and scheme, ids matched ignoring case', () => {
+    const r1 = { assetTypeId: 'ABC', ruleId: '1' }, r2 = { assetTypeId: 'other', ruleId: '2' }, r3 = { assetTypeId: 'abc', ruleId: '3' };
+    const scope = {
+        layers: [{ layerId: 'other' }, { layerId: 'Abc', visible: true }, { layerId: 'abc', visible: false }],
+        rules: [r1, r2, r3],
+        classifications: [{ assetTypeId: 'ABC', fieldName: 'f' }, { assetTypeId: 'abc', fieldName: 'g' }]
+    };
+    const typeScope = typeScopeOf(scope, 'abc');
+    assert.equal(typeScope.layer, scope.layers[1], 'the first override wins');
+    assert.deepEqual(typeScope.rules, [r1, r3]);
+    assert.equal(typeScope.scheme.fieldName, 'f');
+    assert.deepEqual(typeScopeOf(scope, 'none'), noScope);
+    assert.deepEqual(typeScopeOf(null, 'abc'), noScope);
+});
+
+test('ruleConditionExpression: each operator as the tile style compiles it; an unusable one matches nothing', () => {
+    assert.deepEqual(ruleConditionExpression(eq('a', 'x')), ['==', get('a'), 'x']);
+    assert.deepEqual(ruleConditionExpression({ attribute: 'a', operator: 'notEquals', value: 'x' }),
+        ['all', ['has', 'a'], ['!=', get('a'), 'x']]);
+    assert.deepEqual(ruleConditionExpression({ attribute: 'a', operator: 'greaterThanOrEqual', value: '10' }),
+        [...numericGuard('a'), ['>=', ['to-number', get('a'), 0], 10]]);
+    assert.deepEqual(ruleConditionExpression({ attribute: 'a', operator: 'lessThanOrEqual', value: ' 2.5 ' }),
+        [...numericGuard('a'), ['<=', ['to-number', get('a'), 0], 2.5]]);
+    assert.equal(ruleConditionExpression({ attribute: 'a', operator: 'greaterThanOrEqual', value: 'abc' }), false);
+    assert.equal(ruleConditionExpression({ attribute: 'a', operator: 'never', value: 'x' }), false);
+    assert.equal(ruleConditionExpression(undefined), false);
+});
+
+test('ruleExpression: true without conditions, the one condition, else all of them', () => {
+    assert.equal(ruleExpression({ conditions: [] }), true);
+    assert.equal(ruleExpression({}), true);
+    assert.equal(ruleExpression(null), true);
+    assert.deepEqual(ruleExpression({ conditions: [eq('a', 'x')] }), ['==', get('a'), 'x']);
+    assert.deepEqual(ruleExpression({ conditions: [eq('a', 'x'), eq('b', 'y')] }),
+        ['all', ['==', get('a'), 'x'], ['==', get('b'), 'y']]);
+});
+
+test('ruleMatchExpression: a rule\'s features are those of its conditions that no earlier rule took', () => {
+    const rules = [{ conditions: [eq('a', 'x')] }, { conditions: [eq('b', 'y')] }, { conditions: [] }];
+    assert.deepEqual(ruleMatchExpression(rules, 0), ['==', get('a'), 'x']);
+    assert.deepEqual(ruleMatchExpression(rules, 1), ['all', ['==', get('b'), 'y'], ['!', ['==', get('a'), 'x']]]);
+    assert.deepEqual(ruleMatchExpression(rules, 2),
+        ['all', true, ['!', ['==', get('a'), 'x']], ['!', ['==', get('b'), 'y']]]);
+});
+
+test('classExpression: a unique value compares text; a range is [min, max) with the last class\'s max inclusive', () => {
+    const unique = { fieldName: 'f', method: 'uniqueValues', classes: [{ value: 'a' }, { value: 5 }, { value: null }] };
+    assert.deepEqual(classExpression(unique, 0), ['all', ['has', 'f'], ['==', ['to-string', get('f')], 'a']]);
+    assert.deepEqual(classExpression(unique, 1), ['all', ['has', 'f'], ['==', ['to-string', get('f')], '5']]);
+    assert.equal(classExpression(unique, 2), false, 'a unique class without a value matches nothing');
+
+    const range = { fieldName: 'f', method: 'equalInterval', classes: [{ min: 0, max: 10 }, { min: 10, max: 20 }] };
+    const number = ['to-number', get('f'), 0];
+    assert.deepEqual(classExpression(range, 0), [...numericGuard('f'), ['>=', number, 0], ['<', number, 10]]);
+    assert.deepEqual(classExpression(range, 1), [...numericGuard('f'), ['>=', number, 10], ['<=', number, 20]]);
+    assert.deepEqual(classExpression({ ...range, method: 'quantiles' }, 1), [...numericGuard('f'), ['>=', number, 10], ['<=', number, 20]]);
+
+    assert.equal(classExpression({ fieldName: 'f', method: 'equalInterval', classes: [{ min: 0 }] }, 0), false, 'no max');
+    assert.equal(classExpression({ fieldName: 'f', method: 'equalInterval', classes: [{ max: 1 }] }, 0), false, 'no min');
+    assert.equal(classExpression(range, 5), false, 'no such class');
+    assert.equal(classExpression({ ...range, fieldName: '' }, 0), false, 'no field');
+    assert.equal(classExpression(null, 0), false);
+});
+
+test('ruleConditionHolds: as .NET\'s LayerResolver — a missing attribute holds nothing, ordering compares numbers', () => {
+    assert.equal(ruleConditionHolds(eq('a', 'x'), { a: 'x' }), true);
+    assert.equal(ruleConditionHolds(eq('a', 'x'), { a: 'X' }), false, 'ordinal');
+    assert.equal(ruleConditionHolds(eq('a', '5'), { a: 5 }), true, 'a tile number is compared as text');
+    assert.equal(ruleConditionHolds(eq('a', 'x'), {}), false);
+    assert.equal(ruleConditionHolds(eq('a', 'x'), { a: null }), false);
+    assert.equal(ruleConditionHolds(eq('a', 'x'), null), false);
+
+    const ne = { attribute: 'a', operator: 'notEquals', value: 'x' };
+    assert.equal(ruleConditionHolds(ne, { a: 'y' }), true);
+    assert.equal(ruleConditionHolds(ne, { a: 'x' }), false);
+    assert.equal(ruleConditionHolds(ne, {}), false, 'notEquals needs the attribute');
+
+    const ge = { attribute: 'a', operator: 'greaterThanOrEqual', value: '10' };
+    const le = { attribute: 'a', operator: 'lessThanOrEqual', value: '10' };
+    assert.equal(ruleConditionHolds(ge, { a: '10' }), true);
+    assert.equal(ruleConditionHolds(ge, { a: '10.5' }), true);
+    assert.equal(ruleConditionHolds(ge, { a: '9' }), false, 'numeric, not text ordering');
+    assert.equal(ruleConditionHolds(ge, { a: 'abc' }), false);
+    assert.equal(ruleConditionHolds(le, { a: '9' }), true);
+    assert.equal(ruleConditionHolds(le, { a: 10 }), true);
+    assert.equal(ruleConditionHolds(le, { a: '11' }), false);
+    assert.equal(ruleConditionHolds({ ...ge, value: 'abc' }, { a: '11' }), false);
+    assert.equal(ruleConditionHolds({ attribute: 'a', operator: 'never', value: 'x' }, { a: 'x' }), false);
+});
+
+test('matchedRuleIndex: the first rule whose conditions all hold; a rule without conditions takes everything', () => {
+    const rules = [
+        { conditions: [eq('a', 'x'), eq('b', 'y')] },
+        { conditions: [eq('a', 'x')] },
+        { conditions: [] }
+    ];
+    assert.equal(matchedRuleIndex(rules, { a: 'x', b: 'y' }), 0);
+    assert.equal(matchedRuleIndex(rules, { a: 'x', b: 'z' }), 1, 'every condition must hold');
+    assert.equal(matchedRuleIndex(rules, { a: 'q' }), 2);
+    assert.equal(matchedRuleIndex(rules.slice(0, 2), { a: 'q' }), -1);
+    assert.equal(matchedRuleIndex([], { a: 'x' }), -1);
+    assert.equal(matchedRuleIndex(null, { a: 'x' }), -1);
+});
+
+test('classIndexOf: unique values by text, ranges half-open with the last inclusive, non-numbers in none', () => {
+    const unique = { fieldName: 'f', method: 'uniqueValues', classes: [{ value: 'a' }, { value: '5' }, { value: null }] };
+    assert.equal(classIndexOf(unique, { f: 'a' }), 0);
+    assert.equal(classIndexOf(unique, { f: 5 }), 1);
+    assert.equal(classIndexOf(unique, { f: 'A' }), -1, 'ordinal');
+    assert.equal(classIndexOf(unique, { f: 'zzz' }), -1);
+    assert.equal(classIndexOf(unique, {}), -1);
+    assert.equal(classIndexOf(unique, { f: null }), -1);
+
+    const range = { fieldName: 'f', method: 'equalInterval', classes: [{ min: 0, max: 10 }, { min: 10, max: 20 }] };
+    assert.equal(classIndexOf(range, { f: '0' }), 0);
+    assert.equal(classIndexOf(range, { f: 9.999 }), 0);
+    assert.equal(classIndexOf(range, { f: '10' }), 1, 'a bound belongs to the class it starts');
+    assert.equal(classIndexOf(range, { f: '20' }), 1, 'the last class\'s max is inclusive');
+    assert.equal(classIndexOf(range, { f: '20.001' }), -1);
+    assert.equal(classIndexOf(range, { f: '-1' }), -1);
+    assert.equal(classIndexOf(range, { f: '1e1' }), 1);
+    assert.equal(classIndexOf(range, { f: 'abc' }), -1);
+    assert.equal(classIndexOf(range, { f: '' }), -1);
+    assert.equal(classIndexOf({ ...range, classes: [{ min: 0 }, { min: 10, max: 20 }] }, { f: '5' }), -1, 'a class without bounds takes nothing');
+    assert.equal(classIndexOf(range, null), -1);
+});
+
+test('graduatedSize: the class radius between minSize and maxSize in legend order; undefined without both', () => {
+    const scheme = { minSize: 4, maxSize: 12, classes: [{}, {}, {}] };
+    assert.equal(graduatedSize(scheme, 0), 4);
+    assert.equal(graduatedSize(scheme, 1), 8);
+    assert.equal(graduatedSize(scheme, 2), 12);
+    assert.equal(graduatedSize({ minSize: 4, maxSize: 12, classes: [{}] }, 0), 4, 'one class is the minimum');
+    assert.equal(graduatedSize({ minSize: 4, maxSize: 12, classes: [] }, 0), 4);
+    assert.equal(graduatedSize({ minSize: 4, classes: [{}, {}] }, 1), undefined);
+    assert.equal(graduatedSize({ maxSize: 12, classes: [{}, {}] }, 1), undefined);
+    assert.equal(graduatedSize(null, 0), undefined);
+});
+
+test('combineFilters: both must hold; either alone is itself; neither is null', () => {
+    const base = ['==', get('a'), 'x'], extra = ['!', ['==', get('b'), 'y']];
+    assert.deepEqual(combineFilters(base, extra), ['all', base, extra]);
+    assert.equal(combineFilters(base, null), base);
+    assert.equal(combineFilters(null, extra), extra);
+    assert.equal(combineFilters(undefined, extra), extra);
+    assert.equal(combineFilters(null, null), null);
+    assert.equal(combineFilters(undefined, undefined), null);
+});
+
+test('scopeVisibilityFilter: no feature of a hidden rule (first-match) or hidden class; null when nothing is hidden', () => {
+    const r0 = { conditions: [eq('a', 'x')], visible: true }, r1 = { conditions: [eq('b', 'y')], visible: false };
+    const scheme = { fieldName: 'f', method: 'uniqueValues', classes: [{ value: 'p', visible: true }, { value: 'q', visible: false }] };
+    assert.equal(scopeVisibilityFilter(noScope), null);
+    assert.equal(scopeVisibilityFilter({ layer: null, rules: [r0], scheme: { ...scheme, classes: [scheme.classes[0]] } }), null);
+    assert.equal(scopeVisibilityFilter(null), null);
+
+    const hiddenRule = ['!', ['all', ['==', get('b'), 'y'], ['!', ['==', get('a'), 'x']]]];
+    assert.deepEqual(scopeVisibilityFilter({ layer: null, rules: [r0, r1], scheme: null }), hiddenRule);
+    const hiddenClass = ['!', classExpression(scheme, 1)];
+    assert.deepEqual(scopeVisibilityFilter({ layer: null, rules: [], scheme }), hiddenClass);
+    assert.deepEqual(scopeVisibilityFilter({ layer: null, rules: [r0, r1], scheme }), ['all', hiddenRule, hiddenClass]);
+});
+
+test('scopedPropertyValue: nothing in scope, or a zoom-driven value, is left as the style has it', () => {
+    const style = { color: '#f00' };
+    assert.equal(scopedPropertyValue(colorRow, {}, noScope, '#123', false), undefined);
+    const zoomed = ['interpolate', ['linear'], ['zoom'], 0, '#000', 10, '#fff'];
+    assert.equal(scopedPropertyValue(colorRow, {}, { ...noScope, layer: { style } }, zoomed, false), undefined);
+    assert.equal(scopedPropertyValue(colorRow, {}, { ...noScope, layer: { style: null } }, '#123', false), undefined);
+    assert.equal(scopedPropertyValue(widthRow, {}, { ...noScope, layer: { style } }, 2, false), undefined, 'the override sets no width');
+});
+
+test('scopedPropertyValue: the asset type\'s override replaces the value; on an aggregate layer only the rows it takes', () => {
+    const typeScope = { ...noScope, layer: { style: { color: '#f00', weight: 5 } } };
+    assert.equal(scopedPropertyValue(colorRow, {}, typeScope, '#123', false), '#f00');
+    assert.equal(scopedPropertyValue(widthRow, {}, typeScope, 2, false), 5);
+    assert.equal(scopedPropertyValue(widthRow, {}, typeScope, 2, true), undefined, 'an aggregate layer ignores a feature row');
+    assert.equal(scopedPropertyValue({ ...colorRow, aggregate: true }, {}, typeScope, '#123', true), '#f00');
+    const constant = { prop: 'line-translate', value: styleOffset, constant: true };
+    assert.deepEqual(scopedPropertyValue(constant, {}, { ...noScope, layer: { style: { offsetX: 3 } } }, undefined, false), [3, 0]);
+});
+
+test('scopedPropertyValue: a rule\'s override applies to its features in rule order, over the type\'s value', () => {
+    const rules = [
+        { conditions: [eq('a', 'x')], style: { color: '#0f0' } },
+        { conditions: [eq('a', 'y')], style: null }
+    ];
+    assert.deepEqual(scopedPropertyValue(colorRow, {}, { ...noScope, rules }, '#123', false),
+        ['case', ['==', get('a'), 'x'], '#0f0', ['==', get('a'), 'y'], '#123', '#123']);
+    assert.deepEqual(scopedPropertyValue(colorRow, {}, { ...noScope, rules }, undefined, false),
+        ['case', ['==', get('a'), 'x'], '#0f0', ['==', get('a'), 'y'], '#000000', '#000000'], 'the spec default as fallback');
+    assert.deepEqual(scopedPropertyValue(colorRow, {}, { layer: { style: { color: '#f00' } }, rules: [rules[0]], scheme: null }, '#123', false),
+        ['case', ['==', get('a'), 'x'], '#0f0', '#f00'], 'the type\'s override is the fallback');
+    assert.equal(scopedPropertyValue(colorRow, {}, { ...noScope, rules }, '#123', true), undefined, 'not on an aggregate layer');
+    const constant = { prop: 'line-translate', value: styleOffset, constant: true };
+    assert.equal(scopedPropertyValue(constant, {}, { ...noScope, rules: [{ conditions: [], style: { offsetX: 3 } }] }, undefined, false),
+        undefined, 'a constant property is never per rule');
+});
+
+test('scopedPropertyValue: reordered rules recolor by their layer\'s color, a feature\'s own layer still winning', () => {
+    const rules = [
+        { conditions: [eq('a', 'x')], priorityChanged: true, layerColor: '#aaa' },
+        { conditions: [eq('a', 'y')], priorityChanged: true, layerColor: null }
+    ];
+    assert.deepEqual(scopedPropertyValue(colorRow, {}, { ...noScope, rules }, '#123', false),
+        ['case', ['has', 'layerId'], '#123', ['case', ['==', get('a'), 'x'], '#aaa', ['==', get('a'), 'y'], '#123', '#123']]);
+    assert.equal(scopedPropertyValue(widthRow, {}, { ...noScope, rules }, 2, false), undefined, 'only a color follows the order');
+    assert.equal(scopedPropertyValue(colorRow, {}, { ...noScope, rules: rules.map(r => ({ ...r, priorityChanged: false })) }, '#123', false),
+        undefined);
+});
+
+test('scopedPropertyValue: a class\'s color, or graduated size, wraps everything before it', () => {
+    const scheme = { fieldName: 'f', method: 'uniqueValues', minSize: 4, maxSize: 12,
+        classes: [{ value: 'a', color: '#a00' }, { value: 'b', color: '' }, { value: 'c', color: '#c00' }] };
+    const c = i => classExpression(scheme, i);
+    assert.deepEqual(scopedPropertyValue(colorRow, {}, { ...noScope, scheme }, '#123', false),
+        ['case', c(0), '#a00', c(1), '#123', c(2), '#c00', '#123']);
+
+    const radiusRow = { prop: 'circle-radius', value: s => s.radius, cls: 'size' };
+    assert.deepEqual(scopedPropertyValue(radiusRow, {}, { ...noScope, scheme }, 5, false), ['case', c(0), 4, c(1), 8, c(2), 12, 5]);
+    assert.equal(scopedPropertyValue(radiusRow, {}, { ...noScope, scheme: { ...scheme, minSize: null } }, 5, false), undefined,
+        'no size range, no graduated size');
+    assert.equal(scopedPropertyValue(widthRow, {}, { ...noScope, scheme }, 2, false), undefined, 'a class sets only color and size');
+
+    const rules = [{ conditions: [eq('a', 'x')], style: { color: '#0f0' } }];
+    assert.deepEqual(scopedPropertyValue(colorRow, {}, { layer: { style: { color: '#f00' } }, rules, scheme }, '#123', false),
+        ['case', c(0), '#a00', c(1), ['case', ['==', get('a'), 'x'], '#0f0', '#f00'], c(2), '#c00',
+            ['case', ['==', get('a'), 'x'], '#0f0', '#f00']]);
+});
+
+const tileLayer = (id, sourceLayer, type = 'circle', source = 'geoassets', extra = {}) =>
+    ({ id, type, source, 'source-layer': sourceLayer, paint: {}, ...extra });
+
+test('tileLayerOrder: by kind (fill, outline, line, point, aggregate), then sortOrder (higher above), then the style\'s order', () => {
+    const layers = [
+        tileLayer('A-point', 'A'), tileLayer('b-fill', 'b', 'fill'), tileLayer('A-fill', 'A', 'fill'), tileLayer('b-point', 'b'),
+        { id: 'geoassets-raster', type: 'raster', source: 'geoassets-raster' }, tileLayer('b-aggregate', 'b'),
+        tileLayer('x-outline', 'x', 'line'), tileLayer('x-line', 'x', 'line'), tileLayer('x-other', 'x'),
+        tileLayer('k-fill', 'k', 'fill', 'geoassets-source-mvt-k')
+    ];
+    assert.deepEqual(tileLayerOrder(layers, '', null),
+        ['b-fill', 'A-fill', 'x-outline', 'x-line', 'A-point', 'b-point', 'b-aggregate', 'x-other']);
+    assert.deepEqual(tileLayerOrder(layers, '', new Map([['a', 3]])),
+        ['b-fill', 'A-fill', 'x-outline', 'x-line', 'b-point', 'A-point', 'b-aggregate', 'x-other'], 'sortOrders are keyed in lower case');
+    assert.deepEqual(tileLayerOrder(layers, '', new Map([['b', 3], ['a', 1]])),
+        ['A-fill', 'b-fill', 'x-outline', 'x-line', 'A-point', 'b-point', 'b-aggregate', 'x-other']);
+    assert.deepEqual(tileLayerOrder(layers, '', new Map([['b', -1]])),
+        ['b-fill', 'A-fill', 'x-outline', 'x-line', 'b-point', 'A-point', 'b-aggregate', 'x-other'], 'a negative order goes below');
+    assert.deepEqual(tileLayerOrder(layers, 'coelba.local', null), [], 'the kernel\'s layers are not a silo\'s');
+    assert.deepEqual(tileLayerOrder(null, '', null), []);
+
+    const silo = [tileLayer('geoassets-silo:coelba.local/a-point', 'a', 'circle', 'geoassets-silo:coelba.local/geoassets'),
+        tileLayer('geoassets-silo:coelba.local/a-fill', 'a', 'fill', 'geoassets-silo:coelba.local/geoassets')];
+    assert.deepEqual(tileLayerOrder([...layers, ...silo], 'coelba.local', null),
+        ['geoassets-silo:coelba.local/a-fill', 'geoassets-silo:coelba.local/a-point']);
+});
+
+test('tileLayerOrder is stable: equal kinds and orders keep the style\'s order', () => {
+    const layers = ['p', 'q', 'r', 's'].map(t => tileLayer(`${t}-point`, t));
+    assert.deepEqual(tileLayerOrder(layers, '', new Map([['p', 1], ['q', 1], ['r', 1], ['s', 1]])), ['p-point', 'q-point', 'r-point', 's-point']);
+    assert.deepEqual(tileLayerOrder(layers, '', new Map([['s', 1], ['q', 1]])), ['p-point', 'r-point', 'q-point', 's-point']);
+});
+
+test('isTileFeatureUnselectable: the type\'s override, the first matched rule, or the class says so', () => {
+    const scope = {
+        layers: [{ layerId: 'LOCKED', selectable: false }, { layerId: 't', selectable: true }],
+        rules: [
+            { assetTypeId: 't', conditions: [eq('a', 'x')], selectable: true },
+            { assetTypeId: 't', conditions: [eq('a', 'x')], selectable: false },
+            { assetTypeId: 't', conditions: [eq('a', 'y')], selectable: false }
+        ],
+        classifications: [{ assetTypeId: 't', fieldName: 'f', method: 'uniqueValues', classes: [{ value: 'p', selectable: false }, { value: 'q' }] }]
+    };
+    assert.equal(isTileFeatureUnselectable(scope, 'locked', {}), true, 'ids ignore case');
+    assert.equal(isTileFeatureUnselectable(scope, 't', { a: 'x' }), false, 'the first matched rule decides');
+    assert.equal(isTileFeatureUnselectable(scope, 't', { a: 'y' }), true);
+    assert.equal(isTileFeatureUnselectable(scope, 't', { f: 'p' }), true);
+    assert.equal(isTileFeatureUnselectable(scope, 't', { f: 'q' }), false);
+    assert.equal(isTileFeatureUnselectable(scope, 't', null), false);
+    assert.equal(isTileFeatureUnselectable(scope, 'other', { a: 'y', f: 'p' }), false, 'another type\'s rules and classes');
+    assert.equal(isTileFeatureUnselectable(null, 'locked', {}), false);
+    assert.equal(isTileFeatureUnselectable(scope, '', {}), false);
+});
+
+const kernelTileLayers = () => [
+    tileLayer('a-fill', 'a', 'fill', 'geoassets', { paint: { 'fill-color': '#111', 'fill-opacity': 0.3 } }),
+    tileLayer('a-point', 'a', 'circle', 'geoassets', { paint: { 'circle-color': '#111', 'circle-radius': 4 } }),
+    tileLayer('b-point', 'b', 'circle', 'geoassets', { paint: { 'circle-color': '#222' } }),
+    tileLayer('a-aggregate', 'a', 'circle', 'geoassets', { paint: { 'circle-color': '#111', 'circle-radius': ['interpolate', ['linear'], ['get', 'count'], 1, 4, 100, 10] } })
+];
+const siloSource = 'geoassets-silo:coelba.local/geoassets';
+const siloTileLayers = () => [
+    tileLayer('geoassets-silo:coelba.local/a-point', 'a', 'circle', siloSource, { paint: { 'circle-color': '#333' } }),
+    tileLayer('geoassets-silo:coelba.local/b-point', 'b', 'circle', siloSource, { paint: { 'circle-color': '#444' } })
+];
+
+test('compileTileSetScope: no scope compiles to nothing but the style\'s own order', () => {
+    const plan = compileTileSetScope(null, kernelTileLayers(), '');
+    assert.equal(plan.hiddenTypes.size, 0);
+    assert.equal(plan.layers.size, 0);
+    assert.equal(plan.unselectable, null);
+    assert.deepEqual(plan.order, ['a-fill', 'a-point', 'b-point', 'a-aggregate']);
+});
+
+test('compileTileSetScope: hidden types in lower case, sort orders (first wins), only the layers the scope changes', () => {
+    const scope = {
+        tenantDomain: '',
+        layers: [
+            { layerId: 'A', visible: true, sortOrder: 0, style: { color: '#f00', radius: 9 } },
+            { layerId: 'B', visible: false, sortOrder: -5 },
+            { layerId: 'b', visible: true, sortOrder: 2 }
+        ],
+        rules: [], classifications: []
+    };
+    const plan = compileTileSetScope(scope, kernelTileLayers(), '');
+    assert.deepEqual([...plan.hiddenTypes], ['b']);
+    assert.deepEqual(plan.order, ['a-fill', 'b-point', 'a-point', 'a-aggregate'], 'b\'s first sortOrder (-5) puts it below a');
+    assert.deepEqual([...plan.layers.keys()].sort(), ['a-aggregate', 'a-fill', 'a-point']);
+    assert.deepEqual(plan.layers.get('a-point'), {
+        filter: null,
+        paint: { 'circle-color': '#f00', 'circle-stroke-color': '#f00', 'circle-radius': 9 },
+        layout: {}
+    });
+    assert.deepEqual(plan.layers.get('a-fill').paint, { 'fill-color': '#f00' });
+    assert.deepEqual(plan.layers.get('a-aggregate').paint, { 'circle-color': '#f00', 'circle-stroke-color': '#f00' },
+        'an aggregate takes the type\'s color, not its radius');
+    assert.equal(plan.unselectable, null);
+});
+
+test('compileTileSetScope: hidden rules and classes filter the feature layers, never the aggregate', () => {
+    const scope = {
+        tenantDomain: '',
+        layers: [],
+        rules: [{ assetTypeId: 'a', conditions: [eq('k', 'v')], visible: false, selectable: true }],
+        classifications: []
+    };
+    const plan = compileTileSetScope(scope, kernelTileLayers(), '');
+    assert.deepEqual(plan.layers.get('a-point').filter, ['!', ['==', get('k'), 'v']]);
+    assert.deepEqual(plan.layers.get('a-fill').filter, ['!', ['==', get('k'), 'v']]);
+    assert.equal(plan.layers.has('a-aggregate'), false);
+    assert.equal(plan.layers.has('b-point'), false);
+});
+
+test('compileTileSetScope: an unselectable entry registers a predicate for hitTest', () => {
+    const scope = {
+        tenantDomain: '',
+        layers: [{ layerId: 'b', visible: true, selectable: false }],
+        rules: [], classifications: []
+    };
+    const plan = compileTileSetScope(scope, kernelTileLayers(), '');
+    assert.equal(typeof plan.unselectable, 'function');
+    assert.equal(plan.unselectable('b', {}), true);
+    assert.equal(plan.unselectable('a', {}), false);
+
+    const byClass = compileTileSetScope({ tenantDomain: '', layers: [], rules: [],
+        classifications: [{ assetTypeId: 'a', fieldName: 'f', method: 'uniqueValues', classes: [{ value: 'p', selectable: false, color: '' }] }] },
+    kernelTileLayers(), '');
+    assert.equal(byClass.unselectable('a', { f: 'p' }), true);
+    assert.equal(byClass.unselectable('a', { f: 'q' }), false);
+});
+
+test('compileTileSetScope: tenant isolation — a silo\'s scope never touches the kernel\'s set, and the kernel\'s never a silo\'s', () => {
+    const payload = {
+        tileSets: [
+            { tenantDomain: 'COELBA.local', layers: [{ layerId: 'b', visible: false, style: { color: '#0f0' } }], rules: [], classifications: [] },
+            { tenantDomain: '', layers: [{ layerId: 'a', visible: false, style: { color: '#f00' } }], rules: [], classifications: [] }
+        ]
+    };
+    const layers = [...kernelTileLayers(), ...siloTileLayers()];
+
+    const kernel = compileTileSetScope(tileSetScopeOf(payload, ''), layers, '');
+    assert.deepEqual([...kernel.hiddenTypes], ['a']);
+    assert.ok([...kernel.layers.keys()].every(id => !id.startsWith('geoassets-silo:')), 'only the kernel\'s layers');
+    assert.equal(kernel.layers.get('b-point'), undefined);
+
+    const silo = compileTileSetScope(tileSetScopeOf(payload, 'coelba.local'), layers, 'coelba.local');
+    assert.deepEqual([...silo.hiddenTypes], ['b']);
+    assert.deepEqual([...silo.layers.keys()], ['geoassets-silo:coelba.local/b-point']);
+    assert.deepEqual(silo.layers.get('geoassets-silo:coelba.local/b-point').paint, { 'circle-color': '#0f0', 'circle-stroke-color': '#0f0' });
+    assert.deepEqual(silo.order, ['geoassets-silo:coelba.local/a-point', 'geoassets-silo:coelba.local/b-point']);
+
+    const kernelOnly = { tileSets: [payload.tileSets[1]] };
+    const untouched = compileTileSetScope(tileSetScopeOf(kernelOnly, 'coelba.local'), layers, 'coelba.local');
+    assert.equal(untouched.hiddenTypes.size, 0, 'a kernel-only scope hides nothing of the silo');
+    assert.equal(untouched.layers.size, 0);
+
+    const siloOnly = { tileSets: [payload.tileSets[0]] };
+    const kernelUntouched = compileTileSetScope(tileSetScopeOf(siloOnly, ''), layers, '');
+    assert.equal(kernelUntouched.hiddenTypes.size, 0, 'a silo-only scope hides nothing of the kernel');
+    assert.equal(kernelUntouched.layers.size, 0);
+});
+
+test('a tile layer of a type the set\'s scope hides is off, its id matched in lower case', () => {
+    const set = createTileSet({}, '', null, null);
+    set.tilesHidden = false;
+    const layer = { id: 'ABC-point', type: 'circle', source: 'geoassets', 'source-layer': 'ABC' };
+    assert.equal(isTileLayerOff(set, layer, new Set()), false);
+    set.scopePlan = compileTileSetScope({ layers: [{ layerId: 'abc', visible: false }] }, [layer], '');
+    assert.equal(isTileLayerOff(set, layer, new Set()), true);
+    assert.equal(isTileLayerOff(set, { id: 'geoassets-raster', type: 'raster', source: 'geoassets-raster' }, new Set()), false);
+    set.scopePlan = null;
+    assert.equal(isTileLayerOff(set, layer, new Set()), false, 'no scope, nothing hidden');
+});
+
+// Parity with .NET (tests/GeoAssets.Shared.Tests/Services/LayerScope/ProjectLayerScopeStylesTests.cs and
+// tests/GeoAssets.Core.Tests/Services/LayerResolverMatchingRuleTests.cs): the same tables, the same answers.
+const PARITY_RANGE = { fieldName: 'v', method: 'equalInterval', classes: [{ min: 0, max: 10 }, { min: 10, max: 20 }, { min: 20, max: 30 }] };
+const PARITY_RANGE_CASES = [['0', 0], ['9.99', 0], ['10', 1], ['19.5', 1], ['20', 2], ['30', 2], ['30.01', -1], ['-0.1', -1],
+    ['1e1', 1], [' 15 ', 1], ['abc', -1], ['', -1], ['1,5', -1]];
+const PARITY_UNIQUE = { fieldName: 'v', method: 'uniqueValues', classes: [{ value: 'A' }, { value: 'b' }, { value: '' }] };
+const PARITY_UNIQUE_CASES = [['A', 0], ['a', -1], ['b', 1], ['', 2], ['c', -1]];
+const PARITY_RULES = [
+    { conditions: [{ attribute: 'kind', operator: 'equals', value: 'pole' }, { attribute: 'height', operator: 'greaterThanOrEqual', value: '10' }] },
+    { conditions: [{ attribute: 'kind', operator: 'equals', value: 'pole' }] },
+    { conditions: [{ attribute: 'kind', operator: 'notEquals', value: 'pole' }, { attribute: 'height', operator: 'lessThanOrEqual', value: '5' }] }
+];
+const PARITY_RULE_CASES = [
+    [{ kind: 'pole', height: '12' }, 0], [{ kind: 'pole', height: '9' }, 1], [{ kind: 'pole', height: 'tall' }, 1],
+    [{ kind: 'pole' }, 1], [{ kind: 'tower', height: '5' }, 2], [{ kind: 'tower', height: '6' }, -1], [{ height: '1' }, -1], [{}, -1]
+];
+
+test('parity: classIndexOf answers as .NET\'s ProjectLayerScopeStyles.ClassIndexOf', () => {
+    for (const [value, expected] of PARITY_RANGE_CASES) assert.equal(classIndexOf(PARITY_RANGE, { v: value }), expected, `range ${JSON.stringify(value)}`);
+    for (const [value, expected] of PARITY_UNIQUE_CASES) assert.equal(classIndexOf(PARITY_UNIQUE, { v: value }), expected, `unique ${JSON.stringify(value)}`);
+});
+
+test('parity: matchedRuleIndex answers as .NET\'s LayerResolver.MatchingRule (rules already in priority order)', () => {
+    for (const [properties, expected] of PARITY_RULE_CASES)
+        assert.equal(matchedRuleIndex(PARITY_RULES, properties), expected, JSON.stringify(properties));
 });

@@ -78,6 +78,7 @@ public class ObservableMapInteropTests
         public Task SetSelectionToolAsync(string divId, MapSelectionTool tool) => Record(nameof(SetSelectionToolAsync), divId, tool);
         public Task ShowSelectionOutlineAsync(string divId, double[][][] rings) => Record(nameof(ShowSelectionOutlineAsync), divId, rings);
         public Task ClearSelectionOutlineAsync(string divId) => Record(nameof(ClearSelectionOutlineAsync), divId);
+        public Task ApplyProjectLayerScopeAsync(string divId, ProjectLayerScope? scope) => Record(nameof(ApplyProjectLayerScopeAsync), divId, scope);
     }
 
     private static ObservableMapInterop Sut(FakeMapInterop inner, MapRenderMode renderMode = MapRenderMode.Leaflet) =>
@@ -768,5 +769,21 @@ public class ObservableMapInteropTests
         await sut.RegisterEventHandlersAsync("map1", handlerRef);
 
         inner.Calls.Should().ContainSingle(c => c.Method == nameof(IMapInterop.RegisterEventHandlersAsync));
+    }
+
+    [Fact]
+    public async Task ApplyProjectLayerScopeAsync_DelegatesToInner_WithTheScopeOrNull()
+    {
+        var inner = new FakeMapInterop();
+        var sut = Sut(inner, MapRenderMode.MapLibre);
+        var scope = new ProjectLayerScope { Overrides = [new ProjectLayerOverride { LayerId = Guid.NewGuid(), Visible = true }] };
+
+        await sut.ApplyProjectLayerScopeAsync("map1", scope);
+        await sut.ApplyProjectLayerScopeAsync("map1", null);
+
+        inner.Calls.Should().HaveCount(2);
+        inner.Calls[0].Method.Should().Be(nameof(IMapInterop.ApplyProjectLayerScopeAsync));
+        inner.Calls[0].Args.Should().Equal("map1", scope);
+        inner.Calls[1].Args.Should().Equal(new object?[] { "map1", null });
     }
 }

@@ -361,20 +361,27 @@ export function dashArrayOf(dashArray, weight) {
     return parts.length >= 2 ? parts.map(n => n / width) : null;
 }
 
-/** The resolved style of a feature (.NET's LayerResolver), else its type's colour — as geoassets.js resolves it. */
+/**
+ * The resolved style of a feature (.NET's LayerResolver), else its type's colour — as geoassets.js resolves it. A Project
+ * layer scope (XD01-503) adds `hidden` (not drawn) and `interactive` (false: drawn, never hit) to a resolved style.
+ */
 export function effectiveStyle(feature, colorMap, resolvedStyle) {
     if (resolvedStyle) {
         return {
             color: resolvedStyle.color, weight: resolvedStyle.weight, radius: resolvedStyle.radius,
             fillColor: resolvedStyle.fillColor, fillOpacity: resolvedStyle.fillOpacity,
-            dashArray: resolvedStyle.dashArray || null, iconUrl: resolvedStyle.iconUrl || null
+            dashArray: resolvedStyle.dashArray || null, iconUrl: resolvedStyle.iconUrl || null,
+            hidden: resolvedStyle.hidden === true, interactive: resolvedStyle.interactive !== false
         };
     }
     const color = (colorMap && colorMap[feature?.properties?.assetTypeId]) || DEFAULT_COLOR;
     return { color, weight: 3, radius: 8, fillColor: color, fillOpacity: 0.35, dashArray: null, iconUrl: null };
 }
 
-/** The GeoJSON feature the feature source holds: its id promoted (`properties.id`) and its style as properties. */
+/**
+ * The GeoJSON feature the feature source holds: its id promoted (`properties.id`) and its style as properties — a
+ * non-interactive one (XD01-503) marked `__unselectable`, which hitTest skips.
+ */
 export function toSourceFeature(feature, style) {
     const props = feature.properties || {};
     const id = String(feature.id);
@@ -387,6 +394,7 @@ export function toSourceFeature(feature, style) {
     if (Number.isFinite(style.fillOpacity)) properties.__fillOpacity = style.fillOpacity;
     const dash = dashArrayOf(style.dashArray, style.weight);
     if (dash) properties.__dash = dash;
+    if (style.interactive === false) properties.__unselectable = true;
     return { type: 'Feature', id, geometry: feature.geometry, properties };
 }
 
@@ -642,6 +650,350 @@ export function isRepeatedContextMenu(last, now) {
     return Number.isFinite(last) && now - last >= 0 && now - last < CONTEXT_MENU_REPEAT_MS;
 }
 
+// ─── Project layer scope (XD01-503) ──────────────────────────────────────────────────────────────────────────────────
+// applyProjectLayerScope's payload (MapLibreLayerScope): { tileSets: [{ tenantDomain, layers, rules, classifications }] },
+// one per tenant domain ('' = the kernel's). A layer override's layerId is an asset type id — a tile layer's
+// `source-layer`; its rules come in evaluation order (a feature belongs to the first whose conditions all hold). Compiled
+// per tile set into filters, paint/layout values and an order, all from the style's own layers (set.tileLayers), so a new
+// scope — or none — always starts from the style's values.
+
+// The style spec's defaults of the properties a scope sets, for a case's fallback when the layer leaves one out.
+const SCOPE_DEFAULTS = Object.freeze(Object.assign({}, PAINT_DEFAULTS, {
+    'circle-radius': 5, 'line-offset': 0, 'icon-rotate': 0, 'icon-offset': [0, 0],
+    'circle-translate': [0, 0], 'line-translate': [0, 0], 'fill-translate': [0, 0]
+}));
+
+const NUMERIC_TEXT = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/;
+
+function lowerId(id) { return id === undefined || id === null ? '' : String(id).toLowerCase(); }
+function finite(v) { return typeof v === 'number' && Number.isFinite(v) ? v : undefined; }
+function nonBlank(v) { return typeof v === 'string' && v.trim() ? v : undefined; }
+
+/** A number from a feature attribute or a rule value, as .NET's double.TryParse (invariant) reads it; else undefined. */
+export function numericValue(value) {
+    if (typeof value === 'number') return Number.isFinite(value) ? value : undefined;
+    if (typeof value !== 'string') return undefined;
+    const text = value.trim();
+    return NUMERIC_TEXT.test(text) ? Number(text) : undefined;
+}
+
+/** `scopeOffset`: [offsetX, offsetY] of a style override (a missing one 0), or undefined when it sets neither. */
+export function styleOffset(style) {
+    const x = finite(style?.offsetX), y = finite(style?.offsetY);
+    return x === undefined && y === undefined ? undefined : [x ?? 0, y ?? 0];
+}
+
+/**
+ * A style override's rotation: `['case', ['has', field], ['to-number', ['get', field], angle], angle]` for its
+ * rotationField (angle = its rotationAngle, else 0), else its rotationAngle; undefined when it sets neither.
+ */
+export function styleRotation(style) {
+    const angle = finite(style?.rotationAngle);
+    const field = nonBlank(style?.rotationField);
+    if (!field) return angle;
+    const fallback = angle ?? 0;
+    return ['case', ['has', field], ['to-number', ['get', field], fallback], fallback];
+}
+
+// What a style override sets on each kind of tile layer: `cls` marks a property a classification class sets too
+// ('color' its color, 'size' its graduated size), `constant` one MapLibre can't vary by feature (so only an asset type's
+// own override sets it), `aggregate` one an aggregate layer takes (an asset type's color and offset).
+const SCOPE_PAINT = Object.freeze({
+    circle: [
+        { prop: 'circle-color', value: s => nonBlank(s.fillColor) ?? nonBlank(s.color), cls: 'color', aggregate: true },
+        { prop: 'circle-stroke-color', value: s => nonBlank(s.color), cls: 'color', aggregate: true },
+        { prop: 'circle-opacity', value: s => finite(s.fillOpacity) },
+        { prop: 'circle-radius', value: s => finite(s.radius), cls: 'size' },
+        { prop: 'circle-stroke-width', value: s => finite(s.weight) },
+        { prop: 'circle-translate', value: styleOffset, constant: true, aggregate: true }
+    ],
+    line: [
+        { prop: 'line-color', value: s => nonBlank(s.color), cls: 'color' },
+        { prop: 'line-width', value: s => finite(s.weight) },
+        { prop: 'line-offset', value: s => finite(s.lineOffset) },
+        { prop: 'line-translate', value: styleOffset, constant: true },
+        { prop: 'line-dasharray', constant: true,
+          value: (s, layer) => dashArrayOf(s.dashArray, finite(s.weight) ?? finite(layer?.paint?.['line-width'])) ?? undefined }
+    ],
+    fill: [
+        { prop: 'fill-color', value: s => nonBlank(s.fillColor) ?? nonBlank(s.color), cls: 'color' },
+        { prop: 'fill-opacity', value: s => finite(s.fillOpacity) },
+        { prop: 'fill-translate', value: styleOffset, constant: true }
+    ]
+});
+
+// Layout properties a style override sets on a symbol layer (none in the tile style today; labels are XD01-505).
+const SCOPE_LAYOUT = Object.freeze({
+    symbol: [
+        { prop: 'icon-offset', value: styleOffset },
+        { prop: 'icon-rotate', value: styleRotation }
+    ]
+});
+
+/** The entry of `payload` for the tile set `key` ('' = the kernel's; a silo's in lower case), or null. */
+export function tileSetScopeOf(payload, key) {
+    const sets = payload && Array.isArray(payload.tileSets) ? payload.tileSets : [];
+    return sets.find(s => s && tileSetKeyOf(s.tenantDomain) === key) || null;
+}
+
+/** What a tile set's scope says about one asset type: { layer (its override, or null), rules (in order), scheme (or null) }. */
+export function typeScopeOf(scope, assetTypeId) {
+    const type = lowerId(assetTypeId);
+    return {
+        layer: (scope?.layers || []).find(l => l && lowerId(l.layerId) === type) || null,
+        rules: (scope?.rules || []).filter(r => r && lowerId(r.assetTypeId) === type),
+        scheme: (scope?.classifications || []).find(c => c && lowerId(c.assetTypeId) === type) || null
+    };
+}
+
+/**
+ * A rule condition as a MapLibre expression — the tile style's own (TileStyleDocument): `equals` is `==` on the
+ * attribute; `notEquals` needs the attribute; the ordering operators compare numbers only (both sides convertible).
+ */
+export function ruleConditionExpression(condition) {
+    const attribute = condition?.attribute;
+    const get = ['get', attribute];
+    switch (condition?.operator) {
+        case 'equals': return ['==', get, condition.value];
+        case 'notEquals': return ['all', ['has', attribute], ['!=', get, condition.value]];
+        case 'greaterThanOrEqual':
+        case 'lessThanOrEqual': {
+            const number = numericValue(condition.value);
+            if (number === undefined) return false;
+            return ['all', ['has', attribute], ['!=', get, ''], ['==', ['to-number', get, 0], ['to-number', get, 1]],
+                [condition.operator === 'greaterThanOrEqual' ? '>=' : '<=', ['to-number', get, 0], number]];
+        }
+        default: return false;
+    }
+}
+
+/** Whether all of a rule's conditions hold, as an expression: `true` without any, the one, or `['all', …]`. */
+export function ruleExpression(rule) {
+    const conditions = rule?.conditions || [];
+    if (conditions.length === 0) return true;
+    if (conditions.length === 1) return ruleConditionExpression(conditions[0]);
+    return ['all', ...conditions.map(ruleConditionExpression)];
+}
+
+/** Whether a feature belongs to `rules[index]`: its conditions hold and no earlier rule's do. */
+export function ruleMatchExpression(rules, index) {
+    const own = ruleExpression(rules[index]);
+    const earlier = rules.slice(0, index).map(r => ['!', ruleExpression(r)]);
+    return earlier.length ? ['all', own, ...earlier] : own;
+}
+
+/**
+ * Whether a feature falls in `scheme.classes[index]`, as an expression: a unique value compares the attribute's text; a
+ * range needs a number in [min, max) — the last class's max inclusive. A class without its bounds matches nothing.
+ */
+export function classExpression(scheme, index) {
+    const field = scheme?.fieldName;
+    const cls = scheme?.classes?.[index];
+    if (!field || !cls) return false;
+    const get = ['get', field];
+    if (scheme.method === 'uniqueValues') {
+        return cls.value === null || cls.value === undefined ? false : ['all', ['has', field], ['==', ['to-string', get], String(cls.value)]];
+    }
+    const min = finite(cls.min), max = finite(cls.max);
+    if (min === undefined || max === undefined) return false;
+    const last = index === scheme.classes.length - 1;
+    const number = ['to-number', get, 0];
+    return ['all', ['has', field], ['!=', get, ''], ['==', ['to-number', get, 0], ['to-number', get, 1]],
+        ['>=', number, min], [last ? '<=' : '<', number, max]];
+}
+
+/** Whether a rule condition holds for a feature's properties — .NET's LayerResolver, as ruleConditionExpression. */
+export function ruleConditionHolds(condition, properties) {
+    const attribute = condition?.attribute;
+    const value = properties ? properties[attribute] : undefined;
+    if (value === undefined || value === null) return false;
+    switch (condition.operator) {
+        case 'equals': return String(value) === condition.value;
+        case 'notEquals': return String(value) !== condition.value;
+        case 'greaterThanOrEqual':
+        case 'lessThanOrEqual': {
+            const actual = numericValue(value), expected = numericValue(condition.value);
+            if (actual === undefined || expected === undefined) return false;
+            return condition.operator === 'greaterThanOrEqual' ? actual >= expected : actual <= expected;
+        }
+        default: return false;
+    }
+}
+
+/** The index of the first of `rules` whose conditions all hold for `properties`, or -1. */
+export function matchedRuleIndex(rules, properties) {
+    return (rules || []).findIndex(r => (r?.conditions || []).every(c => ruleConditionHolds(c, properties)));
+}
+
+/** The index of the class of `scheme` `properties` fall in, or -1 — as classExpression (and .NET's ProjectLayerScopeStyles). */
+export function classIndexOf(scheme, properties) {
+    const value = properties && scheme?.fieldName ? properties[scheme.fieldName] : undefined;
+    if (value === undefined || value === null) return -1;
+    const classes = scheme.classes || [];
+    if (scheme.method === 'uniqueValues')
+        return classes.findIndex(c => c && c.value !== null && c.value !== undefined && String(c.value) === String(value));
+    const number = numericValue(value);
+    if (number === undefined) return -1;
+    return classes.findIndex((c, i) => {
+        const min = finite(c?.min), max = finite(c?.max);
+        if (min === undefined || max === undefined) return false;
+        return number >= min && (i === classes.length - 1 ? number <= max : number < max);
+    });
+}
+
+/** The radius of `scheme`'s class `index` graduated between its minSize and maxSize (legend order), or undefined. */
+export function graduatedSize(scheme, index) {
+    const min = finite(scheme?.minSize), max = finite(scheme?.maxSize);
+    if (min === undefined || max === undefined) return undefined;
+    const n = (scheme.classes || []).length;
+    return n <= 1 ? min : min + (max - min) * index / (n - 1);
+}
+
+/** `base` (a layer's own filter, or none) and `extra` (a scope's, or none): both must hold. */
+export function combineFilters(base, extra) {
+    if (!extra) return base ?? null;
+    return base ? ['all', base, extra] : extra;
+}
+
+/** The filter a type's scope adds to its tile layers: no feature of a hidden rule or class; null when it hides none. */
+export function scopeVisibilityFilter(typeScope) {
+    const parts = [];
+    (typeScope?.rules || []).forEach((rule, i) => { if (rule.visible === false) parts.push(['!', ruleMatchExpression(typeScope.rules, i)]); });
+    const scheme = typeScope?.scheme;
+    (scheme?.classes || []).forEach((cls, i) => { if (cls && cls.visible === false) parts.push(['!', classExpression(scheme, i)]); });
+    if (parts.length === 0) return null;
+    return parts.length === 1 ? parts[0] : ['all', ...parts];
+}
+
+function caseOver(conditions, values, fallback) {
+    const expression = ['case'];
+    conditions.forEach((condition, i) => expression.push(condition, values[i] ?? fallback));
+    expression.push(fallback);
+    return expression;
+}
+
+/**
+ * The value a type's scope gives one property (`row`, of SCOPE_PAINT/SCOPE_LAYOUT) of a tile `layer` whose own value is
+ * `original`, or undefined when it leaves it: (1) with reordered rules, a color follows the new order —
+ * `['case', ['has', 'layerId'], original, ['case', rule₁, its layer's color, …, original]]` (a feature's own layer still
+ * wins); (2) the asset type's override replaces it; (3) a rule's override applies to the rule's features —
+ * `['case', rule₁, value₁ ?? fallback, …, fallback]` in rule order; (4) a class's color (or graduated size) to the
+ * class's — `['case', class₁, value₁, …, fallback]`. Steps 1, 3 and 4 only for a data-driven property of a feature layer.
+ */
+export function scopedPropertyValue(row, layer, typeScope, original, aggregate) {
+    if (usesZoom(original)) return undefined;
+    const fallbackOf = value => value ?? SCOPE_DEFAULTS[row.prop];
+    const featureLevel = !aggregate && !row.constant;
+    let value = original;
+    let changed = false;
+
+    if (featureLevel && row.cls === 'color' && typeScope.rules.some(r => r.priorityChanged)) {
+        const base = fallbackOf(original);
+        value = ['case', ['has', 'layerId'], base, caseOver(typeScope.rules.map(ruleExpression), typeScope.rules.map(r => nonBlank(r.layerColor)), base)];
+        changed = true;
+    }
+
+    const own = typeScope.layer?.style ? row.value(typeScope.layer.style, layer) : undefined;
+    if (own !== undefined && own !== null && (!aggregate || row.aggregate)) { value = own; changed = true; }
+
+    if (featureLevel) {
+        const ruleValues = typeScope.rules.map(r => (r.style ? row.value(r.style, layer) : undefined) ?? undefined);
+        if (ruleValues.some(v => v !== undefined)) {
+            value = caseOver(typeScope.rules.map(ruleExpression), ruleValues, fallbackOf(value));
+            changed = true;
+        }
+
+        const scheme = typeScope.scheme;
+        if (row.cls && scheme) {
+            const classValues = (scheme.classes || []).map((c, i) => row.cls === 'color' ? nonBlank(c?.color) : graduatedSize(scheme, i));
+            if (classValues.some(v => v !== undefined)) {
+                value = caseOver(classValues.map((_, i) => classExpression(scheme, i)), classValues, fallbackOf(value));
+                changed = true;
+            }
+        }
+    }
+
+    return changed ? value : undefined;
+}
+
+const KIND_RANK = Object.freeze({ fill: 0, outline: 1, line: 2, point: 3, aggregate: 4 });
+
+function kindRankOf(layerId) {
+    const suffix = String(layerId).slice(String(layerId).lastIndexOf('-') + 1);
+    return KIND_RANK[suffix] ?? Object.keys(KIND_RANK).length;
+}
+
+/**
+ * The ids of a tile set's asset type layers (its vector source's) in drawing order, bottom first: by kind as the style
+ * draws them (fills, outlines, lines, points, aggregates), then by each type's sortOrder (higher above, none = 0), then
+ * as the style lists them — so without sort orders it is the style's own order.
+ */
+export function tileLayerOrder(tileLayers, key, sortOrders) {
+    const vector = scopedTileId(key, TILE_VECTOR_SOURCE);
+    const orderOf = layer => (sortOrders && sortOrders.get(lowerId(layer['source-layer']))) ?? 0;
+    return (tileLayers || [])
+        .map((layer, index) => ({ layer, index }))
+        .filter(({ layer }) => layer && layer.source === vector && layer['source-layer'])
+        .sort((a, b) => kindRankOf(a.layer.id) - kindRankOf(b.layer.id) || orderOf(a.layer) - orderOf(b.layer) || a.index - b.index)
+        .map(({ layer }) => layer.id);
+}
+
+/** Whether a tile feature of `sourceLayer` (its asset type) with `properties` can't be selected under a tile set's scope. */
+export function isTileFeatureUnselectable(scope, sourceLayer, properties) {
+    if (!scope || !sourceLayer) return false;
+    const typeScope = typeScopeOf(scope, sourceLayer);
+    if (typeScope.layer && typeScope.layer.selectable === false) return true;
+    const rule = matchedRuleIndex(typeScope.rules, properties || {});
+    if (rule >= 0 && typeScope.rules[rule].selectable === false) return true;
+    const cls = typeScope.scheme ? classIndexOf(typeScope.scheme, properties || {}) : -1;
+    return cls >= 0 && typeScope.scheme.classes[cls]?.selectable === false;
+}
+
+function hasUnselectable(scope) {
+    return (scope?.layers || []).some(l => l?.selectable === false)
+        || (scope?.rules || []).some(r => r?.selectable === false)
+        || (scope?.classifications || []).some(c => (c?.classes || []).some(k => k?.selectable === false));
+}
+
+function scopedProperties(rows, layer, typeScope, own, aggregate) {
+    const values = {};
+    (rows || []).forEach(row => {
+        const value = scopedPropertyValue(row, layer, typeScope, own?.[row.prop], aggregate);
+        if (value !== undefined) values[row.prop] = value;
+    });
+    return values;
+}
+
+/**
+ * Compiles a tile set's scope (tileSetScopeOf; null = none) over its style layers `tileLayers` (as the style has them):
+ * { hiddenTypes (lower-case asset type ids whose layers are off), layers (map id → { filter, paint, layout } it sets —
+ * only layers it changes), order (tileLayerOrder), unselectable ((sourceLayer, properties) → boolean, or null) }.
+ */
+export function compileTileSetScope(scope, tileLayers, key) {
+    const plan = { hiddenTypes: new Set(), layers: new Map(), order: [], unselectable: null };
+    const sortOrders = new Map();
+    (scope?.layers || []).forEach(l => {
+        if (!l) return;
+        if (l.visible === false) plan.hiddenTypes.add(lowerId(l.layerId));
+        if (Number.isFinite(l.sortOrder) && !sortOrders.has(lowerId(l.layerId))) sortOrders.set(lowerId(l.layerId), l.sortOrder);
+    });
+    plan.order = tileLayerOrder(tileLayers, key, sortOrders);
+    if (!scope) return plan;
+
+    const vector = scopedTileId(key, TILE_VECTOR_SOURCE);
+    (tileLayers || []).forEach(layer => {
+        if (!layer || layer.source !== vector || !layer['source-layer']) return;
+        const typeScope = typeScopeOf(scope, layer['source-layer']);
+        const aggregate = String(layer.id).endsWith('-aggregate');
+        const filter = aggregate ? null : scopeVisibilityFilter(typeScope);
+        const paint = scopedProperties(SCOPE_PAINT[layer.type], layer, typeScope, layer.paint, aggregate);
+        const layout = scopedProperties(SCOPE_LAYOUT[layer.type], layer, typeScope, layer.layout, aggregate);
+        if (filter || Object.keys(paint).length || Object.keys(layout).length) plan.layers.set(layer.id, { filter, paint, layout });
+    });
+    if (hasUnselectable(scope)) plan.unselectable = (sourceLayer, properties) => isTileFeatureUnselectable(scope, sourceLayer, properties);
+    return plan;
+}
+
 // ─── Browser-only helpers ────────────────────────────────────────────────────────────────────────────────────────────
 
 const _warned = new Set();
@@ -860,6 +1212,8 @@ export function createTileSet(state, key, styleUrl, tokenScope) {
         tileLayers: [],
         tilesHidden: true,          // until showTileLayers; hideTileLayers again (XD01-436, XD01-486)
         hiddenTileIds: [],          // setHiddenTileFeatures: ids whose tile copy is filtered out (XD01-436)
+        scopePlan: null,            // compileTileSetScope of the map's Project layer scope for this set (XD01-503)
+        scopeApplied: null,         // { paint, layout }: layer id → the properties the scope set on it, to restore
         styleLoad: null,
         unauthorizedRetry: false,
         lastUnauthorizedRefresh: 0,
@@ -937,9 +1291,8 @@ function applyTileStyle(state, set, next) {
     } else if (plan.kind === 'rebuild') {
         removeTileStyle(state, set);
         addTileStyle(state, set, next);
-        applyVisibility(state);
-        applyTileMask(state, set);
-        applyStates(state);
+        set.scopeApplied = null;    // the layers are the style's own again
+        applyLayerScope(state, set);
     }
     set.tileStyle = next;
     set.tileVersion = tileVersionOf(next);
@@ -1122,10 +1475,14 @@ function hiddenTypes(state) {
 
 /**
  * Whether a tile layer is off: every layer of a hidden set (not shown yet, or hideTileLayers — XD01-436/486), the raster
- * one too; otherwise a layer of a hidden type.
+ * one too; otherwise a layer of a hidden type — by the user or the zoom range, or by the set's Project layer scope
+ * (`set.scopePlan.hiddenTypes`, XD01-503).
  */
 export function isTileLayerOff(set, layer, hiddenTypes) {
-    return set.tilesHidden || (!!layer['source-layer'] && hiddenTypes.has(layer['source-layer']));
+    const type = layer['source-layer'];
+    if (set.tilesHidden) return true;
+    if (!type) return false;
+    return hiddenTypes.has(type) || !!set.scopePlan?.hiddenTypes?.has(String(type).toLowerCase());
 }
 
 function applyVisibility(state) {
@@ -1144,17 +1501,83 @@ function idTileLayers(set) {
     return set.tileLayers.filter(l => l.source === vector && !l.id.endsWith('-aggregate'));
 }
 
-/** Filters the tile copies of setHiddenTileFeatures' ids out of a set's vector tile layers (XD01-436). */
+/**
+ * Filters the tile copies of setHiddenTileFeatures' ids out of a set's vector tile layers (XD01-436), over the style's
+ * own filter and the hidden rules and classes of the set's Project layer scope (XD01-503).
+ */
 function applyTileMask(state, set) {
     const map = state.map;
     idTileLayers(set).forEach(layer => {
-        if (map.getLayer(layer.id)) map.setFilter(layer.id, withoutHiddenIds(layer.filter, set.hiddenTileIds));
+        const scoped = combineFilters(layer.filter, set.scopePlan?.layers.get(layer.id)?.filter);
+        if (map.getLayer(layer.id)) map.setFilter(layer.id, withoutHiddenIds(scoped, set.hiddenTileIds));
     });
+}
+
+// ─── Project layer scope (XD01-503) ──────────────────────────────────────────────────────────────────────────────────
+
+/** Sets `next` (property → value) on a layer and gives back the style's own value of what the scope set before but no longer does. */
+function setScopedProperties(map, layerId, kind, own, next, applied) {
+    const set = kind === 'paint' ? (p, v) => map.setPaintProperty(layerId, p, v) : (p, v) => map.setLayoutProperty(layerId, p, v);
+    (applied.get(layerId) || new Set()).forEach(p => { if (!(p in next)) set(p, own?.[p] ?? null); });
+    Object.entries(next).forEach(([p, v]) => set(p, v));
+    const keys = Object.keys(next);
+    if (keys.length) applied.set(layerId, new Set(keys)); else applied.delete(layerId);
+}
+
+/** Moves a set's asset type layers into `order` (bottom first) where they are, never past another set's or overlay layer. */
+function applyTileLayerOrder(state, order) {
+    const map = state.map;
+    const present = order.filter(id => map.getLayer(id));
+    if (present.length < 2) return;
+    const current = typeof map.getLayersOrder === 'function' ? map.getLayersOrder() : (map.getStyle()?.layers || []).map(l => l.id);
+    const mine = new Set(present);
+    if (JSON.stringify(current.filter(id => mine.has(id))) === JSON.stringify(present)) return;
+    let last = -1;
+    current.forEach((id, i) => { if (mine.has(id)) last = i; });
+    const anchor = current.slice(last + 1).find(id => !mine.has(id));
+    present.forEach(id => map.moveLayer(id, anchor));
+}
+
+/**
+ * Applies the map's Project layer scope to one tile set (state.layerScope, by its key): compiled from the style's own
+ * layers, it restores whatever the previous scope set and this one no longer does, then sets its paint, layout, order,
+ * filters and hidden types, and registers its unselectable features for hitTest. Called again for a rebuilt style.
+ */
+function applyLayerScope(state, set) {
+    const map = state.map;
+    const plan = compileTileSetScope(tileSetScopeOf(state.layerScope, set.key), set.tileLayers, set.key);
+    const applied = set.scopeApplied || { paint: new Map(), layout: new Map() };
+    set.tileLayers.forEach(layer => {
+        if (!map.getLayer(layer.id)) return;
+        const entry = plan.layers.get(layer.id);
+        setScopedProperties(map, layer.id, 'paint', layer.paint, entry?.paint || {}, applied.paint);
+        setScopedProperties(map, layer.id, 'layout', layer.layout, entry?.layout || {}, applied.layout);
+    });
+    set.scopePlan = plan;
+    set.scopeApplied = applied;
+    if (plan.unselectable) state.unselectablePredicates.set(set.key, plan.unselectable);
+    else state.unselectablePredicates.delete(set.key);
+    applyTileLayerOrder(state, plan.order);
+    applyVisibility(state);
+    applyTileMask(state, set);
+    applyStates(state);
+}
+
+/** Whether a rendered feature is one the scope makes unselectable: an overlay feature marked so, or a tile one of a predicate. */
+function isUnselectableHit(state, feature) {
+    if (feature.source === FEATURE_SOURCE) return feature.properties?.__unselectable === true;
+    if (!state.unselectablePredicates.size || !isTileSource(feature.source)) return false;
+    const predicate = state.unselectablePredicates.get(unscopeTileId(feature.source).key);
+    return !!predicate && predicate(feature.sourceLayer, feature.properties || {});
 }
 
 // ─── Feature states & highlight (XD01-309, XD01-152) ─────────────────────────────────────────────────────────────────
 
 function basePaintOf(state, layerId, property) {
+    for (const set of state.tileSets.values()) {
+        const scoped = set.scopePlan?.layers.get(layerId)?.paint?.[property];
+        if (scoped !== undefined) return scoped;
+    }
     const own = state.featureLayers.find(d => d.id === layerId)?.paint
         ?? allTileLayers(state).find(l => l.id === layerId)?.paint ?? {};
     return own[property] !== undefined ? own[property] : PAINT_DEFAULTS[property];
@@ -1184,7 +1607,7 @@ function hitTest(state, point, onlyFeatures) {
     const box = [[point.x - HIT_TOLERANCE_PX, point.y - HIT_TOLERANCE_PX], [point.x + HIT_TOLERANCE_PX, point.y + HIT_TOLERANCE_PX]];
     for (const feature of state.map.queryRenderedFeatures(box, { layers })) {
         const id = featureIdOf(feature);
-        if (id) return { id, feature };
+        if (id && !isUnselectableHit(state, feature)) return { id, feature };   // XD01-503: visible, not selectable
     }
     return null;
 }
@@ -1496,6 +1919,8 @@ async function initializeMap(divId, lat, lon, zoom, _renderMode, options) {
             hiddenTypes: new Set(),
             zoomRanges: new Map(),
             snapScope: null,
+            layerScope: null,               // applyProjectLayerScope's payload (XD01-503)
+            unselectablePredicates: new Map(), // tile set key → (sourceLayer, properties) → whether hitTest skips it
             selectionTool: 'none',
             selectionSaved: null,
             selectionInput: null,
@@ -1641,6 +2066,18 @@ function setHiddenTileFeatures(divId, featureIds, tenantDomain) {
     applyTileMask(state, set);
 }
 
+/**
+ * Applies an open Project's layer scope (XD01-503; .NET's MapLibreLayerScope, null = none): kept for the map and applied
+ * to every tile set now and again whenever its style is rebuilt (a new tile set, a style that changed) — a {v} swap keeps
+ * the layers, and so the scope. Each tile set takes only its own tenant domain's entry. No tile is fetched again.
+ */
+function applyProjectLayerScope(divId, payload) {
+    const state = _maps[divId];
+    if (!state) return;
+    state.layerScope = payload && Array.isArray(payload.tileSets) && payload.tileSets.length ? payload : null;
+    state.tileSets.forEach(set => applyLayerScope(state, set));
+}
+
 // ─── Public API: features ────────────────────────────────────────────────────────────────────────────────────────────
 
 function parse(json) { return typeof json === 'string' ? JSON.parse(json) : json; }
@@ -1648,6 +2085,7 @@ function parse(json) { return typeof json === 'string' ? JSON.parse(json) : json
 function putFeature(state, feature, style) {
     if (!feature || feature.id === undefined || feature.id === null) return;
     const id = String(feature.id);
+    if (style.hidden) { state.features.delete(id); return; }   // hidden by the Project layer scope (XD01-503)
     if (state.viewportPass) state.viewportPass.seen.add(id);
     if (style.iconUrl) warnOnce('icon', 'icon styles are drawn as circles of their colour.');
     state.features.set(id, toSourceFeature(feature, style));
@@ -2167,6 +2605,7 @@ const api = Object.freeze({
     showTileLayers,
     hideTileLayers,
     setHiddenTileFeatures,
+    applyProjectLayerScope,
     enableDraw,
     disableDraw,
     setSnapTargetLayer,

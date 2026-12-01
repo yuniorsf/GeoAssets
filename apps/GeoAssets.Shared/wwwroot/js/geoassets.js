@@ -865,9 +865,13 @@ window.GeoAssets = (function () {
      * Resolves the effective style for a feature: the per-feature Layer style resolved
      * server-side (.NET, via LayerResolver) when present, else the pre-existing per-AssetType
      * default (colorMap) — same fallback the app used before per-feature style resolution existed.
+     * An open Project's layer scope (XD01-503, resolved in .NET) adds `hidden` (not drawn),
+     * `interactive` (false: drawn, no click/hover/tooltip/context menu) and, for an icon marker,
+     * `offsetX`/`offsetY` (pixels) and `rotation` (degrees clockwise).
      */
     function _effectiveStyle(feature, colorMap, resolvedStyle) {
         if (resolvedStyle) {
+            const number = v => (typeof v === 'number' && Number.isFinite(v) ? v : null);
             return {
                 color: resolvedStyle.color,
                 weight: resolvedStyle.weight,
@@ -875,11 +879,33 @@ window.GeoAssets = (function () {
                 fillColor: resolvedStyle.fillColor,
                 fillOpacity: resolvedStyle.fillOpacity,
                 dashArray: resolvedStyle.dashArray || null,
-                iconUrl: resolvedStyle.iconUrl || null
+                iconUrl: resolvedStyle.iconUrl || null,
+                hidden: resolvedStyle.hidden === true,
+                interactive: resolvedStyle.interactive !== false,
+                offsetX: number(resolvedStyle.offsetX),
+                offsetY: number(resolvedStyle.offsetY),
+                rotation: number(resolvedStyle.rotation)
             };
         }
         const color = (colorMap && colorMap[feature.properties?.assetTypeId]) || '#3388ff';
         return { color, weight: 3, radius: 8, fillColor: color, fillOpacity: 0.35, dashArray: null, iconUrl: null };
+    }
+
+    /**
+     * A point's icon: 25 px, anchored at its bottom centre, shifted by the style's offsetX/offsetY
+     * (XD01-503) and, with a rotation, an <img> turned by it — built as an element, its URL a
+     * property, never parsed HTML (XD01-412).
+     */
+    function _iconOf(style) {
+        const anchor = [12 - (style.offsetX || 0), 25 - (style.offsetY || 0)];
+        if (!style.rotation) return L.icon({ iconUrl: style.iconUrl, iconSize: [25, 25], iconAnchor: anchor });
+        const img = document.createElement('img');
+        img.src = style.iconUrl;
+        img.width = 25;
+        img.height = 25;
+        img.style.transform = 'rotate(' + style.rotation + 'deg)';
+        img.style.transformOrigin = '50% 100%';
+        return L.divIcon({ html: img, className: 'geoassets-rotated-icon', iconSize: [25, 25], iconAnchor: anchor });
     }
 
     /**
@@ -899,17 +925,19 @@ window.GeoAssets = (function () {
             state.map.removeLayer(old);
         }
 
+        const interactive = style.interactive !== false;
         const layer = L.geoJSON(feature, {
             ...extra,
+            interactive,
             style: () => ({
                 color: style.color, weight: style.weight, opacity: 0.9,
                 fillColor: style.fillColor, fillOpacity: style.fillOpacity, dashArray: style.dashArray
             }),
             pointToLayer: (_f, latlng) => style.iconUrl
-                ? L.marker(latlng, { icon: L.icon({ iconUrl: style.iconUrl, iconSize: [25, 25], iconAnchor: [12, 25] }) })
+                ? L.marker(latlng, { icon: _iconOf(style), interactive })
                 : L.circleMarker(latlng, {
                     radius: style.radius, color: style.color, fillColor: style.fillColor,
-                    fillOpacity: style.fillOpacity, weight: style.weight, ...extra
+                    fillOpacity: style.fillOpacity, weight: style.weight, interactive, ...extra
                   }),
             onEachFeature: (_f, l) => _bindEvents(state, l, id, props)
         });
@@ -944,7 +972,7 @@ window.GeoAssets = (function () {
      * Nothing to re-apply here for per-feature states: _webglRedraw resolves each feature's state
      * from the registry on every draw, so a re-added feature picks its state up automatically.
      */
-    function _addWebGLFeature(_divId, state, feature, color) {
+    function _addWebGLFeature(_divId, state, feature, color, interactive = true) {
         const id          = feature.id;
         const props       = feature.properties || {};
         const assetTypeId = props.assetTypeId || 'default';
@@ -958,10 +986,12 @@ window.GeoAssets = (function () {
         state.webgl.features.set(id, { feature, colorHex: color, assetTypeId });
 
         // Invisible SVG layer — carries events but is not visible
+        // A feature the open Project's layer scope makes unselectable (XD01-503) is drawn but never hit.
         const evtLayer = L.geoJSON(feature, {
-            style: () => ({ opacity: 0, fillOpacity: 0, weight: 20, interactive: true }),
+            interactive,
+            style: () => ({ opacity: 0, fillOpacity: 0, weight: 20, interactive }),
             pointToLayer: (_f, latlng) =>
-                L.circleMarker(latlng, { radius: 12, opacity: 0, fillOpacity: 0, weight: 0, interactive: true }),
+                L.circleMarker(latlng, { radius: 12, opacity: 0, fillOpacity: 0, weight: 0, interactive }),
             onEachFeature: (_f, l) => _bindEvents(state, l, id, props)
         });
         // A type that is not drawn (user toggle or zoom range) must not be clickable either.
@@ -981,12 +1011,14 @@ window.GeoAssets = (function () {
     }
 
     function _drawFeature(divId, state, feature, style) {
+        // Hidden by the open Project's layer scope (XD01-503): off the map, like a removed feature.
+        if (style.hidden) { removeFeature(divId, feature.id); return; }
         if (state.viewportPass) state.viewportPass.seen.add(feature.id);
 
         if (state.renderMode === 'webgl') {
             // WebGL mode only varies by color today (see _addWebGLFeature) — weight/radius/
             // fillOpacity/dashArray/icon stay at their existing hardcoded values in that mode.
-            _addWebGLFeature(divId, state, feature, style.color);
+            _addWebGLFeature(divId, state, feature, style.color, style.interactive !== false);
             _scheduleRedraw(divId); // at most one RAF draw is queued, however many features a batch adds
         } else {
             _renderLeaflet(state, feature, style);

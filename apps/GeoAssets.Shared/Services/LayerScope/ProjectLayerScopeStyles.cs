@@ -1,0 +1,175 @@
+using System.Globalization;
+using GeoAssets.Core.Models;
+using GeoAssets.Core.Services;
+
+namespace GeoAssets.Shared.Services.LayerScope;
+
+/// <summary>
+/// Resolves a feature's <see cref="LayerStyleOptions"/> under an open Project's layer scope (XD01-503) — what the
+/// Leaflet modes draw and MapLibre's GeoJSON overlay is styled from. Without a scope (<c>null</c>
+/// <see cref="TenantLayerScope"/>) it is <see cref="LayerResolver.Resolve"/>'s layer, as before. With one:
+/// <list type="number">
+///   <item>the rules are evaluated at their <see cref="ProjectRuleOverride.PriorityOverride"/> — the layer and the rule a
+///   feature resolves to both follow it;</item>
+///   <item>the style is the resolved layer's (else the asset type's default — its color, 3 px, radius 8, 35 % fill, as
+///   <c>geoassets.js</c> draws an unstyled feature), then the asset type's <see cref="ProjectLayerOverride.Style"/>, then
+///   its matched rule's <see cref="ProjectRuleOverride.StyleOverride"/>, then its classification class's color (and, for a
+///   scheme with <see cref="ProjectClassificationScheme.MinSize"/> and <see cref="ProjectClassificationScheme.MaxSize"/>,
+///   a radius graduated over the classes in legend order);</item>
+///   <item>it is <see cref="LayerStyleOptions.Hidden"/> when its asset type, matched rule or class is not visible, and not
+///   <see cref="LayerStyleOptions.Interactive"/> when one of them is not selectable.</item>
+/// </list>
+/// A class is matched on the feature's custom attribute <see cref="ProjectClassificationScheme.FieldName"/>: by its
+/// invariant text (<see cref="ProjectClassificationMethod.UniqueValues"/>) or as a number in
+/// [<see cref="ProjectClassificationClass.Min"/>, <see cref="ProjectClassificationClass.Max"/>) — the last class's upper
+/// bound inclusive.
+/// </summary>
+public static class ProjectLayerScopeStyles
+{
+    private const double DefaultWeight = 3;
+    private const double DefaultRadius = 8;
+    private const double DefaultFillOpacity = 0.35;
+
+    /// <summary>The style of <paramref name="feature"/> of <paramref name="assetType"/>; <c>null</c> when neither a layer
+    /// nor the scope styles it (the JS default then applies).</summary>
+    public static LayerStyleOptions? Resolve(
+        GeoFeature feature,
+        AssetType assetType,
+        IReadOnlyList<Layer> layers,
+        IReadOnlyList<LayerRule> rules,
+        TenantLayerScope? scope)
+    {
+        ArgumentNullException.ThrowIfNull(feature);
+        ArgumentNullException.ThrowIfNull(assetType);
+        ArgumentNullException.ThrowIfNull(layers);
+        ArgumentNullException.ThrowIfNull(rules);
+
+        if (scope is null)
+            return LayerResolver.Resolve(feature, assetType, layers, rules) is { } plain ? ToJsStyle(plain) : null;
+
+        var effectiveRules = scope.WithPriorities(rules);
+        var layer = LayerResolver.Resolve(feature, assetType, layers, effectiveRules);
+        var rule = LayerResolver.MatchingRule(feature, assetType, effectiveRules);
+
+        scope.Layers.TryGetValue(assetType.Id, out var typeOverride);
+        var ruleOverride = rule is not null && scope.Rules.TryGetValue(rule.Id, out var o) ? o : null;
+        scope.Classifications.TryGetValue(assetType.Id, out var scheme);
+        var classIndex = scheme is null ? -1 : ClassIndexOf(scheme, feature);
+
+        if (layer is null && typeOverride is null && ruleOverride is null && classIndex < 0) return null;
+
+        var style = layer is null ? DefaultStyle(assetType) : ToJsStyle(layer);
+        style = Overlay(style, typeOverride?.Style, feature);
+        style = Overlay(style, ruleOverride?.StyleOverride, feature);
+
+        var cls = classIndex >= 0 ? scheme!.Classes[classIndex] : null;
+        if (cls is not null) style = Classified(style, scheme!, classIndex);
+
+        return style with
+        {
+            Hidden = typeOverride is { Visible: false } || ruleOverride is { Visible: false } || cls is { Visible: false },
+            Interactive = typeOverride is not { Selectable: false } && ruleOverride is not { Selectable: false } && cls is not { Selectable: false },
+        };
+    }
+
+    /// <summary>A <see cref="Layer"/> as the JS render path takes it.</summary>
+    public static LayerStyleOptions ToJsStyle(Layer layer)
+    {
+        ArgumentNullException.ThrowIfNull(layer);
+        return new LayerStyleOptions(
+            Color: layer.Color,
+            Weight: layer.Weight,
+            Radius: layer.Radius,
+            FillColor: layer.FillColor,
+            FillOpacity: layer.FillOpacity,
+            DashArray: string.IsNullOrEmpty(layer.DashArray) ? null : layer.DashArray,
+            IconUrl: string.IsNullOrEmpty(layer.IconUrl) ? null : layer.IconUrl);
+    }
+
+    /// <summary>
+    /// The index in <paramref name="scheme"/>'s classes of the class <paramref name="feature"/> falls in, or -1 (no value,
+    /// a non-numeric value for a range scheme, or outside every class).
+    /// </summary>
+    public static int ClassIndexOf(ProjectClassificationScheme scheme, GeoFeature feature)
+    {
+        ArgumentNullException.ThrowIfNull(scheme);
+        ArgumentNullException.ThrowIfNull(feature);
+        if (!feature.Properties.CustomAttributes.TryGetValue(scheme.FieldName, out var text)) return -1;
+
+        var classes = scheme.Classes;
+        if (scheme.Method == ProjectClassificationMethod.UniqueValues)
+            return classes.FindIndex(c => c.Value is not null && string.Equals(c.Value, text, StringComparison.Ordinal));
+
+        if (!double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var value) || !double.IsFinite(value))
+            return -1;
+
+        for (var i = 0; i < classes.Count; i++)
+        {
+            var c = classes[i];
+            if (c.Min is not { } min || c.Max is not { } max) continue;
+            var last = i == classes.Count - 1;
+            if (value >= min && (last ? value <= max : value < max)) return i;
+        }
+
+        return -1;
+    }
+
+    /// <summary>The graduated radius of the class <paramref name="index"/>, or <c>null</c> when the scheme has no size range.</summary>
+    public static double? GraduatedSize(ProjectClassificationScheme scheme, int index)
+    {
+        ArgumentNullException.ThrowIfNull(scheme);
+        if (scheme.MinSize is not { } min || scheme.MaxSize is not { } max) return null;
+        var n = scheme.Classes.Count;
+        return n <= 1 ? min : min + ((max - min) * index / (n - 1));
+    }
+
+    private static LayerStyleOptions DefaultStyle(AssetType assetType) =>
+        new(assetType.Color, DefaultWeight, DefaultRadius, assetType.Color, DefaultFillOpacity, DashArray: null, IconUrl: null);
+
+    private static LayerStyleOptions Classified(LayerStyleOptions style, ProjectClassificationScheme scheme, int index)
+    {
+        var cls = scheme.Classes[index];
+        var color = string.IsNullOrWhiteSpace(cls.Color) ? null : cls.Color;
+        return style with
+        {
+            Color = color ?? style.Color,
+            FillColor = color ?? style.FillColor,
+            Radius = GraduatedSize(scheme, index) ?? style.Radius,
+        };
+    }
+
+    private static LayerStyleOptions Overlay(LayerStyleOptions style, ProjectStyleOverride? o, GeoFeature feature)
+    {
+        if (o is null) return style;
+        return style with
+        {
+            Color = NonBlank(o.Color) ?? style.Color,
+            FillColor = NonBlank(o.FillColor) ?? style.FillColor,
+            FillOpacity = o.FillOpacity ?? style.FillOpacity,
+            Weight = o.Weight ?? style.Weight,
+            Radius = o.Radius ?? style.Radius,
+            DashArray = o.DashArray is null ? style.DashArray : NonBlank(o.DashArray),
+            IconUrl = NonBlank(o.IconUrl) ?? style.IconUrl,
+            OffsetX = o.OffsetX ?? style.OffsetX,
+            OffsetY = o.OffsetY ?? style.OffsetY,
+            Rotation = RotationOf(o, feature) ?? style.Rotation,
+        };
+    }
+
+    /// <summary>The rotation <paramref name="o"/> gives <paramref name="feature"/>: its <see cref="ProjectStyleOverride.RotationField"/>
+    /// attribute when it holds a number, else <see cref="ProjectStyleOverride.RotationAngle"/>.</summary>
+    private static double? RotationOf(ProjectStyleOverride o, GeoFeature feature)
+    {
+        if (!string.IsNullOrWhiteSpace(o.RotationField)
+            && feature.Properties.CustomAttributes.TryGetValue(o.RotationField, out var text)
+            && double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var degrees)
+            && double.IsFinite(degrees))
+        {
+            return degrees;
+        }
+
+        return o.RotationAngle;
+    }
+
+    private static string? NonBlank(string? value) => string.IsNullOrWhiteSpace(value) ? null : value;
+}

@@ -3,6 +3,10 @@ namespace GeoAssets.Shared.Services;
 /// <summary>
 /// A resolved <see cref="GeoAssets.Core.Models.Layer"/>'s style fields, shaped for the <c>geoassets.js</c> render path
 /// (camelCase JSON via the default JS interop serializer, same as <see cref="GeoAssets.Shared.Interfaces.TileLayerOptions"/>).
+/// The members after <see cref="IconUrl"/> carry an open Project's layer scope (XD01-503,
+/// <see cref="LayerScope.ProjectLayerScopeStyles"/>): <see cref="Hidden"/> features are not drawn, non-<see cref="Interactive"/> ones
+/// are drawn but ignore clicks, hover and selection, and an icon marker is shifted by <see cref="OffsetX"/>/
+/// <see cref="OffsetY"/> pixels and turned by <see cref="Rotation"/> degrees clockwise.
 /// </summary>
 public sealed record LayerStyleOptions(
     string Color,
@@ -11,4 +15,9 @@ public sealed record LayerStyleOptions(
     string FillColor,
     double FillOpacity,
     string? DashArray,
-    string? IconUrl);
+    string? IconUrl,
+    bool Hidden = false,
+    bool Interactive = true,
+    double? OffsetX = null,
+    double? OffsetY = null,
+    double? Rotation = null);
