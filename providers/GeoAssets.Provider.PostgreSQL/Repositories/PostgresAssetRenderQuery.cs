@@ -18,7 +18,9 @@ namespace GeoAssets.Provider.PostgreSQL.Repositories;
 /// hidden types (<see cref="ZoomRangeQueries"/>) and <c>ORDER BY "Id" COLLATE "C" LIMIT</c>
 /// <see cref="RenderQueryOptions.MaxCount"/>. Tenant-scoped like <see cref="PostgresAssetSpatialQuery"/>: each read runs in a transaction
 /// stamped by <see cref="TenantTransactionInterceptor"/> on a <see cref="GeoAssetsDbContext"/> built for the request's
-/// <see cref="ITenantContext"/>, reading its organization's features plus the shared ones. Colors come from
+/// <see cref="ITenantContext"/>, reading its organization's features plus the shared ones, plus what the request's
+/// <see cref="IFeatureReadGrants"/> adds (XD01-497: a granted organization's features, or those of its grant's scopes).
+/// Colors come from
 /// <see cref="RenderStyle"/> over the request's catalog (<paramref name="styling"/>).
 ///
 /// <para><b>Cancellation.</b> Map clients cancel tile requests freely, often while a connection is still being opened;
@@ -30,15 +32,28 @@ public sealed class PostgresAssetRenderQuery : IAssetRenderQuery
     /// <summary>The longest a render query may run.</summary>
     public static readonly TimeSpan QueryTimeout = TimeSpan.FromSeconds(30);
 
+    /// <summary>The custom attribute <see cref="IScopeableResource.ScopeId"/> reads on a <see cref="GeoFeature"/>.</summary>
+    private const string ScopeAttributeKey = "scopeId";
+
     private static readonly JsonSerializerOptions AttributeJson = new(JsonSerializerDefaults.Web);
 
     private readonly DbContextOptions<GeoAssetsDbContext> _dbOptions;
     private readonly ITenantContext _tenantContext;
     private readonly IAssetProvider _styling;
     private readonly TimeProvider _timeProvider;
+    private readonly IFeatureReadGrants? _readGrants;
 
+    /// <param name="dbOptions">Options for the per-read contexts.</param>
+    /// <param name="tenantContext">The request's tenant; <c>null</c> = none (the shared features only).</param>
+    /// <param name="styling">The request's catalog, whose asset types, layers and rules color the features.</param>
+    /// <param name="timeProvider">The query timeout's clock.</param>
+    /// <param name="readGrants">What the request may read of other organizations (XD01-497); <c>null</c> = nothing.</param>
     public PostgresAssetRenderQuery(
-        DbContextOptions<GeoAssetsDbContext> dbOptions, ITenantContext? tenantContext, IAssetProvider styling, TimeProvider timeProvider)
+        DbContextOptions<GeoAssetsDbContext> dbOptions,
+        ITenantContext? tenantContext,
+        IAssetProvider styling,
+        TimeProvider timeProvider,
+        IFeatureReadGrants? readGrants = null)
     {
         ArgumentNullException.ThrowIfNull(dbOptions);
         ArgumentNullException.ThrowIfNull(styling);
@@ -50,6 +65,7 @@ public sealed class PostgresAssetRenderQuery : IAssetRenderQuery
             .Options;
         _styling = styling;
         _timeProvider = timeProvider;
+        _readGrants = readGrants;
     }
 
     public async Task<IReadOnlyList<RenderableFeature>> GetRenderableAsync(BoundingBox bbox, RenderQueryOptions options, CancellationToken ct)
@@ -58,11 +74,14 @@ public sealed class PostgresAssetRenderQuery : IAssetRenderQuery
         if (ct.IsCancellationRequested || options.MaxCount <= 0) return [];
 
         var envelope = Envelope(bbox);
+        var scope = await ScopeAsync(ct).ConfigureAwait(false);
+        if (ct.IsCancellationRequested) return [];
+
         var rows = await ReadAsync(
             async (db, token) =>
             {
                 var hidden = await ZoomRangeQueries.HiddenAssetTypeIdsAsync(db, options.Zoom, token).ConfigureAwait(false);
-                var query = Visible(db).AsNoTracking().WithoutAssetTypes(hidden).Where(e => e.Geom != null && e.Geom.Intersects(envelope));
+                var query = Visible(db, scope).AsNoTracking().WithoutAssetTypes(hidden).Where(e => e.Geom != null && e.Geom.Intersects(envelope));
                 if (!string.IsNullOrEmpty(options.AssetTypeId))
                     query = query.Where(e => e.AssetTypeId == options.AssetTypeId);
 
@@ -83,8 +102,11 @@ public sealed class PostgresAssetRenderQuery : IAssetRenderQuery
         if (ct.IsCancellationRequested || maxCount <= 0) return [];
 
         var envelope = Envelope(bbox);
+        var scope = await ScopeAsync(ct).ConfigureAwait(false);
+        if (ct.IsCancellationRequested) return [];
+
         return await ReadAsync(
-            async (db, token) => (IReadOnlyList<FeatureInfo>)await Visible(db)
+            async (db, token) => (IReadOnlyList<FeatureInfo>)await Visible(db, scope)
                 .AsNoTracking()
                 .Where(e => e.Geom != null && e.Geom.Intersects(envelope))
                 .OrderBy(e => EF.Functions.Collate(e.Id, "C"))
@@ -111,13 +133,32 @@ public sealed class PostgresAssetRenderQuery : IAssetRenderQuery
         }
     }
 
+    private async Task<FeatureReadScope> ScopeAsync(CancellationToken ct)
+    {
+        IReadOnlyList<FeatureReadGrant> grants = _readGrants is null ? [] : await _readGrants.GetAsync(ct).ConfigureAwait(false);
+        return FeatureReadScope.Of(_tenantContext.CurrentOrganizationId, grants);
+    }
+
     /// <summary>
     /// The rows the caller sees: its organization's plus the shared (<see cref="Guid.Empty"/>) ones — the context's own
     /// query filter matches the tenant's organization alone, so it is replaced by that union, as an organization's
-    /// <see cref="PostgresAssetProvider"/> does; without an organization, the filter's shared rows.
+    /// <see cref="PostgresAssetProvider"/> does; without an organization, the filter's shared rows. A grant
+    /// (<paramref name="scope"/>, XD01-497) adds a granted organization's rows, or those whose indexed <c>scopeId</c>
+    /// attribute is one of its grant's scopes.
     /// </summary>
-    private IQueryable<Entities.GeoEntityRow> Visible(GeoAssetsDbContext db)
+    private IQueryable<Entities.GeoEntityRow> Visible(GeoAssetsDbContext db, FeatureReadScope scope)
     {
+        if (scope.IsWidened)
+        {
+            var organizations = scope.Organizations;
+            var scopedOrganizations = scope.ScopedOrganizations;
+            var scopedKeys = scope.ScopedKeys;
+            return db.GeoEntities.IgnoreQueryFilters().Where(e =>
+                organizations.Contains(e.OrganizationId)
+                || (scopedOrganizations.Contains(e.OrganizationId) && db.GeoEntityAttributes.Any(a =>
+                    a.EntityId == e.Id && a.Key == ScopeAttributeKey && scopedKeys.Contains(e.OrganizationId.ToString() + "|" + a.Value))));
+        }
+
         var organizationId = _tenantContext.CurrentOrganizationId;
         return organizationId == Guid.Empty
             ? db.GeoEntities

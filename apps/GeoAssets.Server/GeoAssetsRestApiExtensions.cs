@@ -123,18 +123,23 @@ public static class GeoAssetsRestApiExtensions
         // XD01-430: the zoom the map sends (XD01-429) leaves out the asset types it does not draw, and the cap is the
         // query's LIMIT (the first features by ordinal id) — never every match read and mapped, then cut.
         routes.MapGet($"{prefix}/features/bounds",
-            async (double minLon, double minLat, double maxLon, double maxLat, int? zoom, IAssetProvider provider, CancellationToken ct) =>
+            async (double minLon, double minLat, double maxLon, double maxLat, int? zoom, IAssetProvider provider, HttpContext http, CancellationToken ct) =>
             {
                 var viewport = new ViewportQuery(new BoundingBox(minLon, minLat, maxLon, maxLat), zoom);
                 var features = await provider.GetInViewportAsync(viewport, MaxBoundsFeatureCount, ct).ConfigureAwait(false);
+                if (http.RequestServices.GetService<SiloFeatureReads>() is { } granted)
+                    features = WithGranted(features, await granted.InViewportAsync(viewport, MaxBoundsFeatureCount, ct).ConfigureAwait(false));
                 return Results.Json(features, opts);
             })
             .RequireAuthorization("features:read");
 
+        // XD01-497: on a silo, a feature of the owning organization the caller's grant reaches, when its own catalog has none.
         routes.MapGet($"{prefix}/features/{{id}}", async (
             string id, IAssetProvider provider, IAuthorizationService authz, HttpContext http) =>
         {
             var f = provider.GetById(id);
+            if (f is null && http.RequestServices.GetService<SiloFeatureReads>() is { } granted)
+                f = await granted.FindAsync(id, http.RequestAborted).ConfigureAwait(false);
             if (f is null) return Results.NotFound();
 
             var result = await authz.AuthorizeAsync(http.User, f, new OrgResourceRequirement("features:read")).ConfigureAwait(false);
@@ -146,6 +151,15 @@ public static class GeoAssetsRestApiExtensions
         })
             .RequireAuthorization("features:read");
     }
+
+    /// <summary>
+    /// <paramref name="own"/> with <paramref name="granted"/> added (XD01-497): one feature per id, the first
+    /// <see cref="MaxBoundsFeatureCount"/> by ordinal id, as the bounds read cuts them.
+    /// </summary>
+    private static IReadOnlyList<GeoFeature> WithGranted(IReadOnlyList<GeoFeature> own, IReadOnlyList<GeoFeature> granted) =>
+        granted.Count == 0
+            ? own
+            : [.. own.Concat(granted).DistinctBy(f => f.Id, StringComparer.Ordinal).OrderBy(f => f.Id, StringComparer.Ordinal).Take(MaxBoundsFeatureCount)];
 
     /// <summary>
     /// <paramref name="query"/> as one page of at most <see cref="MaxQueryTake"/> features from a non-negative skip, counted

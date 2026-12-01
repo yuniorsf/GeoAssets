@@ -180,9 +180,14 @@ builder.Services.AddScoped<ITenantOrganizationScope, TenantOrganizationScope>();
 // UseCallerMembershipOrganization below).
 builder.Services.AddCallerMembershipOrganization();
 
-// A distributor silo's owning organization (XD01-493): its single-feature writes are decided on, and written in, it.
+// A distributor silo's owning organization (XD01-493): its single-feature writes are decided on, and written in, it; a
+// caller another organization's grant reaches also reads its features (XD01-497: tiles, renders, by id, bounds).
 if (SiloTenancy.Read(builder.Configuration) is { } siloTenancy)
+{
     builder.Services.AddSingleton(siloTenancy);
+    builder.Services.AddScoped<SiloFeatureReads>();
+    builder.Services.AddScoped<IFeatureReadGrants>(sp => sp.GetRequiredService<SiloFeatureReads>());
+}
 
 // AuthZ bridge (XD01-13) — lets endpoints declare .RequireAuthorization("SomePolicyName")
 // (matching an AppPolicy.Name row) and get evaluated against IGeoAuthorizationService,

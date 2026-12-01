@@ -270,7 +270,10 @@ public static class TileEndpointExtensions
 
         var services = http.RequestServices;
         var scope = await TileScopeResolver.ResolveAsync(
-            services.GetService<ITenantContext>(), services.GetService<IOrganizationGrantRepository>(), ct).ConfigureAwait(false);
+            services.GetService<ITenantContext>(),
+            services.GetService<IOrganizationGrantRepository>(),
+            services.GetService<IFeatureReadGrants>(),
+            ct).ConfigureAwait(false);
         var cacheVersion = serving.Versions.CacheVersion(descriptor.StyleHash);
         var key = new TileCacheKey(scope, descriptor.Id, cacheVersion, address, format);
         var cacheable = address.Z <= serving.Options.MaxCachedZoom;

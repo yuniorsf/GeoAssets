@@ -179,6 +179,23 @@ Set `SILO_ORGANIZATION_ID` in the silo env file to that id and recreate the silo
 Blank, the edits behave as on the kernel. Bulk writes (`features/bulk`, `features/load`, `DELETE /features`) are not
 changed by it; bulk loading stays the network-import CLI's.
 
+### What a contractor sees (XD01-497)
+
+The same grant decides what a contractor **reads** of the company's features, with `features:read` (the grant must list
+it; for an organization-wide grant the contractor also needs `features:read` at home):
+
+- **Tiles.** `/silos/{domain}/tiles/**` (vector and raster) draw the company's features the grant reaches, alongside the
+  contractor's own and the shared ones. A scoped grant draws only features whose `scopeId` is one of its scopes. The tile
+  cache keys on that access, so contractors whose access differs never share a tile, and a revoked grant stops drawing
+  them on the next request.
+- **By id and by box.** `GET /api/geoassets/features/{id}` answers a feature the grant reaches, so the map can select
+  and edit it. `GET /api/geoassets/features/bounds` lists them too. An id outside the grant is `404`, like an unknown id.
+- **The company's own members** see exactly what they saw before.
+- **Only shared asset types are drawn for a contractor.** The style's layers come from the contractor's own catalog,
+  which holds its organization's asset types and the shared ones. The network import writes shared types, so every
+  imported feature is drawn. A type owned by the company's organization is not in a contractor's style, and its features
+  are reachable only by id and by box.
+
 ## Credentials: the `GeoAssets.ServiceCaller` registration
 
 The CLI calls the kernel's bulk import (`POST /api/geoassets/organizations/{orgId}/feature-imports/{importId}/chunks|complete`)
