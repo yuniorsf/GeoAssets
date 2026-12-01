@@ -30,7 +30,8 @@ public static class PostgresRenderQueryServiceExtensions
             options,
             sp.GetService<ITenantContext>(),
             sp.GetRequiredService<IAssetProvider>(),
-            sp.GetService<TimeProvider>() ?? TimeProvider.System));
+            sp.GetService<TimeProvider>() ?? TimeProvider.System,
+            sp.GetService<IFeatureReadGrants>()));
         return services;
     }
 }

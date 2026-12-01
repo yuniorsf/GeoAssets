@@ -139,7 +139,9 @@ All tests listed here pass on this branch.
 
 - **A contractor can write but not see.** A silo's tiles and reads serve the caller's own organization plus the
   shared rows. A contractor with an `OrganizationGrant` can therefore write COELBA features through the API, but does
-  not see COELBA's features on the map to select them. Grant-aware tile and read scopes are **XD01-497**.
+  not see COELBA's features on the map to select them. Grant-aware tile and read scopes are **XD01-497**, now
+  implemented: the grant decides the contractor's tiles, `GET features/{id}` and `features/bounds` too
+  (`deploy/distributor-silo/README.md`, *What a contractor sees*).
 - **A feature id over 36 characters answers `500`.** The cause is the `varchar(36)` key; it should answer `400`.
   This predates the epic.
 - **Leaflet mode was not exercised live.** The `deploy/web` container runs MapLibre, and silos are drawn from tiles

@@ -1,4 +1,5 @@
 using GeoAssets.Core.Interfaces;
+using GeoAssets.Core.Models;
 using GeoAssets.Core.Rendering;
 using GeoAssets.Core.Services;
 using GeoAssets.Persistence.Postgres.Interceptors;
@@ -42,7 +43,10 @@ namespace GeoAssets.Provider.PostgreSQL.Repositories;
 /// <para><b>Scope.</b> Like <see cref="PostgresAssetRenderQuery"/>: the read runs in a transaction stamped by
 /// <see cref="TenantTransactionInterceptor"/> for the Row-Level Security policy, on a context built for the request's
 /// <see cref="ITenantContext"/>, and the SQL itself keeps the caller's organization's rows and the shared
-/// (<see cref="Guid.Empty"/>) ones — the shared ones alone without an organization. Never another organization's.</para>
+/// (<see cref="Guid.Empty"/>) ones — the shared ones alone without an organization — plus what the request's
+/// <see cref="IFeatureReadGrants"/> adds (XD01-497): a granted organization's rows, or only those whose indexed
+/// <c>scopeId</c> (<c>geo_entity_attribute</c>) is one of its grant's scopes, in the same statement. Never another
+/// organization's beyond those.</para>
 ///
 /// <para><b>Cancellation.</b> A request already cancelled throws <see cref="OperationCanceledException"/> before
 /// touching the database — never an empty tile, which a cache would keep. A started read is not handed the token (an
@@ -101,7 +105,10 @@ public sealed class PostgresVectorTileSource : IVectorTileSource
                 CROSS JOIN hidden
                 WHERE e."AssetTypeId" = ANY(@discrete)
                   AND e."AssetTypeId" <> ALL(hidden.layers)
-                  AND e."OrganizationId" = ANY(@organizations)
+                  AND (e."OrganizationId" = ANY(@organizations) OR (e."OrganizationId" = ANY(@scopedOrganizations) AND EXISTS (
+                      SELECT 1 FROM geo_entity_attribute a
+                      JOIN unnest(@scopedOrganizations, @scopes) AS g(organization, scope) ON g.scope = a."Value"
+                      WHERE a."EntityId" = e."Id" AND a."Key" = 'scopeId' AND g.organization = e."OrganizationId")))
                   AND e.geom_3857 && tile.clip
             ) AS c
             WHERE c.rank <= (@layerBudgets)[array_position(@discrete, c.layer)]
@@ -126,7 +133,10 @@ public sealed class PostgresVectorTileSource : IVectorTileSource
             CROSS JOIN hidden
             WHERE e."AssetTypeId" = ANY(@aggregate)
               AND e."AssetTypeId" <> ALL(hidden.layers)
-              AND e."OrganizationId" = ANY(@organizations)
+              AND (e."OrganizationId" = ANY(@organizations) OR (e."OrganizationId" = ANY(@scopedOrganizations) AND EXISTS (
+                  SELECT 1 FROM geo_entity_attribute a
+                  JOIN unnest(@scopedOrganizations, @scopes) AS g(organization, scope) ON g.scope = a."Value"
+                  WHERE a."EntityId" = e."Id" AND a."Key" = 'scopeId' AND g.organization = e."OrganizationId")))
               AND e.geom_3857_centroid && tile.envelope
               AND ST_X(e.geom_3857_centroid) >= tile.xmin AND ST_X(e.geom_3857_centroid) < tile.xmax
               AND ST_Y(e.geom_3857_centroid) >= tile.ymin AND ST_Y(e.geom_3857_centroid) < tile.ymax
@@ -158,18 +168,21 @@ public sealed class PostgresVectorTileSource : IVectorTileSource
     private readonly ITenantContext _tenantContext;
     private readonly ILodPolicy _lodPolicy;
     private readonly TimeProvider _timeProvider;
+    private readonly IFeatureReadGrants? _readGrants;
 
     /// <param name="dbOptions">Options for the per-tile contexts. Must not enable a retrying execution strategy: each read runs in an explicit transaction.</param>
     /// <param name="tenantContext">The request's tenant; <c>null</c> = none (the shared features only).</param>
     /// <param name="lodPolicy">Which tier each layer is drawn as; <c>null</c> = every layer as vector features at every zoom.</param>
     /// <param name="timeProvider">The query timeout's clock.</param>
     /// <param name="budget">The tile's discrete-feature budget (<see cref="Budget"/>); <c>null</c> = <see cref="TileFeatureBudget.Default"/>.</param>
+    /// <param name="readGrants">What the request may read of other organizations (XD01-497); <c>null</c> = nothing.</param>
     public PostgresVectorTileSource(
         DbContextOptions<GeoAssetsDbContext> dbOptions,
         ITenantContext? tenantContext,
         ILodPolicy? lodPolicy,
         TimeProvider timeProvider,
-        TileFeatureBudget? budget = null)
+        TileFeatureBudget? budget = null,
+        IFeatureReadGrants? readGrants = null)
     {
         ArgumentNullException.ThrowIfNull(dbOptions);
         ArgumentNullException.ThrowIfNull(timeProvider);
@@ -181,6 +194,7 @@ public sealed class PostgresVectorTileSource : IVectorTileSource
         _lodPolicy = lodPolicy ?? VectorEverywhere;
         _timeProvider = timeProvider;
         Budget = budget ?? TileFeatureBudget.Default;
+        _readGrants = readGrants;
     }
 
     /// <summary>How many discrete features one tile holds, in all and per layer.</summary>
@@ -209,13 +223,18 @@ public sealed class PostgresVectorTileSource : IVectorTileSource
 
         if (layers.Count == 0) return TilePayload.Empty(TileFormats.MapboxVectorTileContentType);
 
-        var content = await ReadTileAsync(address, layers, discrete, aggregate).ConfigureAwait(false);
+        IReadOnlyList<FeatureReadGrant> grants = _readGrants is null ? [] : await _readGrants.GetAsync(ct).ConfigureAwait(false);
+        var scope = FeatureReadScope.Of(_tenantContext.CurrentOrganizationId, grants);
+        ct.ThrowIfCancellationRequested();
+
+        var content = await ReadTileAsync(address, scope, layers, discrete, aggregate).ConfigureAwait(false);
         return content is { Length: > 0 }
             ? new TilePayload(content, TileFormats.MapboxVectorTileContentType)
             : TilePayload.Empty(TileFormats.MapboxVectorTileContentType);
     }
 
-    private async Task<byte[]?> ReadTileAsync(TileAddress address, List<string> layers, List<string> discrete, List<string> aggregate)
+    private async Task<byte[]?> ReadTileAsync(
+        TileAddress address, FeatureReadScope scope, List<string> layers, List<string> discrete, List<string> aggregate)
     {
         using var timeout = new CancellationTokenSource(QueryTimeout, _timeProvider);
         var db = new GeoAssetsDbContext(_dbOptions, _tenantContext);
@@ -229,7 +248,7 @@ public sealed class PostgresVectorTileSource : IVectorTileSource
                     TileSql, (NpgsqlConnection)db.Database.GetDbConnection(), (NpgsqlTransaction)transaction.GetDbTransaction());
                 await using (command.ConfigureAwait(false))
                 {
-                    AddParameters(command, address, layers, discrete, aggregate);
+                    AddParameters(command, address, scope, layers, discrete, aggregate);
                     var result = await command.ExecuteScalarAsync(timeout.Token).ConfigureAwait(false);
                     await transaction.CommitAsync(timeout.Token).ConfigureAwait(false);
                     return result as byte[];
@@ -238,11 +257,10 @@ public sealed class PostgresVectorTileSource : IVectorTileSource
         }
     }
 
-    private void AddParameters(NpgsqlCommand command, TileAddress address, List<string> layers, List<string> discrete, List<string> aggregate)
+    private void AddParameters(
+        NpgsqlCommand command, TileAddress address, FeatureReadScope scope, List<string> layers, List<string> discrete, List<string> aggregate)
     {
         var tileWidth = address.Envelope3857.Width;
-        var organizationId = _tenantContext.CurrentOrganizationId;
-        Guid[] organizations = organizationId == Guid.Empty ? [Guid.Empty] : [organizationId, Guid.Empty];
 
         var parameters = command.Parameters;
         parameters.Add(new NpgsqlParameter("z", NpgsqlDbType.Integer) { Value = address.Z });
@@ -254,7 +272,9 @@ public sealed class PostgresVectorTileSource : IVectorTileSource
         parameters.Add(new NpgsqlParameter("tolerance", NpgsqlDbType.Double) { Value = tileWidth / Extent });
         parameters.Add(new NpgsqlParameter("cell", NpgsqlDbType.Double) { Value = tileWidth / AggregateGridSize });
         parameters.Add(new NpgsqlParameter("budget", NpgsqlDbType.Integer) { Value = MaxFeaturesPerTile });
-        parameters.Add(new NpgsqlParameter("organizations", NpgsqlDbType.Array | NpgsqlDbType.Uuid) { Value = organizations });
+        parameters.Add(new NpgsqlParameter("organizations", NpgsqlDbType.Array | NpgsqlDbType.Uuid) { Value = scope.Organizations });
+        parameters.Add(new NpgsqlParameter("scopedOrganizations", NpgsqlDbType.Array | NpgsqlDbType.Uuid) { Value = scope.ScopedOrganizations });
+        parameters.Add(TextArray("scopes", scope.Scopes));
         parameters.Add(TextArray("layers", layers));
         parameters.Add(TextArray("discrete", discrete));
         parameters.Add(new NpgsqlParameter("layerBudgets", NpgsqlDbType.Array | NpgsqlDbType.Integer) { Value = discrete.Select(Budget.ForLayer).ToArray() });
