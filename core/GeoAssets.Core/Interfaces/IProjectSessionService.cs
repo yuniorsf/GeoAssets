@@ -61,6 +61,18 @@ public interface IProjectSessionService
     event EventHandler? CurrentChanged;
 
     /// <summary>
+    /// Raised whenever <see cref="Current"/>'s <see cref="Project.LayerScope"/> may have changed (XD01-503) —
+    /// <see cref="OpenAsync"/>, <see cref="DiscardChangesAsync"/>, <see cref="CloseAsync"/> (none any more),
+    /// <see cref="SetLayerScope"/> and <see cref="ResetLayerScope"/> — so the map can apply it without the session knowing
+    /// the map. An implementation that never holds a layer scope keeps the default, which raises nothing.
+    /// </summary>
+    event EventHandler? LayerScopeChanged
+    {
+        add { }
+        remove { }
+    }
+
+    /// <summary>
     /// UI hook <see cref="RequestCloseAsync"/> invokes when the session is dirty — the
     /// subscriber must present a Save/Discard/Cancel choice to the user and return it. Actual
     /// dialog wiring belongs to a later ticket (XD01-137 child 2); this is the hook it wires

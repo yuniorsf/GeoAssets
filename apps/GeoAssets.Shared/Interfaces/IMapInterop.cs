@@ -147,4 +147,16 @@ public interface IMapInterop
 
     // --- Events raised back to .NET ---
     Task RegisterEventHandlersAsync(string divId, DotNetObjectReference<object> handlerRef);
+
+    // --- Project layer scope (XD01-503) ---
+
+    /// <summary>
+    /// Applies an open Project's <see cref="ProjectLayerScope"/> to the map <paramref name="divId"/>, replacing the one
+    /// applied before; <c>null</c> restores every layer's own style. Client-side only — no tile is invalidated. Each entry
+    /// acts on its own tenant domain's features only (<c>null</c> = the shared kernel's, else a silo's, matched ignoring
+    /// case). The features drawn from now on are styled under it (re-render them to restyle those already drawn); in
+    /// <see cref="Services.MapRenderMode.MapLibre"/> the tile layers change at once and keep it across style refreshes.
+    /// An implementation that draws no Project styling keeps the default: nothing happens.
+    /// </summary>
+    Task ApplyProjectLayerScopeAsync(string divId, ProjectLayerScope? scope) => Task.CompletedTask;
 }

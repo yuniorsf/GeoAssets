@@ -5,7 +5,9 @@ using GeoAssets.Core.Models.Geometry;
 using GeoAssets.Core.Rendering;
 using GeoAssets.Core.Services;
 using GeoAssets.Identity.Authentication;
+using GeoAssets.Shared.Services.LayerScope;
 using GeoAssets.Shared.Services.MapTiles;
+using GeoAssets.Shared.Services.Rendering;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -32,7 +34,10 @@ namespace GeoAssets.Shared.Services;
 /// MapLibre mode only. A distributor silo's tiles (XD01-484) are shown, hidden and filtered by the overloads taking its
 /// tenant domain, from its style under the gateway (<see cref="SiloTileStyleUrl"/>), each followed by a
 /// <see cref="MapTileStyleRefresher"/> of its own while shown — periodically only: a silo's entry is read-only, so this
-/// client's writes never move its <c>{v}</c>.
+/// client's writes never move its <c>{v}</c>. An open Project's layer scope (<see cref="ApplyProjectLayerScopeAsync"/>,
+/// XD01-503) styles the features this service renders, per map, under the active provider's tenant domain
+/// (<see cref="ProjectLayerScopeStyles"/>) and, in MapLibre mode, is handed to the map for its tile layers
+/// (<see cref="MapLibreLayerScope"/>, the rules read from the pool's providers).
 /// </summary>
 public sealed class MapInteropService : IMapInterop, IMapSelectionInterop, IMapTileLayerInterop, IMapLocalTileLayerInterop, IMapLocalVectorTileLayerInterop, IAsyncDisposable
 {
@@ -72,6 +77,8 @@ public sealed class MapInteropService : IMapInterop, IMapSelectionInterop, IMapT
     private Task? _mapLibreLoad;
     private readonly Dictionary<(string DivId, string LayerId), DotNetObjectReference<LocalRasterTileReader>> _localRasterReaders = [];
     private readonly Dictionary<(string DivId, string LayerId), DotNetObjectReference<LocalVectorTileReader>> _localVectorReaders = [];
+    private readonly IProviderPool? _pool;
+    private readonly Dictionary<string, ProjectLayerScope> _layerScopes = new(StringComparer.Ordinal);
 
     /// <summary>
     /// Compact (non-indented) options for the JS interop path.
@@ -89,13 +96,16 @@ public sealed class MapInteropService : IMapInterop, IMapSelectionInterop, IMapT
     /// <param name="routes">The gateway a relative <see cref="MapLibreOptions.StyleUrl"/> is under; the page's base URI
     /// when none is registered.</param>
     /// <param name="logger">Where the MapLibre mode reports a failing style refresh.</param>
+    /// <param name="pool">Where a Project layer scope's rules are read from for the MapLibre tile layers (XD01-503); only
+    /// <paramref name="repo"/> when none is registered.</param>
     public MapInteropService(
         IJSRuntime js,
         IAssetProvider repo,
         IOptions<MapInteropOptions> options,
         TimeProvider? timeProvider = null,
         ApiScopeRoutes? routes = null,
-        ILogger<MapInteropService>? logger = null)
+        ILogger<MapInteropService>? logger = null,
+        IProviderPool? pool = null)
     {
         ArgumentNullException.ThrowIfNull(options);
         _js = js;
@@ -106,6 +116,7 @@ public sealed class MapInteropService : IMapInterop, IMapSelectionInterop, IMapT
         _timeProvider = timeProvider ?? TimeProvider.System;
         _logger = (ILogger?)logger ?? NullLogger.Instance;
         _gateway = routes?.BaseUrl;
+        _pool = pool;
         TileStyleUrl = MapLibreOptions.ResolveStyleUrl(_mapLibreOptions.StyleUrl, routes?.BaseUrl);
         if (!_mapLibre) return;
 
@@ -144,6 +155,7 @@ public sealed class MapInteropService : IMapInterop, IMapSelectionInterop, IMapT
 
     public Task DestroyMapAsync(string divId)
     {
+        _layerScopes.Remove(divId);
         _styleRefresher?.Detach(divId);
         foreach (var refresher in _siloRefreshers.Values) refresher.Detach(divId);
         Release(_localRasterReaders, divId);
@@ -162,14 +174,14 @@ public sealed class MapInteropService : IMapInterop, IMapSelectionInterop, IMapT
         ArgumentNullException.ThrowIfNull(feature);
         var json = JsonSerializer.Serialize(feature, _interopOptions);
         var colorMap = BuildColorMap();
-        var style = BuildStyleMap(_repo, [feature]).GetValueOrDefault(feature.Id);
+        var style = BuildStyleMap(_repo, [feature], ScopeFor(divId)).GetValueOrDefault(feature.Id);
         return CallAsync("renderFeature", divId, json, colorMap, style);
     }
 
     public async Task RenderAllFeaturesAsync(string divId, IEnumerable<GeoFeature> features)
     {
         var featureList = features as IReadOnlyList<GeoFeature> ?? [.. features];
-        var styleMap = BuildStyleMap(_repo, featureList);
+        var styleMap = BuildStyleMap(_repo, featureList, ScopeFor(divId));
         var featuresAsJsonString = featureList.Select(f => JsonSerializer.Serialize(f, _interopOptions)).ToList();
         await CallAsync("clearAllFeatures", divId);
         await RenderFeatureBatchesAsync(divId, featuresAsJsonString, featureList.Select(f => f.Id).ToList(), styleMap);
@@ -178,7 +190,7 @@ public sealed class MapInteropService : IMapInterop, IMapSelectionInterop, IMapT
     public Task RenderFeatureBatchAsync(string divId, IEnumerable<GeoFeature> features)
     {
         var featureList = features as IReadOnlyList<GeoFeature> ?? [.. features];
-        var styleMap = BuildStyleMap(_repo, featureList);
+        var styleMap = BuildStyleMap(_repo, featureList, ScopeFor(divId));
         var featuresAsJsonString = featureList.Select(f => JsonSerializer.Serialize(f, _interopOptions)).ToList();
         return RenderFeatureBatchesAsync(divId, featuresAsJsonString, featureList.Select(f => f.Id).ToList(), styleMap);
     }
@@ -193,23 +205,23 @@ public sealed class MapInteropService : IMapInterop, IMapSelectionInterop, IMapT
     {
         ArgumentNullException.ThrowIfNull(features);
         var featuresAsJsonString = features.Select(f => f.GetRawText()).ToList();
-        var keys = StyleKeys(() => [.. features.Select(FeatureStyleKeys.Read)]);
+        var keys = StyleKeys(divId, () => [.. features.Select(FeatureStyleKeys.Read)]);
         await CallAsync("clearAllFeatures", divId);
-        await RenderFeatureBatchesAsync(divId, featuresAsJsonString, keys?.Select(f => f.Id).ToList(), StyleMapOf(keys));
+        await RenderFeatureBatchesAsync(divId, featuresAsJsonString, keys?.Select(f => f.Id).ToList(), StyleMapOf(divId, keys));
     }
 
     public Task RenderFeatureBatchAsync(string divId, IReadOnlyList<JsonElement> features)
     {
         ArgumentNullException.ThrowIfNull(features);
         var featuresAsJsonString = features.Select(f => f.GetRawText()).ToList();
-        var keys = StyleKeys(() => [.. features.Select(FeatureStyleKeys.Read)]);
-        return RenderFeatureBatchesAsync(divId, featuresAsJsonString, keys?.Select(f => f.Id).ToList(), StyleMapOf(keys));
+        var keys = StyleKeys(divId, () => [.. features.Select(FeatureStyleKeys.Read)]);
+        return RenderFeatureBatchesAsync(divId, featuresAsJsonString, keys?.Select(f => f.Id).ToList(), StyleMapOf(divId, keys));
     }
 
     public async Task RenderAllFeaturesRawJsonAsync(string divId, string rawFeaturesJson)
     {
         var colorMap = BuildColorMap();
-        var styleMap = RawStyleMap(rawFeaturesJson);
+        var styleMap = RawStyleMap(divId, rawFeaturesJson);
         await CallAsync("clearAllFeatures", divId);
         // Pass the raw JSON string directly — JS parses it natively via JSON.parse, avoiding WASM parsing entirely.
         await CallAsync("renderFeatureBatch", divId, rawFeaturesJson, colorMap, styleMap);
@@ -226,7 +238,7 @@ public sealed class MapInteropService : IMapInterop, IMapSelectionInterop, IMapT
     public Task RenderFeatureBatchRawJsonAsync(string divId, string rawFeaturesJson)
     {
         var colorMap = BuildColorMap();
-        var styleMap = RawStyleMap(rawFeaturesJson);
+        var styleMap = RawStyleMap(divId, rawFeaturesJson);
         return CallAsync("renderFeatureBatch", divId, rawFeaturesJson, colorMap, styleMap);
     }
 
@@ -303,18 +315,25 @@ public sealed class MapInteropService : IMapInterop, IMapSelectionInterop, IMapT
     }
 
     /// <summary>The style keys <paramref name="read"/> produces, or <c>null</c> — without reading
-    /// anything — when the repository has no layer, since then no feature resolves a style.</summary>
-    private IReadOnlyList<GeoFeature>? StyleKeys(Func<IReadOnlyList<GeoFeature>> read) =>
-        _repo.GetLayers().Count == 0 ? null : read();
+    /// anything — when the repository has no layer and the map no Project layer scope for its tenant domain, since then no
+    /// feature resolves a style.</summary>
+    private IReadOnlyList<GeoFeature>? StyleKeys(string divId, Func<IReadOnlyList<GeoFeature>> read) =>
+        _repo.GetLayers().Count == 0 && ScopeFor(divId) is null ? null : read();
 
-    private Dictionary<string, LayerStyleOptions>? StyleMapOf(IReadOnlyList<GeoFeature>? keys) =>
-        keys is null ? null : NullIfEmpty(BuildStyleMap(_repo, keys));
+    private Dictionary<string, LayerStyleOptions>? StyleMapOf(string divId, IReadOnlyList<GeoFeature>? keys) =>
+        keys is null ? null : NullIfEmpty(BuildStyleMap(_repo, keys, ScopeFor(divId)));
 
-    private Dictionary<string, LayerStyleOptions>? RawStyleMap(string rawFeaturesJson)
+    private Dictionary<string, LayerStyleOptions>? RawStyleMap(string divId, string rawFeaturesJson)
     {
         ArgumentNullException.ThrowIfNull(rawFeaturesJson);
-        return StyleMapOf(StyleKeys(() => FeatureStyleKeys.Read(rawFeaturesJson)));
+        return StyleMapOf(divId, StyleKeys(divId, () => FeatureStyleKeys.Read(rawFeaturesJson)));
     }
+
+    /// <summary>The part of the map's Project layer scope for the active provider's tenant domain; <c>null</c> without one.</summary>
+    private TenantLayerScope? ScopeFor(string divId) =>
+        _layerScopes.TryGetValue(divId, out var scope)
+            ? TenantLayerScope.For(scope, HybridLodMapLayerRenderer.TenantDomainOf(_repo))
+            : null;
 
     private static Dictionary<string, LayerStyleOptions>? NullIfEmpty(Dictionary<string, LayerStyleOptions> map) =>
         map.Count == 0 ? null : map;
@@ -418,6 +437,39 @@ public sealed class MapInteropService : IMapInterop, IMapSelectionInterop, IMapT
 
     public Task RegisterEventHandlersAsync(string divId, DotNetObjectReference<object> handlerRef) =>
         CallAsync("registerHandlers", divId, handlerRef);
+
+    // ── Project layer scope (XD01-503) ────────────────────────────────────────
+
+    /// <inheritdoc />
+    /// <remarks>Kept for the features rendered from now on (<see cref="BuildStyleMap(IAssetProvider, IEnumerable{GeoFeature}, TenantLayerScope?)"/>);
+    /// in <see cref="MapRenderMode.MapLibre"/> also sent to <c>GeoAssetsMapLibre.applyProjectLayerScope</c> as a
+    /// <see cref="MapLibreLayerScope"/> for the tile layers. The Leaflet modes draw no silo tiles, so they need no call.</remarks>
+    public Task ApplyProjectLayerScopeAsync(string divId, ProjectLayerScope? scope)
+    {
+        if (scope is null) _layerScopes.Remove(divId);
+        else _layerScopes[divId] = scope;
+
+        return _mapLibre
+            ? CallAsync("applyProjectLayerScope", divId, MapLibreLayerScope.Build(scope, CatalogOf))
+            : Task.CompletedTask;
+    }
+
+    /// <summary>
+    /// The rules of <paramref name="assetTypeId"/> and the layers they name, from the first provider of
+    /// <paramref name="tenantDomain"/> (the active one first, then the pool's) that serves the type; null when none does.
+    /// </summary>
+    private (IReadOnlyList<LayerRule> Rules, IReadOnlyList<Layer> Layers)? CatalogOf(string? tenantDomain, Guid assetTypeId)
+    {
+        var providers = new[] { _repo }.Concat(_pool?.All.Select(e => e.Provider) ?? Enumerable.Empty<IAssetProvider>());
+        foreach (var provider in providers)
+        {
+            if (!TenantLayerScope.SameTenant(HybridLodMapLayerRenderer.TenantDomainOf(provider), tenantDomain)) continue;
+            if (!provider.GetAssetTypes().Any(t => t.Id == assetTypeId)) continue;
+            return (provider.GetLayerRules(assetTypeId), provider.GetLayers());
+        }
+
+        return null;
+    }
 
     // ── Kernel tile layers (XD01-436) ─────────────────────────────────────────
 
@@ -733,7 +785,16 @@ public sealed class MapInteropService : IMapInterop, IMapSelectionInterop, IMapT
     /// directly unit-testable without an <see cref="IJSRuntime"/> — this service has no other
     /// test coverage today, same reasoning as <c>LayerResolver</c> and <c>NavMenu.FilterByPermissionAsync</c>.
     /// </summary>
-    public static Dictionary<string, LayerStyleOptions> BuildStyleMap(IAssetProvider repo, IEnumerable<GeoFeature> features)
+    public static Dictionary<string, LayerStyleOptions> BuildStyleMap(IAssetProvider repo, IEnumerable<GeoFeature> features) =>
+        BuildStyleMap(repo, features, scope: null);
+
+    /// <summary>
+    /// <see cref="BuildStyleMap(IAssetProvider, IEnumerable{GeoFeature})"/> under an open Project's layer scope for the
+    /// features' tenant domain (XD01-503, <see cref="ProjectLayerScopeStyles.Resolve"/>): a feature the scope styles is in
+    /// the map even when no layer resolves, hidden (<see cref="LayerStyleOptions.Hidden"/>) or non-interactive as the scope
+    /// says. A <c>null</c> <paramref name="scope"/> is exactly the overload without one.
+    /// </summary>
+    public static Dictionary<string, LayerStyleOptions> BuildStyleMap(IAssetProvider repo, IEnumerable<GeoFeature> features, TenantLayerScope? scope)
     {
         ArgumentNullException.ThrowIfNull(repo);
         ArgumentNullException.ThrowIfNull(features);
@@ -750,20 +811,10 @@ public sealed class MapInteropService : IMapInterop, IMapSelectionInterop, IMapT
             if (!ruleCache.TryGetValue(assetType.Id, out var rules))
                 ruleCache[assetType.Id] = rules = repo.GetLayerRules(assetType.Id);
 
-            var layer = LayerResolver.Resolve(feature, assetType, layers, rules);
-            if (layer is not null)
-                map[feature.Id] = ToJsStyle(layer);
+            if (ProjectLayerScopeStyles.Resolve(feature, assetType, layers, rules, scope) is { } style)
+                map[feature.Id] = style;
         }
 
         return map;
     }
-
-    private static LayerStyleOptions ToJsStyle(Layer layer) => new(
-        Color: layer.Color,
-        Weight: layer.Weight,
-        Radius: layer.Radius,
-        FillColor: layer.FillColor,
-        FillOpacity: layer.FillOpacity,
-        DashArray: string.IsNullOrEmpty(layer.DashArray) ? null : layer.DashArray,
-        IconUrl: string.IsNullOrEmpty(layer.IconUrl) ? null : layer.IconUrl);
 }

@@ -12,7 +12,7 @@ public sealed class ProjectLayerOverride
     public string? TenantDomain { get; set; }
 
     public Guid LayerId { get; set; }
-    public bool Visible { get; set; }
+    public bool Visible { get; set; } = true;
     public int SortOrder { get; set; }
 
     /// <summary>Whether the layer's features can be clicked/selected. Defaults to <c>true</c> (XD01-501).</summary>

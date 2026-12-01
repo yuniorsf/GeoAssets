@@ -68,12 +68,16 @@ public partial class MapContainer
         LayerDisplay.Forget(DivId);
         await SyncZoomRangesAsync();
 
+        // The open Project's layer scope (XD01-503) styles the first render already.
+        await MapInterop.ApplyProjectLayerScopeAsync(DivId, Session.Current?.LayerScope);
+
         await RenderAllViaPipelineAsync();
 
         Repository.FeatureAdded      += OnFeatureAdded;
         Repository.FeatureUpdated    += OnFeatureUpdated;
         Repository.FeatureDeleted    += OnFeatureDeletedFromRepo;
         Repository.CollectionChanged += OnCollectionChanged;
+        Session.LayerScopeChanged    += OnLayerScopeChanged;
 
         // Another organization's reference layers (XD01-331) switched on earlier in the session are
         // drawn on this map for its current view — last, since it may wait on the server. They never
@@ -98,6 +102,19 @@ public partial class MapContainer
         _ = InvokeAsync(async () =>
         {
             await SyncZoomRangesAsync();
+            await (ShouldRenderLastViewport(_lastViewport)
+                ? RenderViewportAsync(_lastViewport!.Value, debounce: false)
+                : RenderAllViaPipelineAsync());
+        });
+
+    /// <summary>
+    /// The open Project's layer scope changed (XD01-503: opened, edited, reset, discarded or closed): the map applies it —
+    /// MapLibre's tile layers at once — and the features already drawn are rendered again so they take it too.
+    /// </summary>
+    private void OnLayerScopeChanged(object? _, EventArgs __) =>
+        _ = InvokeAsync(async () =>
+        {
+            await MapInterop.ApplyProjectLayerScopeAsync(DivId, Session.Current?.LayerScope);
             await (ShouldRenderLastViewport(_lastViewport)
                 ? RenderViewportAsync(_lastViewport!.Value, debounce: false)
                 : RenderAllViaPipelineAsync());
@@ -387,6 +404,7 @@ public partial class MapContainer
         Repository.FeatureUpdated    -= OnFeatureUpdated;
         Repository.FeatureDeleted    -= OnFeatureDeletedFromRepo;
         Repository.CollectionChanged -= OnCollectionChanged;
+        Session.LayerScopeChanged    -= OnLayerScopeChanged;
     }
 
     public async ValueTask DisposeAsync()

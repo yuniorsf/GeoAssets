@@ -33,10 +33,7 @@ public static class LayerResolver
         if (assetType is null) return null;
 
         // 2. First matching rule, by ascending priority
-        var matchingRule = layerRules
-            .Where(r => r.AssetTypeId == assetType.Id)
-            .OrderBy(r => r.Priority)
-            .FirstOrDefault(r => r.Conditions.All(c => Matches(c, feature.Properties.CustomAttributes)));
+        var matchingRule = MatchingRule(feature, assetType, layerRules);
         if (matchingRule is not null)
         {
             var ruleLayer = layers.FirstOrDefault(l => l.Id == matchingRule.LayerId);
@@ -52,6 +49,23 @@ public static class LayerResolver
 
         // 4. Nothing resolved
         return null;
+    }
+
+    /// <summary>
+    /// The first <see cref="LayerRule"/> of <paramref name="assetType"/> (by ascending <see cref="LayerRule.Priority"/>,
+    /// ties in list order) whose <see cref="LayerRule.Conditions"/> all match <paramref name="feature"/>'s
+    /// <see cref="GeoFeatureProperties.CustomAttributes"/> — the rule tier 2 of <see cref="Resolve"/> picks, whether or not
+    /// its layer exists (XD01-503); <c>null</c> when none matches.
+    /// </summary>
+    public static LayerRule? MatchingRule(GeoFeature feature, AssetType assetType, IReadOnlyList<LayerRule> layerRules)
+    {
+        ArgumentNullException.ThrowIfNull(feature);
+        ArgumentNullException.ThrowIfNull(assetType);
+        ArgumentNullException.ThrowIfNull(layerRules);
+        return layerRules
+            .Where(r => r.AssetTypeId == assetType.Id)
+            .OrderBy(r => r.Priority)
+            .FirstOrDefault(r => r.Conditions.All(c => Matches(c, feature.Properties.CustomAttributes)));
     }
 
     private static bool Matches(LayerRuleCondition condition, Dictionary<string, string> attributes)

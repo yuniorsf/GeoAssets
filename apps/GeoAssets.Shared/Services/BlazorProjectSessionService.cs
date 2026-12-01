@@ -51,6 +51,7 @@ public sealed class BlazorProjectSessionService : IProjectSessionService, IDispo
     public event EventHandler? DirtyChanged;
     public event EventHandler<Project>? Saved;
     public event EventHandler? CurrentChanged;
+    public event EventHandler? LayerScopeChanged;
     public Func<Task<ProjectCloseChoice>>? CloseRequested { get; set; }
 
     // ── OpenAsync ─────────────────────────────────────────────────────────────
@@ -71,6 +72,7 @@ public sealed class BlazorProjectSessionService : IProjectSessionService, IDispo
         _liveRaw     = CloneRaw(raw);
         _parent      = parent;
         Current      = raw.Kind == ProjectKind.User ? resolved : CloneRaw(raw);
+        LayerScopeChanged?.Invoke(this, EventArgs.Empty);
 
         _pool.ClearAll();
         await ReconnectProvidersAsync(resolved.Providers, ct);
@@ -241,6 +243,7 @@ public sealed class BlazorProjectSessionService : IProjectSessionService, IDispo
             ? ProjectResolver.Resolve(_rawBaseline, _parent ?? throw new InvalidOperationException(
                 "Resolved User Project has no known parent."))
             : CloneRaw(_rawBaseline);
+        LayerScopeChanged?.Invoke(this, EventArgs.Empty);
 
         _pool.ClearAll();
         await ReconnectProvidersAsync(Current.Providers, ct);
@@ -260,6 +263,7 @@ public sealed class BlazorProjectSessionService : IProjectSessionService, IDispo
         _liveRaw     = null;
         _parent      = null;
         Current      = null;
+        LayerScopeChanged?.Invoke(this, EventArgs.Empty);
 
         _pool.ClearAll();
         SetDirty(false);
@@ -301,6 +305,7 @@ public sealed class BlazorProjectSessionService : IProjectSessionService, IDispo
         _liveRaw!.LayerScope = scope;
         Current!.LayerScope  = scope;
         SetDirty(true);
+        LayerScopeChanged?.Invoke(this, EventArgs.Empty);
     }
 
     public void ResetLayerScope()
@@ -313,6 +318,7 @@ public sealed class BlazorProjectSessionService : IProjectSessionService, IDispo
         Current!.LayerScope = (_parent ?? throw new InvalidOperationException(
             "Resolved User Project has no known parent.")).LayerScope;
         SetDirty(true);
+        LayerScopeChanged?.Invoke(this, EventArgs.Empty);
     }
 
     public void SetViewState(ProjectViewState viewState)

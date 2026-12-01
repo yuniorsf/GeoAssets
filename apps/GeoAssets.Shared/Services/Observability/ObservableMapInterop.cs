@@ -195,4 +195,5 @@ public sealed class ObservableMapInterop(
     public Task HighlightFeatureAsync(string divId, string featureId)                 => inner.HighlightFeatureAsync(divId, featureId);
     public Task ClearHighlightAsync(string divId, string featureId)                   => inner.ClearHighlightAsync(divId, featureId);
     public Task RegisterEventHandlersAsync(string divId, DotNetObjectReference<object> handlerRef) => inner.RegisterEventHandlersAsync(divId, handlerRef);
+    public Task ApplyProjectLayerScopeAsync(string divId, ProjectLayerScope? scope) => inner.ApplyProjectLayerScopeAsync(divId, scope);
 }
