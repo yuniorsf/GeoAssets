@@ -31,8 +31,10 @@ namespace GeoAssets.Provider.PostgreSQL.Repositories;
 ///
 /// <para><b>Properties.</b> A feature carries <c>id</c> (its id — the MVT feature id is numeric, so a map client
 /// promotes this property instead), <c>name</c>, <c>assetTypeId</c>, <c>layerId</c> (its style override, when set),
-/// and the custom attributes its type's layer rules read (what <see cref="LayerResolver"/> evaluates, so a vector style
-/// can resolve the same layer) except one named like those four. An aggregate point carries <c>assetTypeId</c> and
+/// the custom attributes its type's layer rules read (what <see cref="LayerResolver"/> evaluates, so a vector style
+/// can resolve the same layer) and those the request asks for (<see cref="TileRequest.Properties"/>, XD01-512: what a
+/// Project's labels and classifications read — one text[] parameter merged with the rules' keys in the SQL; none = the
+/// same tile as without) except one named like those four. An aggregate point carries <c>assetTypeId</c> and
 /// <c>count</c>.</para>
 ///
 /// <para><b>Budget.</b> A tile holds at most <see cref="Budget"/>'s <see cref="TileFeatureBudget.ForLayer"/> discrete
@@ -71,7 +73,7 @@ public sealed class PostgresVectorTileSource : IVectorTileSource
     public static readonly TimeSpan QueryTimeout = TimeSpan.FromSeconds(30);
 
     /// <summary>The properties every discrete feature carries: a custom attribute of the same name is not added.</summary>
-    private static readonly string[] ReservedProperties = ["id", "name", "assetTypeId", "layerId"];
+    private static readonly string[] ReservedProperties = [.. TileRequestedProperties.Reserved];
 
     private static readonly ILodPolicy VectorEverywhere = new LodPolicy(LodThresholds.VectorOnly);
 
@@ -119,7 +121,7 @@ public sealed class PostgresVectorTileSource : IVectorTileSource
             SELECT d.ord, d.layer, d."Id" AS id, d."Name" AS name, d.layer AS "assetTypeId", d."LayerId"::text AS "layerId",
                    (SELECT jsonb_object_agg(kv.key, kv.value)
                     FROM jsonb_each_text(d.custom_attributes) AS kv
-                    WHERE kv.key = ANY(rk.keys) AND kv.key <> ALL(@reserved)) AS attributes,
+                    WHERE (kv.key = ANY(rk.keys) OR kv.key = ANY(@props)) AND kv.key <> ALL(@reserved)) AS attributes,
                    ST_AsMVTGeom(ST_Simplify(d.geom_3857, @tolerance, true), tile.envelope, @extent, @buffer, true) AS geom
             FROM discrete d
             CROSS JOIN tile
@@ -227,14 +229,14 @@ public sealed class PostgresVectorTileSource : IVectorTileSource
         var scope = FeatureReadScope.Of(_tenantContext.CurrentOrganizationId, grants);
         ct.ThrowIfCancellationRequested();
 
-        var content = await ReadTileAsync(address, scope, layers, discrete, aggregate).ConfigureAwait(false);
+        var content = await ReadTileAsync(address, scope, layers, discrete, aggregate, request.Properties).ConfigureAwait(false);
         return content is { Length: > 0 }
             ? new TilePayload(content, TileFormats.MapboxVectorTileContentType)
             : TilePayload.Empty(TileFormats.MapboxVectorTileContentType);
     }
 
     private async Task<byte[]?> ReadTileAsync(
-        TileAddress address, FeatureReadScope scope, List<string> layers, List<string> discrete, List<string> aggregate)
+        TileAddress address, FeatureReadScope scope, List<string> layers, List<string> discrete, List<string> aggregate, IReadOnlyList<string> properties)
     {
         using var timeout = new CancellationTokenSource(QueryTimeout, _timeProvider);
         var db = new GeoAssetsDbContext(_dbOptions, _tenantContext);
@@ -248,7 +250,7 @@ public sealed class PostgresVectorTileSource : IVectorTileSource
                     TileSql, (NpgsqlConnection)db.Database.GetDbConnection(), (NpgsqlTransaction)transaction.GetDbTransaction());
                 await using (command.ConfigureAwait(false))
                 {
-                    AddParameters(command, address, scope, layers, discrete, aggregate);
+                    AddParameters(command, address, scope, layers, discrete, aggregate, properties);
                     var result = await command.ExecuteScalarAsync(timeout.Token).ConfigureAwait(false);
                     await transaction.CommitAsync(timeout.Token).ConfigureAwait(false);
                     return result as byte[];
@@ -258,7 +260,8 @@ public sealed class PostgresVectorTileSource : IVectorTileSource
     }
 
     private void AddParameters(
-        NpgsqlCommand command, TileAddress address, FeatureReadScope scope, List<string> layers, List<string> discrete, List<string> aggregate)
+        NpgsqlCommand command, TileAddress address, FeatureReadScope scope, List<string> layers, List<string> discrete, List<string> aggregate,
+        IReadOnlyList<string> properties)
     {
         var tileWidth = address.Envelope3857.Width;
 
@@ -280,6 +283,7 @@ public sealed class PostgresVectorTileSource : IVectorTileSource
         parameters.Add(new NpgsqlParameter("layerBudgets", NpgsqlDbType.Array | NpgsqlDbType.Integer) { Value = discrete.Select(Budget.ForLayer).ToArray() });
         parameters.Add(TextArray("aggregate", aggregate));
         parameters.Add(TextArray("reserved", ReservedProperties));
+        parameters.Add(TextArray("props", properties));
     }
 
     private static NpgsqlParameter TextArray(string name, IReadOnlyCollection<string> values) =>

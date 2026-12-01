@@ -168,14 +168,11 @@
             {
                 <label class="form-label mt-2" for="@Id("rfield")">@L["layerStyle.rotationField"]</label>
                 <input id="@Id("rfield")" type="text" class="form-control form-control-sm" list="@Id("keys")" autocomplete="off"
+                       aria-describedby="@TileAttributeHint.DescribedBy(TileAttributes, Style.RotationField, Id("rfield-tiles"))"
                        value="@Style.RotationField"
                        @onchange="e => Set(s => s.RotationField = e.Value?.ToString())" />
-                <datalist id="@Id("keys")">
-                    @foreach (var key in AttributeKeys)
-                    {
-                        <option value="@key"></option>
-                    }
-                </datalist>
+                <TileAttributeOptions Id="@Id("keys")" Keys="AttributeKeys" TileAttributes="TileAttributes" />
+                <TileAttributeHint Id="@Id("rfield-tiles")" Key="@Style.RotationField" TileAttributes="TileAttributes" />
             }
         </fieldset>
     }

@@ -1038,7 +1038,7 @@
   "layerStyle.labels.haloColor": "Cor do halo",
   "layerStyle.labels.haloWidth": "Largura do halo (px)",
   "layerStyle.labels.minZoom": "Mostrar a partir do zoom",
-  "layerStyle.labels.help": "Os rótulos são desenhados no modo de mapa MapLibre.",
+  "layerStyle.labels.help": "Os rótulos são desenhados no modo de mapa MapLibre, a partir dos tiles: um atributo que nenhuma regra de camada lê é adicionado aos tiles deste inquilino (até 8 por inquilino; além disso, só as feições da sobreposição o têm).",
   "layerStyle.useCurrentZoom": "Usar zoom atual",
   "layerStyle.livePreview": "Pré-visualização no mapa",
   "layerStyle.cancel": "Cancelar",
@@ -1061,5 +1061,13 @@
   "layerStyle.markerShape.icon": "Ícone",
   "layerStyle.iconPreview": "Pré-visualização do ícone",
   "layerStyle.iconOriginRefused": "Ícones de {0} não são permitidos no mapa — o ponto é desenhado como um círculo e o ícone nunca é solicitado.",
-  "layerStyle.iconMissing": "Informe a URL do ícone (PNG, JPEG, WebP ou SVG)."
+  "layerStyle.iconMissing": "Informe a URL do ícone (PNG, JPEG, WebP ou SVG).",
+  "layerStyle.tiles.inTiles": "Nos tiles",
+  "layerStyle.tiles.added": "Será adicionado aos tiles",
+  "layerStyle.tiles.overLimit": "Acima do limite, só sobreposição",
+  "layerStyle.tiles.inTilesHelp": "Uma regra de camada o lê, então todas as feições dos tiles o têm.",
+  "layerStyle.tiles.addedHelp": "Nenhuma regra de camada o lê: o mapa o pede aos tiles deste inquilino.",
+  "layerStyle.tiles.overLimitHelp": "Os tiles deste inquilino já têm o máximo de atributos que o mapa pode pedir ({0}): só as feições da sobreposição o têm.",
+  "layerStyle.tiles.invalid": "Nome de atributo inválido",
+  "layerStyle.tiles.invalidHelp": "Os nomes de atributo nos tiles usam letras, dígitos e _ . : - (no máximo 64): só as feições sobrepostas o têm."
 }

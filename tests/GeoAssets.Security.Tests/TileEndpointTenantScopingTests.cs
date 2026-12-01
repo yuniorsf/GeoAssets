@@ -54,6 +54,7 @@ public sealed class TileEndpointTenantScopingTests
     private const string NoOrganization = "none";
     private const string PoleType = "00000000-0000-0000-0000-000000000004";
     private const int Zoom = 16;
+    private const string HeightAttribute = "NU_ALTURA";
 
     private static readonly Guid OrganizationA = new("a1a1a1a1-0000-4000-8000-000000000434");
     private static readonly Guid OrganizationB = new("b2b2b2b2-0000-4000-8000-000000000434");
@@ -137,6 +138,26 @@ public sealed class TileEndpointTenantScopingTests
     }
 
     [Fact]
+    public async Task AVectorTileWithProps_CarriesThoseAttributesOfTheCallersFeaturesOnly_UnderItsOwnCacheEntry()
+    {
+        // XD01-512: no layer rule reads NU_ALTURA, so only ?props= puts it in the tile — of the features the caller reads.
+        await using var host = await HostAsync();
+        using var client = host.ClientFor(OrganizationA.ToString());
+        var version = await VersionAsync(client);
+
+        var plain = await TileTextAsync(client, $"/tiles/assets/{version}/{Tile}.mvt");
+        var withProps = await TileTextAsync(client, $"/tiles/assets/{version}/{Tile}.mvt?props={HeightAttribute}");
+        var reordered = await TileTextAsync(client, $"/tiles/assets/{version}/{Tile}.mvt?props=id,{HeightAttribute},{HeightAttribute}");
+
+        plain.Should().NotContain(HeightAttribute).And.Contain(PoleOfA.Id);
+        withProps.Should().Contain(HeightAttribute).And.Contain(HeightOf(PoleOfA)).And.Contain(HeightOf(SharedPole));
+        withProps.Should().NotContain(PoleOfB.Id).And.NotContain(HeightOf(PoleOfB), "organization B's pole is never in A's tile");
+        reordered.Should().Be(withProps);
+        host.Cache.Count.Should().Be(2, "one entry without props and one for the canonical list");
+        (await TileTextAsync(client, $"/tiles/assets/{version}/{Tile}.mvt")).Should().Be(plain, "a tile without props is the tile of before");
+    }
+
+    [Fact]
     public async Task TileRequests_NeverLoadTheCallersOrganizationCatalog()
     {
         await using var host = await HostAsync(rasterTier: true);
@@ -175,6 +196,19 @@ public sealed class TileEndpointTenantScopingTests
         await gzip.CopyToAsync(body);
         var text = Encoding.UTF8.GetString(body.ToArray());
         return [.. new[] { PoleOfA.Id, PoleOfB.Id, SharedPole.Id, "tile-pole-new" }.Where(id => text.Contains(id, StringComparison.Ordinal))];
+    }
+
+    private static async Task<string> TileTextAsync(HttpClient client, string path)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(path, UriKind.Relative));
+        request.Headers.AcceptEncoding.ParseAdd("gzip");
+        using var response = await client.SendAsync(request);
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        await using var gzip = new GZipStream(await response.Content.ReadAsStreamAsync(), CompressionMode.Decompress);
+        using var body = new MemoryStream();
+        await gzip.CopyToAsync(body);
+        return Encoding.UTF8.GetString(body.ToArray());
     }
 
     private static AssetFeatureMutationItem Attributes(string featureId) => new(
@@ -295,8 +329,11 @@ public sealed class TileEndpointTenantScopingTests
             OrganizationId = pole.OrganizationId,
             CreatedAt = SeedTime,
             UpdatedAt = SeedTime,
+            CustomAttributes = new Dictionary<string, string>(StringComparer.Ordinal) { [HeightAttribute] = HeightOf(pole) },
         },
     };
+
+    private static string HeightOf(Pole pole) => $"alt-{pole.Id}";
 
     // ── Test doubles ──────────────────────────────────────────────────────────
 

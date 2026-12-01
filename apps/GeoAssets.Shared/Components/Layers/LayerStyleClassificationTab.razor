@@ -11,15 +11,11 @@
     <div class="style-field">
         <label class="form-label" for="classify-field">@L["layerStyle.classify.field"]</label>
         <input id="classify-field" type="text" class="form-control form-control-sm" list="classify-field-keys" autocomplete="off"
-               aria-describedby="classify-field-help"
+               aria-describedby="@TileAttributeHint.DescribedBy(TileAttributes, Wizard.Field, "classify-field-tiles", "classify-field-help")"
                value="@Wizard.Field" @onchange="e => Wizard.Field = e.Value?.ToString() ?? string.Empty" />
-        <datalist id="classify-field-keys">
-            @foreach (var key in AttributeKeys)
-            {
-                <option value="@key"></option>
-            }
-        </datalist>
+        <TileAttributeOptions Id="classify-field-keys" Keys="AttributeKeys" TileAttributes="TileAttributes" />
         <div id="classify-field-help" class="form-text">@L["layerStyle.classify.fieldHelp"]</div>
+        <TileAttributeHint Id="classify-field-tiles" Key="@Wizard.Field" TileAttributes="TileAttributes" />
     </div>
 
     <div class="style-field">

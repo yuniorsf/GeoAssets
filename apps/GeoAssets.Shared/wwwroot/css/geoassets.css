@@ -2408,6 +2408,21 @@ textarea.form-control { resize: vertical; min-height: 70px; }
 
 .marker-icon-refused { color: var(--danger); }
 
+/* XD01-512: whether an attribute picker's attribute is in the MapLibre tiles (TileAttributeHint) */
+.tile-attribute-hint { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; }
+.tile-attribute-badge {
+    display: inline-block;
+    padding: 1px 6px;
+    border-radius: 4px;
+    font-size: 0.75rem;
+    font-weight: 600;
+    color: var(--on-accent);
+    white-space: nowrap;
+}
+.tile-attribute-badge.is-in { background: var(--success); }
+.tile-attribute-badge.is-added { background: var(--accent); }
+.tile-attribute-badge.is-over { background: var(--warning); }
+
 .legend-swatch-icon { object-fit: contain; }
 
 .style-preview-card { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }

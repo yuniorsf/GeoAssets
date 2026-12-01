@@ -20,4 +20,8 @@ public sealed record MapLibreTileSetScope(
     /// <summary>The catalog's point markers of the set's asset types whose markers aren't all circles (XD01-509,
     /// <see cref="MapLibreTypeMarkers"/>); the map lays the set's overrides over them.</summary>
     public IReadOnlyList<MapLibreTypeMarkers> Markers { get; init; } = [];
+
+    /// <summary>The custom attributes the set's vector tiles are asked for (XD01-512, <see cref="MapLibreTileProperties.Plan"/>'s
+    /// <see cref="MapLibreTilePropertyPlan.Requested"/>): canonical, at most the cap; empty = none, the tiles' URLs as the style has them.</summary>
+    public IReadOnlyList<string> Properties { get; init; } = [];
 }

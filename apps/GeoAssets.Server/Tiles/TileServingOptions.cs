@@ -25,8 +25,13 @@ namespace GeoAssets.Server.Tiles;
 /// <param name="Budget">The vector tiles' discrete-feature budget (XD01-457): <c>Budget:MaxFeaturesPerTile</c> (default
 /// 10,000, across a tile's layers), <c>Budget:MaxFeaturesPerLayer</c> (each layer's within a tile; default: the tile's, no
 /// layer cap) and <c>Budget:Layers:{assetTypeId}</c> (a layer's own); no layer's may exceed the tile's.</param>
+/// <param name="MaxRequestedProperties">The most custom attributes one vector tile URL may ask for in its <c>props</c>
+/// parameter (<c>MaxRequestedProperties</c>, XD01-512; default <see cref="TileRequestedProperties.DefaultMaxCount"/>, in
+/// [<see cref="TileRequestedProperties.DefaultMaxCount"/>, <see cref="MaxRequestedPropertiesLimit"/>] — never below what the
+/// Web/MAUI map asks for, so a Project's tile URLs are never refused).</param>
 public sealed record TileServingOptions(
-    int MaxCachedZoom, int MaxEvictedTilesPerWrite, long CacheMaxBytes, LodPolicy Lod, LodCalibrationSettings Calibration, TileFeatureBudget Budget)
+    int MaxCachedZoom, int MaxEvictedTilesPerWrite, long CacheMaxBytes, LodPolicy Lod, LodCalibrationSettings Calibration, TileFeatureBudget Budget,
+    int MaxRequestedProperties = TileRequestedProperties.DefaultMaxCount)
 {
     /// <summary>The configuration section.</summary>
     public const string SectionKey = "GeoAssets:Tiles";
@@ -36,6 +41,11 @@ public sealed record TileServingOptions(
     public const int DefaultMaxEvictedTilesPerWrite = 65_536;
 
     public const long DefaultCacheMaxMegabytes = 256;
+
+    /// <summary>The highest <see cref="MaxRequestedProperties"/> the section accepts.</summary>
+    public const int MaxRequestedPropertiesLimit = 64;
+
+    private const string MaxRequestedPropertiesKey = "MaxRequestedProperties";
 
     private const string LodKey = "Lod";
 
@@ -49,7 +59,8 @@ public sealed record TileServingOptions(
 
     private const string MaxFeaturesPerLayerKey = "MaxFeaturesPerLayer";
 
-    private static readonly string[] SectionKeys = ["MaxCachedZoom", "MaxEvictedTilesPerWrite", "CacheMaxMegabytes", LodKey, CalibrationKey, BudgetKey];
+    private static readonly string[] SectionKeys =
+        ["MaxCachedZoom", "MaxEvictedTilesPerWrite", "CacheMaxMegabytes", LodKey, CalibrationKey, BudgetKey, MaxRequestedPropertiesKey];
 
     private static readonly string[] BudgetKeys = [MaxFeaturesPerTileKey, MaxFeaturesPerLayerKey, LayersKey];
 
@@ -92,9 +103,14 @@ public sealed record TileServingOptions(
         if (cacheMegabytes is < 1 or > long.MaxValue / (1024 * 1024))
             throw Invalid(section, "CacheMaxMegabytes", "a positive number of megabytes");
 
+        var maxRequestedProperties = Read(section, MaxRequestedPropertiesKey, TileRequestedProperties.DefaultMaxCount);
+        if (maxRequestedProperties < TileRequestedProperties.DefaultMaxCount || maxRequestedProperties > MaxRequestedPropertiesLimit)
+            throw Invalid(section, MaxRequestedPropertiesKey, string.Create(
+                CultureInfo.InvariantCulture, $"a number of properties in [{TileRequestedProperties.DefaultMaxCount}, {MaxRequestedPropertiesLimit}]"));
+
         return new TileServingOptions(
             maxCachedZoom, maxEvicted, cacheMegabytes * 1024 * 1024, Policy(Section(section, LodKey)), CalibrationSettings(Section(section, CalibrationKey)),
-            FeatureBudget(Section(section, BudgetKey)));
+            FeatureBudget(Section(section, BudgetKey)), maxRequestedProperties);
     }
 
     private static TileFeatureBudget FeatureBudget(IConfigurationSection budget)

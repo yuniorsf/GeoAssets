@@ -35,13 +35,10 @@
         <div class="style-field">
             <label class="form-label" for="label-field">@L["layerStyle.labels.textField"]</label>
             <input id="label-field" type="text" class="form-control form-control-sm" list="label-field-keys" autocomplete="off"
+                   aria-describedby="@TileAttributeHint.DescribedBy(TileAttributes, Label.TextField, "label-field-tiles")"
                    value="@Label.TextField" @onchange="e => Edit(() => Label.TextField = e.Value?.ToString() ?? string.Empty)" />
-            <datalist id="label-field-keys">
-                @foreach (var key in AttributeKeys)
-                {
-                    <option value="@key"></option>
-                }
-            </datalist>
+            <TileAttributeOptions Id="label-field-keys" Keys="AttributeKeys" TileAttributes="TileAttributes" />
+            <TileAttributeHint Id="label-field-tiles" Key="@Label.TextField" TileAttributes="TileAttributes" />
         </div>
         <div class="style-field-pair">
             <div>
@@ -95,7 +92,9 @@
             <div>
                 <label class="form-label" for="label-rfield">@L["layerStyle.rotationField"]</label>
                 <input id="label-rfield" type="text" class="form-control form-control-sm" list="label-field-keys" autocomplete="off"
+                       aria-describedby="@TileAttributeHint.DescribedBy(TileAttributes, Label.RotationField, "label-rfield-tiles")"
                        value="@Label.RotationField" @onchange="e => Edit(() => Label.RotationField = e.Value?.ToString())" />
+                <TileAttributeHint Id="label-rfield-tiles" Key="@Label.RotationField" TileAttributes="TileAttributes" />
             </div>
         </div>
         <div class="style-field">

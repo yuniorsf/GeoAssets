@@ -1,11 +1,13 @@
 using GeoAssets.Core.Interfaces;
 using GeoAssets.Identity.Authorization.Services;
+using GeoAssets.Shared.Services;
 using GeoAssets.Shared.Services.LayerLegend;
 using GeoAssets.Shared.Services.LayerStyle;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 
 namespace GeoAssets.Shared.Components.Layers;
 
@@ -48,6 +50,7 @@ public partial class LayerStyleDrawer
     private LayerStyleDraft? _draft;
     private LayerClassificationWizard _wizard = new(null);
     private IReadOnlyList<string> _attributeKeys = [];
+    private LayerStyleTileAttributes? _tileAttributes;
     private LayerStyleDrawerTab _tab;
     private bool _livePreview = true;
     private bool _edited;
@@ -109,6 +112,7 @@ public partial class LayerStyleDrawer
         _draft = _source is null ? null : LayerStyleDraft.From(Workspace.Current, Key.TenantDomain, Key.AssetTypeId, _source.Rules);
         _wizard = new LayerClassificationWizard(_draft?.Classification);
         _attributeKeys = _source is null ? [] : AssetTypeAttributeKeys.Of(_source.AssetType, _source.Rules);
+        RefreshTileAttributes();
         _tab = Key.ClassIndex is not null ? LayerStyleDrawerTab.Classification : InitialTab;
         _edited = false;
         _confirmingPromote = false;
@@ -157,7 +161,17 @@ public partial class LayerStyleDrawer
     {
         _edited = true;
         _message = null;
+        RefreshTileAttributes();
         Preview();
+    }
+
+    // XD01-512: on a MapLibre map, what the attribute pickers say of each attribute — under the scope the draft would make.
+    private void RefreshTileAttributes()
+    {
+        var mapLibre = Services.GetService<IOptions<MapInteropOptions>>()?.Value.RenderMode == MapRenderMode.MapLibre;
+        _tileAttributes = mapLibre && _source is not null && _draft is not null
+            ? LayerStyleTileAttributes.For(Pool.All, _source, _draft.MergeInto(Workspace.Current))
+            : null;
     }
 
     private void Preview()
@@ -176,6 +190,7 @@ public partial class LayerStyleDrawer
     // The legend changed the scope meanwhile (Apply drops the preview): preview the draft over the new scope.
     private void OnScopeChanged(object? sender, EventArgs e) => _ = InvokeAsync(() =>
     {
+        RefreshTileAttributes();
         Preview();
         StateHasChanged();
     });

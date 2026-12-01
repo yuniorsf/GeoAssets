@@ -29,6 +29,9 @@ public partial class LayerStyleFields
     /// <summary>The attribute names the rotation attribute picker suggests (free text is accepted too).</summary>
     [Parameter] public IReadOnlyList<string> AttributeKeys { get; set; } = [];
 
+    /// <summary>On a MapLibre map, whether each attribute is in the tiles (XD01-512); <c>null</c> = no marks.</summary>
+    [Parameter] public LayerStyleTileAttributes? TileAttributes { get; set; }
+
     /// <summary>A unique prefix for the controls' ids (labels point at them).</summary>
     [Parameter, EditorRequired] public string IdPrefix { get; set; } = string.Empty;
 

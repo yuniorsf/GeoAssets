@@ -32,6 +32,9 @@ public partial class LayerStyleClassificationTab
     /// <summary>The attribute names the field picker suggests.</summary>
     [Parameter] public IReadOnlyList<string> AttributeKeys { get; set; } = [];
 
+    /// <summary>On a MapLibre map, whether each attribute is in the tiles (XD01-512); <c>null</c> = no marks.</summary>
+    [Parameter] public LayerStyleTileAttributes? TileAttributes { get; set; }
+
     /// <summary>Raised after every edit of the draft.</summary>
     [Parameter] public EventCallback OnChanged { get; set; }
 

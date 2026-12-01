@@ -27,6 +27,9 @@ public partial class LayerStyleSymbologyTab
     /// <summary>The attribute names the pickers suggest.</summary>
     [Parameter] public IReadOnlyList<string> AttributeKeys { get; set; } = [];
 
+    /// <summary>On a MapLibre map, whether each attribute is in the tiles (XD01-512); <c>null</c> = no marks.</summary>
+    [Parameter] public LayerStyleTileAttributes? TileAttributes { get; set; }
+
     /// <summary>A rule to show expanded when the tab opens (the legend's rule row).</summary>
     [Parameter] public Guid? InitialRuleId { get; set; }
 
