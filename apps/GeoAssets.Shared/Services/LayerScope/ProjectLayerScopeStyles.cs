@@ -1,4 +1,5 @@
 using System.Globalization;
+using GeoAssets.Core.MarkerOutlines;
 using GeoAssets.Core.Models;
 using GeoAssets.Core.Services;
 
@@ -27,6 +28,9 @@ namespace GeoAssets.Shared.Services.LayerScope;
 /// <see cref="Layer.IconUrl"/> (and, XD01-510, <see cref="Layer.IconTint"/>), else the asset type's (<see cref="MarkerShapes"/>),
 /// then the overrides'. An asset type with a
 /// marker of its own is styled even when no layer resolves and no scope applies, so its points are drawn as that marker.
+/// A Project shape (XD01-511, <see cref="MarkerShape.Custom"/>) set by an override comes with its outline, version and anchor
+/// from the scope's <see cref="TenantLayerScope.MarkerSymbols"/> (<see cref="LayerStyleOptions.MarkerOutline"/>); one the
+/// library lacks is a circle.
 /// </summary>
 public static class ProjectLayerScopeStyles
 {
@@ -67,8 +71,8 @@ public static class ProjectLayerScopeStyles
             return HasOwnMarker(assetType) ? DefaultStyle(assetType) : null;
 
         var style = layer is null ? DefaultStyle(assetType) : ToJsStyle(layer, assetType);
-        style = Overlay(style, typeOverride?.Style, feature);
-        style = Overlay(style, ruleOverride?.StyleOverride, feature);
+        style = Overlay(style, typeOverride?.Style, feature, scope);
+        style = Overlay(style, ruleOverride?.StyleOverride, feature, scope);
 
         var cls = classIndex >= 0 ? scheme!.Classes[classIndex] : null;
         if (cls is not null) style = Classified(style, scheme!, classIndex);
@@ -92,7 +96,7 @@ public static class ProjectLayerScopeStyles
             FillOpacity: layer.FillOpacity,
             DashArray: string.IsNullOrEmpty(layer.DashArray) ? null : layer.DashArray,
             IconUrl: string.IsNullOrEmpty(layer.IconUrl) ? null : layer.IconUrl,
-            MarkerShape: layer.MarkerShape,
+            MarkerShape: MarkerShapes.Catalog(layer.MarkerShape),
             IconTint: layer.IconTint == true);
     }
 
@@ -116,7 +120,7 @@ public static class ProjectLayerScopeStyles
     public static bool HasOwnMarker(AssetType assetType)
     {
         ArgumentNullException.ThrowIfNull(assetType);
-        return MarkerShapes.Effective(assetType.MarkerShape, assetType.IconUrl) != MarkerShape.Circle;
+        return MarkerShapes.Effective(MarkerShapes.Catalog(assetType.MarkerShape), assetType.IconUrl) != MarkerShape.Circle;
     }
 
     /// <summary>
@@ -158,7 +162,7 @@ public static class ProjectLayerScopeStyles
 
     private static LayerStyleOptions DefaultStyle(AssetType assetType) =>
         new(assetType.Color, DefaultWeight, DefaultRadius, assetType.Color, DefaultFillOpacity, DashArray: null,
-            IconUrl: MarkerShapes.IconOf(null, assetType), MarkerShape: assetType.MarkerShape, IconTint: assetType.IconTint == true);
+            IconUrl: MarkerShapes.IconOf(null, assetType), MarkerShape: MarkerShapes.Catalog(assetType.MarkerShape), IconTint: assetType.IconTint == true);
 
     private static LayerStyleOptions Classified(LayerStyleOptions style, ProjectClassificationScheme scheme, int index)
     {
@@ -172,9 +176,10 @@ public static class ProjectLayerScopeStyles
         };
     }
 
-    private static LayerStyleOptions Overlay(LayerStyleOptions style, ProjectStyleOverride? o, GeoFeature feature)
+    private static LayerStyleOptions Overlay(LayerStyleOptions style, ProjectStyleOverride? o, GeoFeature feature, TenantLayerScope scope)
     {
         if (o is null) return style;
+        if (o.MarkerShape is { } shape) style = WithShape(style, shape, o.MarkerSymbolId, scope);
         return style with
         {
             Color = NonBlank(o.Color) ?? style.Color,
@@ -184,12 +189,29 @@ public static class ProjectLayerScopeStyles
             Radius = o.Radius ?? style.Radius,
             DashArray = o.DashArray is null ? style.DashArray : NonBlank(o.DashArray),
             IconUrl = NonBlank(o.IconUrl) ?? style.IconUrl,
-            MarkerShape = o.MarkerShape ?? style.MarkerShape,
             IconTint = o.IconTint ?? style.IconTint,
             OffsetX = o.OffsetX ?? style.OffsetX,
             OffsetY = o.OffsetY ?? style.OffsetY,
             Rotation = RotationOf(o, feature) ?? style.Rotation,
         };
+    }
+
+    /// <summary><paramref name="style"/> drawn as <paramref name="shape"/>: a Project shape (XD01-511) with its outline,
+    /// version and anchor — a circle when the library lacks it; any other shape without them.</summary>
+    private static LayerStyleOptions WithShape(LayerStyleOptions style, MarkerShape shape, Guid? symbolId, TenantLayerScope scope)
+    {
+        if (shape != MarkerShape.Custom)
+            return style with { MarkerShape = shape, MarkerOutline = null, MarkerSymbolVersion = null, MarkerAnchor = null };
+
+        return ProjectMarkerSymbols.Find(scope.MarkerSymbols, symbolId) is { } symbol
+            ? style with
+            {
+                MarkerShape = MarkerShape.Custom,
+                MarkerOutline = symbol.Outline,
+                MarkerSymbolVersion = SvgPathOutline.VersionOf(symbol.Outline),
+                MarkerAnchor = symbol.Anchor == MarkerSymbolAnchor.Bottom ? "bottom" : null,
+            }
+            : style with { MarkerShape = MarkerShape.Circle, MarkerOutline = null, MarkerSymbolVersion = null, MarkerAnchor = null };
     }
 
     /// <summary>The rotation <paramref name="o"/> gives <paramref name="feature"/>: its <see cref="ProjectStyleOverride.RotationField"/>

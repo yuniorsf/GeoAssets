@@ -17,8 +17,9 @@ public sealed class Project : IOrgOwnedResource
 {
     /// <summary>Current on-disk shape of this class. Bump when adding/changing a persisted field
     /// and register the corresponding upgrade in <see cref="Services.ProjectSchemaMigrator"/>. 2 since XD01-501
-    /// (tenant-domain-scoped <see cref="ProjectLayerScope"/>: rule overrides, classifications, labels, style overrides).</summary>
-    public const int CurrentSchemaVersion = 2;
+    /// (tenant-domain-scoped <see cref="ProjectLayerScope"/>: rule overrides, classifications, labels, style overrides); 3 since
+    /// XD01-511 (the Project's marker shape library, <see cref="ProjectLayerScope.MarkerSymbols"/>).</summary>
+    public const int CurrentSchemaVersion = 3;
 
     public Guid Id { get; set; } = Guid.NewGuid();
     public string Name { get; set; } = string.Empty;

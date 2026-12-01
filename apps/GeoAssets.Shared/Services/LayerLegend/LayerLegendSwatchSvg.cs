@@ -50,6 +50,14 @@ public static class LayerLegendSwatchSvg
         return MarkerShapeOutlines.Points(shape, Center, Center, Math.Clamp(swatch.Radius * 0.9, 4, 9));
     }
 
+    /// <summary>The SVG path data of a Project shape's outline (XD01-511, <see cref="LayerLegendSwatch.MarkerOutline"/>) at the
+    /// size <see cref="ShapePoints"/> draws a built-in shape; <c>null</c> without one.</summary>
+    public static string? CustomPath(LayerLegendSwatch swatch)
+    {
+        ArgumentNullException.ThrowIfNull(swatch);
+        return MarkerShapeOutlines.CustomPath(swatch.MarkerOutline, Center, Center, Math.Clamp(swatch.Radius * 0.9, 4, 9));
+    }
+
     /// <summary>The stroke width: the style's weight between 1 and 5.</summary>
     public static string StrokeWidth(LayerLegendSwatch swatch)
     {

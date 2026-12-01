@@ -32,6 +32,11 @@ public sealed class ProjectStyleOverride
     /// draws the resolved <see cref="IconUrl"/>.</summary>
     public MarkerShape? MarkerShape { get; set; }
 
+    /// <summary>The Project shape drawn when <see cref="MarkerShape"/> is <see cref="Models.MarkerShape.Custom"/> (XD01-511):
+    /// a <see cref="ProjectMarkerSymbol.Id"/> of the scope's <see cref="ProjectLayerScope.MarkerSymbols"/>; a missing one is a
+    /// circle. Overridden together with <see cref="MarkerShape"/> (ignored while it is <c>null</c>).</summary>
+    public Guid? MarkerSymbolId { get; set; }
+
     /// <summary>Whether the resolved icon is drawn as a single-color silhouette in the style's color
     /// (<see cref="Layer.IconTint"/>, XD01-510).</summary>
     public bool? IconTint { get; set; }

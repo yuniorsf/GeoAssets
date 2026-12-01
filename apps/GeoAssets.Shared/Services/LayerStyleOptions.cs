@@ -10,7 +10,10 @@ namespace GeoAssets.Shared.Services;
 /// is the shape a point is drawn as — resolved as <see cref="Core.Models.MarkerShapes"/> resolves it, <c>null</c> = none
 /// set (an <see cref="IconUrl"/> then draws the icon, else a circle); the shape and the icon are offset and turned alike.
 /// <see cref="IconTint"/> (XD01-510) draws the icon as a single-color silhouette in the style's color, resolved as
-/// <see cref="Core.Models.MarkerShapes.TintOf"/> resolves it (<c>false</c> = its own colors).
+/// <see cref="Core.Models.MarkerShapes.TintOf"/> resolves it (<c>false</c> = its own colors). A Project shape (XD01-511,
+/// <see cref="Core.Models.MarkerShape.Custom"/>) comes with its <see cref="MarkerOutline"/> (the normalized outline,
+/// <see cref="Core.Models.ProjectMarkerSymbol.Outline"/>), <see cref="MarkerSymbolVersion"/> (its image's version) and
+/// <see cref="MarkerAnchor"/> (<c>bottom</c>, else <c>null</c> = its centre); a shape the Project lacks resolves to a circle.
 /// </summary>
 public sealed record LayerStyleOptions(
     string Color,
@@ -26,4 +29,7 @@ public sealed record LayerStyleOptions(
     double? OffsetY = null,
     double? Rotation = null,
     GeoAssets.Core.Models.MarkerShape? MarkerShape = null,
-    bool IconTint = false);
+    bool IconTint = false,
+    string? MarkerOutline = null,
+    string? MarkerSymbolVersion = null,
+    string? MarkerAnchor = null);

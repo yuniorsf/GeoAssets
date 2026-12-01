@@ -23,10 +23,12 @@ public static class MarkerShapes
         MarkerShape.Star => "star",
         MarkerShape.Cross => "cross",
         MarkerShape.Icon => "icon",
+        MarkerShape.Custom => "custom",
         _ => "circle",
     };
 
-    /// <summary>The shape named <paramref name="name"/> (<see cref="Name"/>, ignoring case and surrounding blanks).</summary>
+    /// <summary>The shape named <paramref name="name"/> (<see cref="Name"/>, ignoring case and surrounding blanks) among
+    /// <see cref="All"/> — <c>custom</c> (<see cref="MarkerShape.Custom"/>, a Project's shape, XD01-511) is none of them.</summary>
     public static bool TryParse(string? name, out MarkerShape shape)
     {
         var text = name?.Trim();
@@ -55,12 +57,16 @@ public static class MarkerShapes
         };
     }
 
-    /// <summary>The shape set for features <paramref name="layer"/> (or no layer) styles: its own, else <paramref name="assetType"/>'s.</summary>
+    /// <summary>The shape set for features <paramref name="layer"/> (or no layer) styles: its own, else <paramref name="assetType"/>'s.
+    /// A catalog <see cref="MarkerShape.Custom"/> reads as none set (XD01-511: only a Project names its own shapes).</summary>
     public static MarkerShape? Of(Layer? layer, AssetType assetType)
     {
         ArgumentNullException.ThrowIfNull(assetType);
-        return layer?.MarkerShape ?? assetType.MarkerShape;
+        return Catalog(layer?.MarkerShape) ?? Catalog(assetType.MarkerShape);
     }
+
+    /// <summary>A catalog member's shape: <paramref name="shape"/>, <c>null</c> for <see cref="MarkerShape.Custom"/> (XD01-511).</summary>
+    public static MarkerShape? Catalog(MarkerShape? shape) => shape == MarkerShape.Custom ? null : shape;
 
     /// <summary>The icon URL for features <paramref name="layer"/> (or no layer) styles: its own, else <paramref name="assetType"/>'s; <c>null</c> when blank.</summary>
     public static string? IconOf(Layer? layer, AssetType assetType)

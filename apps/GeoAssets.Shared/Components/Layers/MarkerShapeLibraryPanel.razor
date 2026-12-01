@@ -1,0 +1,66 @@
+@inherits GeoAssets.Shared.Components.Localization.LocalizedComponentBase
+@using GeoAssets.Core.Models
+@using GeoAssets.Shared.Components.Shared
+@using GeoAssets.Shared.Services
+
+<section class="marker-shape-library" aria-labelledby="marker-shape-library-title">
+    <h6 class="visually-hidden" id="marker-shape-library-title">@L["layerStyle.shapes.title"]</h6>
+    <p class="form-text">@L["layerStyle.shapes.help"]</p>
+    @if (!Workspace.IsProjectOpen)
+    {
+        <div class="alert alert-secondary py-2" role="note">@L["layerStyle.shapes.sessionOnly"]</div>
+    }
+
+    @if (Symbols.Count == 0)
+    {
+        <p class="form-text" id="marker-shape-library-empty">@L["layerStyle.shapes.empty"]</p>
+    }
+    else
+    {
+        <ul class="list-unstyled marker-shape-library-list" id="marker-shape-library-list">
+            @foreach (var symbol in Symbols)
+            {
+                var uses = UsesOf(symbol);
+                <li @key="symbol.Id" class="marker-shape-library-row">
+                    <svg class="marker-shape-library-preview" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false">
+                        @if (MarkerShapeOutlines.CustomPath(symbol.Outline, 12, 12, 10) is { } d)
+                        {
+                            <path d="@d" fill-rule="evenodd" fill="currentColor" />
+                        }
+                    </svg>
+                    <div class="marker-shape-library-text">
+                        <div class="marker-shape-library-name">@symbol.Name</div>
+                        <div class="form-text">@L.GetString("layerStyle.shapes.uses", uses)</div>
+                    </div>
+                    <button type="button" class="btn-icon" id="@($"marker-shape-edit-{symbol.Id:N}")"
+                            title="@L["layerStyle.shapes.edit"]" aria-label="@L.GetString("layerStyle.shapes.editNamed", symbol.Name)"
+                            @onclick="() => Edit(symbol)">✎</button>
+                    <button type="button" class="btn-icon" id="@($"marker-shape-delete-{symbol.Id:N}")"
+                            title="@L["layerStyle.shapes.delete"]" aria-label="@L.GetString("layerStyle.shapes.deleteNamed", symbol.Name)"
+                            @onclick="() => Delete(symbol)">🗑</button>
+                </li>
+            }
+        </ul>
+    }
+
+    <button type="button" class="btn btn-outline btn-sm" id="marker-shape-library-new" disabled="@AtLimit" @onclick="New">
+        @L["layerStyle.shapes.new"]
+    </button>
+    @if (AtLimit)
+    {
+        <div class="form-text">@L.GetString("layerStyle.shapes.limit", ProjectMarkerSymbol.MaxPerProject)</div>
+    }
+</section>
+
+@if (_editing)
+{
+    <MarkerShapeEditorDialog IdPrefix="marker-shape-library-editor" Symbol="_edited" LibraryCount="Symbols.Count"
+                             OnSave="Save" OnCancel="CloseEditor" />
+}
+
+<ConfirmDialog Visible="@(_deleting is not null)"
+               Title="@L["layerStyle.shapes.deleteTitle"]"
+               Message="@(_deleting is null ? string.Empty : L.GetString("layerStyle.shapes.deleteInUse", _deleting.Name, UsesOf(_deleting)))"
+               ConfirmLabel="@L["layerStyle.shapes.delete"]"
+               OnConfirm="ConfirmDelete"
+               OnCancel="() => _deleting = null" />

@@ -20,7 +20,7 @@ public static class LayerStylePreview
     public static LayerLegendSwatch TypeSwatch(LayerStyleSource source, LayerStyleDraft draft)
     {
         ArgumentNullException.ThrowIfNull(draft);
-        return LayerLegendSwatches.Overlay(TypeBase(source), LayerStyleOverrides.Normalize(draft.LayerStyle));
+        return LayerLegendSwatches.Overlay(TypeBase(source), LayerStyleOverrides.Normalize(draft.LayerStyle), draft.MarkerSymbols);
     }
 
     /// <summary>What a rule's fields inherit: its layer's style with the asset type's override over it.</summary>
@@ -31,7 +31,7 @@ public static class LayerStylePreview
         ArgumentNullException.ThrowIfNull(rule);
         var typeSwatch = TypeSwatch(source, draft);
         var swatch = LayerLegendSwatches.Overlay(
-            LayerLegendSwatches.ForRule(rule.Rule, source.Layers, typeSwatch, source.AssetType), LayerStyleOverrides.Normalize(draft.LayerStyle));
+            LayerLegendSwatches.ForRule(rule.Rule, source.Layers, typeSwatch, source.AssetType), LayerStyleOverrides.Normalize(draft.LayerStyle), draft.MarkerSymbols);
         return swatch.Geometry is null ? swatch with { Geometry = typeSwatch.Geometry } : swatch;
     }
 
@@ -39,7 +39,7 @@ public static class LayerStylePreview
     public static LayerLegendSwatch RuleSwatch(LayerStyleSource source, LayerStyleDraft draft, LayerStyleRuleDraft rule)
     {
         ArgumentNullException.ThrowIfNull(rule);
-        return LayerLegendSwatches.Overlay(RuleBase(source, draft, rule), LayerStyleOverrides.Normalize(rule.Style));
+        return LayerLegendSwatches.Overlay(RuleBase(source, draft, rule), LayerStyleOverrides.Normalize(rule.Style), draft.MarkerSymbols);
     }
 
     /// <summary>Each class's swatch of the draft's classification (none without one).</summary>

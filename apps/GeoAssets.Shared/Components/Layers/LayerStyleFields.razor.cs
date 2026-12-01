@@ -12,7 +12,8 @@ namespace GeoAssets.Shared.Components.Layers;
 /// controls its geometry uses (color; fill and opacity for areas; weight and dash for lines and areas; radius and icon for
 /// points), offset (and line offset), and fixed or data-driven rotation for points — and, for points, the marker shape
 /// (<see cref="MarkerShapePicker"/>, XD01-509) with a preview of its icon (<see cref="MarkerIconPreview"/>) and a switch that
-/// tints it with the style's color (<c>{IdPrefix}-icon-tint</c>, XD01-510). A control shows the override's value,
+/// tints it with the style's color (<c>{IdPrefix}-icon-tint</c>, XD01-510) — and the Project's own shapes (XD01-511,
+/// <see cref="MarkerSymbols"/>). A control shows the override's value,
 /// else the inherited one (<see cref="Base"/>); ↺ drops the override of one member. Edits the given override in place and
 /// raises <see cref="OnChanged"/>.
 /// </summary>
@@ -39,6 +40,9 @@ public partial class LayerStyleFields
     /// <summary>Raised after every edit.</summary>
     [Parameter] public EventCallback OnChanged { get; set; }
 
+    /// <summary>The Project's marker shape library the shape picker offers (XD01-511); <c>null</c> = none.</summary>
+    [Parameter] public IReadOnlyList<ProjectMarkerSymbol>? MarkerSymbols { get; set; }
+
     private string? _rotationMode;
 
     private bool ShowsFill => Geometry is null or GeometryType.Polygon;
@@ -52,7 +56,7 @@ public partial class LayerStyleFields
     private bool HasOverride => LayerLegendSwatches.Changes(Style);
 
     // XD01-509: what the shape picker shows checked while the override sets no shape, and the icon the picked shape draws.
-    private MarkerShape InheritedMarker => MarkerShapes.Effective(Base.MarkerShape, EffectiveIconUrl);
+    private MarkerShape InheritedMarker => Base.Marker == MarkerShape.Custom ? MarkerShape.Custom : MarkerShapes.Effective(Base.MarkerShape, EffectiveIconUrl);
 
     // XD01-510: whether the icon is drawn tinted — the override's, else the inherited.
     private bool IconTinted => (Style.IconTint ?? Base.IconTint) == true;
@@ -79,6 +83,19 @@ public partial class LayerStyleFields
         edit(Style);
         return OnChanged.InvokeAsync();
     }
+
+    // XD01-511: a built-in shape (or inherit) drops the Project shape; a Project shape sets both members.
+    private Task PickShape(MarkerShape? shape) => Set(s =>
+    {
+        s.MarkerShape = shape;
+        s.MarkerSymbolId = null;
+    });
+
+    private Task PickSymbol(Guid symbolId) => Set(s =>
+    {
+        s.MarkerShape = MarkerShape.Custom;
+        s.MarkerSymbolId = symbolId;
+    });
 
     private Task SetRotationMode(string mode)
     {

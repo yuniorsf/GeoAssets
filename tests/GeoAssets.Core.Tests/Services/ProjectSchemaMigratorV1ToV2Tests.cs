@@ -20,12 +20,12 @@ public class ProjectSchemaMigratorV1ToV2Tests
     private static readonly JsonSerializerOptions CamelCase = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
 
     private static JsonObject Upgrade(string json) =>
-        ProjectSchemaMigrator.Migrate(JsonNode.Parse(json)!, 1, Project.CurrentSchemaVersion).AsObject();
+        ProjectSchemaMigrator.Migrate(JsonNode.Parse(json)!, 1, 2).AsObject();
 
     [Fact]
-    public void CurrentSchemaVersion_IsTwo()
+    public void CurrentSchemaVersion_IsThree()
     {
-        Project.CurrentSchemaVersion.Should().Be(2);
+        Project.CurrentSchemaVersion.Should().Be(3);
     }
 
     [Fact]
@@ -200,11 +200,11 @@ public class ProjectSchemaMigratorV1ToV2Tests
     }
 
     [Fact]
-    public void Migrate_FromOneToThree_ThrowsForTheMissingSecondStep()
+    public void Migrate_FromOneToFour_ThrowsForTheMissingThirdStep()
     {
-        var act = () => ProjectSchemaMigrator.Migrate(JsonNode.Parse("{}")!, 1, 3);
+        var act = () => ProjectSchemaMigrator.Migrate(JsonNode.Parse("{}")!, 1, 4);
 
-        act.Should().Throw<InvalidOperationException>().WithMessage("*version 2*");
+        act.Should().Throw<InvalidOperationException>().WithMessage("*version 3*");
     }
 
     [Fact]

@@ -83,7 +83,8 @@
         <div class="style-field">
             <span class="form-label d-block" id="@Id("shape-label")">@L["layerStyle.markerShape"]</span>
             <MarkerShapePicker IdPrefix="@IdPrefix" Value="Style.MarkerShape" Inherited="InheritedMarker" AllowInherit="true"
-                               ValueChanged="shape => Set(s => s.MarkerShape = shape)" />
+                               ValueChanged="PickShape" ProjectShapes="MarkerSymbols"
+                               SymbolId="Style.MarkerSymbolId" InheritedSymbolId="Base.MarkerSymbolId" SymbolPicked="PickSymbol" />
         </div>
         <div class="style-field">
             <label class="form-label" for="@Id("radius")">@L["layerStyle.radius"]</label>

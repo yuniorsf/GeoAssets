@@ -883,7 +883,8 @@ window.GeoAssets = (function () {
      * default (colorMap) — same fallback the app used before per-feature style resolution existed.
      * An open Project's layer scope (XD01-503, resolved in .NET) adds `hidden` (not drawn),
      * `interactive` (false: drawn, no click/hover/tooltip/context menu) and, for an icon marker,
-     * `offsetX`/`offsetY` (pixels) and `rotation` (degrees clockwise).
+     * `offsetX`/`offsetY` (pixels) and `rotation` (degrees clockwise); a Project shape (XD01-511, `custom`) its normalized
+     * `markerOutline` and `markerAnchor`.
      */
     function _effectiveStyle(feature, colorMap, resolvedStyle) {
         if (resolvedStyle) {
@@ -898,6 +899,8 @@ window.GeoAssets = (function () {
                 iconUrl: resolvedStyle.iconUrl || null,
                 markerShape: typeof resolvedStyle.markerShape === 'string' ? resolvedStyle.markerShape.toLowerCase() : null,
                 iconTint: resolvedStyle.iconTint === true,
+                markerOutline: typeof resolvedStyle.markerOutline === 'string' ? resolvedStyle.markerOutline : null,
+                markerAnchor: resolvedStyle.markerAnchor === 'bottom' ? 'bottom' : null,
                 hidden: resolvedStyle.hidden === true,
                 interactive: resolvedStyle.interactive !== false,
                 offsetX: number(resolvedStyle.offsetX),
@@ -941,9 +944,10 @@ window.GeoAssets = (function () {
         cross: [[-0.3, -1], [0.3, -1], [0.3, -0.3], [1, -0.3], [1, 0.3], [0.3, 0.3], [0.3, 1], [-0.3, 1], [-0.3, 0.3], [-1, 0.3], [-1, -0.3], [-0.3, -0.3]]
     };
 
-    /** The shape drawn for a resolved style (C# MarkerShapes.Effective): its shape — `icon` without a URL a circle — else
-     *  `icon` with a URL, else `circle`. */
+    /** The shape drawn for a resolved style (C# MarkerShapes.Effective): its shape — `icon` without a URL a circle, a
+     *  Project shape (`custom`, XD01-511) without a readable outline too — else `icon` with a URL, else `circle`. */
     function _markerShapeOf(style) {
+        if (style.markerShape === 'custom') return _outlineRings(style.markerOutline) ? 'custom' : 'circle';
         const shape = _MARKER_SHAPES.includes(style.markerShape) ? style.markerShape : null;
         if (shape === 'icon') return style.iconUrl ? 'icon' : 'circle';
         return shape || (style.iconUrl ? 'icon' : 'circle');
@@ -1014,10 +1018,74 @@ window.GeoAssets = (function () {
         });
     }
 
-    /** A point of `style` (XD01-509): a built-in shape, its icon when allowed (tinted: a silhouette in its color,
-     *  XD01-510), else the circle marker it always was. */
+    /**
+     * The rings of a Project shape's normalized outline (XD01-511, C# ProjectMarkerSymbol.Outline): `M x y L x y … Z` per
+     * ring, in the unit box around (0, 0), y down — [[x, y], …] per ring; null for anything else.
+     */
+    function _outlineRings(outline) {
+        if (typeof outline !== 'string' || !outline.trim()) return null;
+        const tokens = outline.trim().split(/\s+/);
+        const rings = [];
+        let i = 0;
+        while (i < tokens.length) {
+            if (tokens[i++] !== 'M') return null;
+            const ring = [];
+            for (;;) {
+                const x = Number(tokens[i]), y = Number(tokens[i + 1]);
+                if (!/^-?[\d.]+$/.test(tokens[i] || '') || !/^-?[\d.]+$/.test(tokens[i + 1] || '') || !Number.isFinite(x) || !Number.isFinite(y)) return null;
+                ring.push([x, y]);
+                i += 2;
+                if (tokens[i] === 'Z') { i++; break; }
+                if (tokens[i++] !== 'L') return null;
+            }
+            if (ring.length < 3) return null;
+            rings.push(ring);
+        }
+        return rings.length ? rings : null;
+    }
+
+    /**
+     * A Project shape (XD01-511) as a marker: an inline <svg> (built as elements, never parsed HTML) with one <path> of its
+     * outline's rings at the style's radius, `fill-rule="evenodd"` (a ring within another is a hole), filled and stroked as a
+     * built-in shape — turned by its rotation and shifted by its offset about its anchor: its centre, or with `markerAnchor`
+     * `bottom` the middle of its box's bottom edge.
+     */
+    function _customShapeIconOf(style) {
+        const ns = 'http://www.w3.org/2000/svg';
+        const radius = Number.isFinite(style.radius) && style.radius > 0 ? style.radius : 8;
+        const weight = Number.isFinite(style.weight) && style.weight >= 0 ? style.weight : 3;
+        const size = Math.ceil(2 * radius + 2 * weight + 2);
+        const c = size / 2;
+        const ay = style.markerAnchor === 'bottom' ? c + radius : c;
+        const svg = document.createElementNS(ns, 'svg');
+        svg.setAttribute('width', String(size));
+        svg.setAttribute('height', String(size));
+        svg.setAttribute('viewBox', '0 0 ' + size + ' ' + size);
+        svg.setAttribute('class', 'geoassets-marker-shape');
+        const path = document.createElementNS(ns, 'path');
+        path.setAttribute('d', _outlineRings(style.markerOutline)
+            .map(ring => 'M ' + ring.map(([x, y]) => (c + x * radius).toFixed(2) + ' ' + (c + y * radius).toFixed(2)).join(' L ') + ' Z')
+            .join(' '));
+        path.setAttribute('fill-rule', 'evenodd');
+        path.setAttribute('fill', style.fillColor || style.color);
+        path.setAttribute('fill-opacity', String(Number.isFinite(style.fillOpacity) ? style.fillOpacity : 0.35));
+        path.setAttribute('stroke', style.color);
+        path.setAttribute('stroke-width', String(weight));
+        path.setAttribute('stroke-opacity', '0.9');
+        path.setAttribute('stroke-linejoin', 'round');
+        if (style.rotation) path.setAttribute('transform', 'rotate(' + style.rotation + ' ' + c + ' ' + ay + ')');
+        svg.appendChild(path);
+        return L.divIcon({
+            html: svg, className: 'geoassets-marker-icon', iconSize: [size, size],
+            iconAnchor: [c - (style.offsetX || 0), ay - (style.offsetY || 0)]
+        });
+    }
+
+    /** A point of `style` (XD01-509): a built-in shape, a Project shape (XD01-511), its icon when allowed (tinted: a
+     *  silhouette in its color, XD01-510), else the circle marker it always was. */
     function _pointLayerOf(state, latlng, style, interactive, extra) {
         const shape = _markerShapeOf(style);
+        if (shape === 'custom') return L.marker(latlng, { icon: _customShapeIconOf(style), interactive });
         if (shape === 'icon' && _iconAllowed(state, style.iconUrl))
             return L.marker(latlng, { icon: style.iconTint ? _tintedIconOf(style) : _iconOf(style), interactive });
         if (_MARKER_POLYGONS[shape]) return L.marker(latlng, { icon: _shapeIconOf(shape, style), interactive });

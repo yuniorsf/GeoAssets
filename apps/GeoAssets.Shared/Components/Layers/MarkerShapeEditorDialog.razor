@@ -1,0 +1,88 @@
+@inherits GeoAssets.Shared.Components.Localization.LocalizedComponentBase
+@using GeoAssets.Core.Models
+@using GeoAssets.Shared.Services
+
+<div class="dialog-backdrop marker-shape-editor-backdrop" @onclick="CancelAsync">
+    <div class="dialog-box marker-shape-editor" role="dialog" aria-modal="true" aria-labelledby="@Id("title")" tabindex="-1"
+         @onclick:stopPropagation="true" @onkeydown="OnKeyDown" @onkeydown:stopPropagation="true">
+        <h6 id="@Id("title")">@L[IsNew ? "layerStyle.shapes.editor.titleNew" : "layerStyle.shapes.editor.titleEdit"]</h6>
+
+        <div class="mb-2">
+            <label class="form-label" for="@Id("name")">@L["layerStyle.shapes.editor.name"]</label>
+            <input id="@Id("name")" type="text" class="form-control form-control-sm" maxlength="@ProjectMarkerSymbol.MaxNameLength"
+                   autocomplete="off" value="@_name" @onchange="OnNameChanged"
+                   aria-invalid="@(NameMissing ? "true" : "false")" />
+        </div>
+
+        <div class="mb-2">
+            <label class="form-label" for="@Id("template")">@L["layerStyle.shapes.editor.template"]</label>
+            <select id="@Id("template")" class="form-select form-select-sm" @onchange="OnTemplateChanged">
+                <option value="" selected="@(_template.Length == 0)">@L["layerStyle.shapes.editor.templateNone"]</option>
+                @foreach (var template in MarkerShapeTemplates.All)
+                {
+                    <option value="@template.Key" selected="@(_template == template.Key)">@L["layerStyle.shapes.template." + template.Key]</option>
+                }
+            </select>
+        </div>
+
+        <div class="mb-2">
+            <label class="form-label" for="@Id("path")">@L["layerStyle.shapes.editor.path"]</label>
+            <textarea id="@Id("path")" class="form-control form-control-sm marker-shape-editor-code" rows="4" spellcheck="false"
+                      autocomplete="off" aria-describedby="@Id("path-help") @Id("status")"
+                      aria-invalid="@(_result.IsValid ? "false" : "true")"
+                      value="@_path" @oninput="OnPathInput"></textarea>
+            <div class="form-text" id="@Id("path-help")">@L["layerStyle.shapes.editor.pathHelp"]</div>
+        </div>
+
+        <details class="mb-2">
+            <summary>@L["layerStyle.shapes.editor.pasteSvg"]</summary>
+            <label class="form-label visually-hidden" for="@Id("svg")">@L["layerStyle.shapes.editor.pasteSvg"]</label>
+            <textarea id="@Id("svg")" class="form-control form-control-sm marker-shape-editor-code mt-1" rows="3" spellcheck="false"
+                      autocomplete="off" aria-describedby="@Id("svg-help")" value="@_svg" @onchange="OnSvgChanged"></textarea>
+            <div class="form-text" id="@Id("svg-help")">@L["layerStyle.shapes.editor.pasteSvgHelp"]</div>
+            @if (_svgResult is { IsValid: false } svgError)
+            {
+                <div class="marker-shape-editor-error" role="alert">@StatusText(svgError)</div>
+            }
+        </details>
+
+        <div class="mb-2">
+            <label class="form-label" for="@Id("anchor")">@L["layerStyle.shapes.editor.anchor"]</label>
+            <select id="@Id("anchor")" class="form-select form-select-sm" @onchange="OnAnchorChanged">
+                <option value="center" selected="@(_anchor == MarkerSymbolAnchor.Center)">@L["layerStyle.shapes.editor.anchor.center"]</option>
+                <option value="bottom" selected="@(_anchor == MarkerSymbolAnchor.Bottom)">@L["layerStyle.shapes.editor.anchor.bottom"]</option>
+            </select>
+        </div>
+
+        <section class="marker-shape-editor-preview" aria-label="@L["layerStyle.shapes.editor.preview"]">
+            @foreach (var theme in Themes)
+            {
+                <div class="marker-shape-editor-tile marker-shape-editor-@theme" title="@L["layerStyle.preview." + theme]">
+                    @foreach (var size in PreviewSizes)
+                    {
+                        <svg viewBox="0 0 @size @size" width="@size" height="@size" aria-hidden="true" focusable="false">
+                            @if (PreviewPath(size) is { } d)
+                            {
+                                <path d="@d" fill-rule="evenodd" fill="currentColor" />
+                            }
+                        </svg>
+                    }
+                </div>
+            }
+        </section>
+
+        <div id="@Id("status")" role="status" aria-live="polite"
+             class="@(_result.IsValid ? "form-text" : "marker-shape-editor-error")">
+            @StatusText(_result)
+        </div>
+        @if (AtLimit)
+        {
+            <div class="marker-shape-editor-error" role="alert">@L.GetString("layerStyle.shapes.limit", ProjectMarkerSymbol.MaxPerProject)</div>
+        }
+
+        <div class="dialog-actions mt-3">
+            <button type="button" class="btn btn-secondary btn-sm" id="@Id("cancel")" @onclick="CancelAsync">@L["layerStyle.cancel"]</button>
+            <button type="button" class="btn btn-primary btn-sm" id="@Id("save")" disabled="@(!CanSave)" @onclick="SaveAsync">@L["layerStyle.shapes.editor.save"]</button>
+        </div>
+    </div>
+</div>

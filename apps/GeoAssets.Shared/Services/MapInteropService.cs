@@ -491,7 +491,7 @@ public sealed class MapInteropService : IMapInterop, IMapSelectionInterop, IMapT
         {
             var layers = provider.GetLayers();
             var types = provider.GetAssetTypes();
-            var shaped = layers.Any(l => MarkerShapes.Effective(l.MarkerShape, l.IconUrl) != MarkerShape.Circle)
+            var shaped = layers.Any(l => MarkerShapes.Effective(MarkerShapes.Catalog(l.MarkerShape), l.IconUrl) != MarkerShape.Circle)
                 || types.Any(ProjectLayerScopeStyles.HasOwnMarker);
             if (!shaped) continue;
 

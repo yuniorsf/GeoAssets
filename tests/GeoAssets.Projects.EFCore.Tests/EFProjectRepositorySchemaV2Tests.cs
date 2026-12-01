@@ -110,7 +110,7 @@ public class EFProjectRepositorySchemaV2Tests
 
         var loaded = await repo.GetByIdAsync(row.Id);
 
-        loaded!.SchemaVersion.Should().Be(2);
+        loaded!.SchemaVersion.Should().Be(Project.CurrentSchemaVersion);
         var scope = loaded.LayerScope!;
         scope.Overrides.Select(o => (o.LayerId, o.Visible, o.SortOrder)).Should().Equal((LayerA, true, 0), (LayerB, false, 1));
         scope.Overrides.Should().OnlyContain(o => o.TenantDomain == null && o.Selectable && o.Style == null);
@@ -148,7 +148,7 @@ public class EFProjectRepositorySchemaV2Tests
 
         var loaded = (await repo.GetByIdAsync(fork.Id))!;
 
-        loaded.SchemaVersion.Should().Be(2);
+        loaded.SchemaVersion.Should().Be(Project.CurrentSchemaVersion);
         loaded.LayerScope.Should().BeNull();
         loaded.Providers.Should().BeNull();
         loaded.AssetTypeScope.Should().BeNull();
@@ -184,7 +184,7 @@ public class EFProjectRepositorySchemaV2Tests
 
         var loaded = (await repo.GetByOrganizationAsync(row.OrganizationId)).Should().ContainSingle().Subject;
 
-        loaded.SchemaVersion.Should().Be(2);
+        loaded.SchemaVersion.Should().Be(Project.CurrentSchemaVersion);
         loaded.LayerScope!.Overrides.Should().OnlyContain(o => o.Selectable && o.TenantDomain == null);
         loaded.LayerScope.RuleOverrides.Should().BeEmpty();
     }
@@ -201,7 +201,7 @@ public class EFProjectRepositorySchemaV2Tests
         await repo.UpdateAsync(loaded);
 
         var stored = await RawRowAsync(fixture, row.Id);
-        stored.SchemaVersion.Should().Be(2);
+        stored.SchemaVersion.Should().Be(Project.CurrentSchemaVersion);
         stored.LayerScopeJson.Should().Contain("\"selectable\":true")
             .And.Contain("\"ruleOverrides\":[]").And.Contain("\"classifications\":[]").And.Contain("\"labels\":[]");
         var reloaded = (await new EFProjectRepository(fixture.NewContext(), TimeProvider.System).GetByIdAsync(row.Id))!;
@@ -220,7 +220,7 @@ public class EFProjectRepositorySchemaV2Tests
         await repo.AddAsync(project);
         var loaded = await new EFProjectRepository(fixture.NewContext(), TimeProvider.System).GetByIdAsync(project.Id);
 
-        loaded!.SchemaVersion.Should().Be(2);
+        loaded!.SchemaVersion.Should().Be(Project.CurrentSchemaVersion);
         loaded.LayerScope.Should().BeEquivalentTo(project.LayerScope, o => o.WithStrictOrdering());
         (await RawRowAsync(fixture, project.Id)).LayerScopeJson.Should().Contain("\"method\":\"equalInterval\"");
     }

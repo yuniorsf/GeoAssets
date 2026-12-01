@@ -4,9 +4,10 @@ namespace GeoAssets.Core.Models;
 
 /// <summary>
 /// The shape a point is drawn as (XD01-509) — on <see cref="Layer.MarkerShape"/>, <see cref="AssetType.MarkerShape"/> and
-/// <see cref="ProjectStyleOverride.MarkerShape"/>. Serialized as <c>circle|square|triangle|diamond|star|cross|icon</c>.
+/// <see cref="ProjectStyleOverride.MarkerShape"/>. Serialized as <c>circle|square|triangle|diamond|star|cross|icon|custom</c>.
 /// <see cref="Icon"/> draws the style's <see cref="Layer.IconUrl"/>; every other shape is drawn in the style's colors and
-/// radius. Resolved by <see cref="MarkerShapes"/>.
+/// radius. Resolved by <see cref="MarkerShapes"/>. <see cref="Custom"/> (XD01-511) is a Project's own shape — only a
+/// <see cref="ProjectStyleOverride"/> sets it, with its <see cref="ProjectStyleOverride.MarkerSymbolId"/>.
 /// </summary>
 [JsonConverter(typeof(JsonStringEnumConverter<MarkerShape>))]
 public enum MarkerShape
@@ -38,4 +39,12 @@ public enum MarkerShape
     /// <summary>The style's icon image (<see cref="Layer.IconUrl"/>).</summary>
     [JsonStringEnumMemberName("icon")]
     Icon,
+
+    /// <summary>
+    /// A shape of the open Project's library (<see cref="ProjectLayerScope.MarkerSymbols"/>, XD01-511) named by
+    /// <see cref="ProjectStyleOverride.MarkerSymbolId"/> — drawn like a built-in shape; a missing one is a circle. The
+    /// catalog (<see cref="Layer"/>, <see cref="AssetType"/>) never holds it: there it reads as none set.
+    /// </summary>
+    [JsonStringEnumMemberName("custom")]
+    Custom,
 }

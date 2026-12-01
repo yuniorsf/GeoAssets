@@ -168,6 +168,6 @@ public class ProjectResolverTests
         var parent = GeneralParent();
         var userProject = new Project { Kind = ProjectKind.User, ParentProjectId = parent.Id };
 
-        ProjectResolver.Resolve(userProject, parent).SchemaVersion.Should().Be(2);
+        ProjectResolver.Resolve(userProject, parent).SchemaVersion.Should().Be(3);
     }
 }

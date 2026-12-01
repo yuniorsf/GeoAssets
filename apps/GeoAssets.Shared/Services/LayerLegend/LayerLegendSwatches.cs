@@ -27,7 +27,7 @@ public static class LayerLegendSwatches
             layer.Radius,
             NonBlank(layer.DashArray),
             NonBlank(layer.IconUrl),
-            MarkerShape: layer.MarkerShape,
+            MarkerShape: MarkerShapes.Catalog(layer.MarkerShape),
             IconTint: layer.IconTint);
     }
 
@@ -44,7 +44,7 @@ public static class LayerLegendSwatches
             DefaultRadius,
             DashArray: null,
             IconUrl: NonBlank(assetType.IconUrl),
-            MarkerShape: assetType.MarkerShape,
+            MarkerShape: MarkerShapes.Catalog(assetType.MarkerShape),
             IconTint: assetType.IconTint);
     }
 
@@ -75,16 +75,32 @@ public static class LayerLegendSwatches
     /// where it has none (XD01-509, XD01-510).</summary>
     private static LayerLegendSwatch WithTypeMarker(LayerLegendSwatch swatch, AssetType assetType) => swatch with
     {
-        MarkerShape = swatch.MarkerShape ?? assetType.MarkerShape,
+        MarkerShape = swatch.MarkerShape ?? MarkerShapes.Catalog(assetType.MarkerShape),
         IconUrl = swatch.IconUrl ?? NonBlank(assetType.IconUrl),
         IconTint = swatch.IconTint ?? assetType.IconTint,
     };
 
     /// <summary><paramref name="swatch"/> with <paramref name="style"/>'s non-null members laid over it.</summary>
-    public static LayerLegendSwatch Overlay(LayerLegendSwatch swatch, ProjectStyleOverride? style)
+    public static LayerLegendSwatch Overlay(LayerLegendSwatch swatch, ProjectStyleOverride? style) => Overlay(swatch, style, symbols: null);
+
+    /// <summary>
+    /// <paramref name="swatch"/> with <paramref name="style"/>'s non-null members laid over it — a Project shape (XD01-511)
+    /// with its outline from <paramref name="symbols"/> (the scope's library; none found = a circle).
+    /// </summary>
+    public static LayerLegendSwatch Overlay(LayerLegendSwatch swatch, ProjectStyleOverride? style, IReadOnlyList<ProjectMarkerSymbol>? symbols)
     {
         ArgumentNullException.ThrowIfNull(swatch);
         if (style is null) return swatch;
+        if (style.MarkerShape is { } shape)
+        {
+            swatch = swatch with
+            {
+                MarkerShape = shape,
+                MarkerOutline = shape == MarkerShape.Custom ? ProjectMarkerSymbols.Find(symbols, style.MarkerSymbolId)?.Outline : null,
+                MarkerSymbolId = shape == MarkerShape.Custom ? style.MarkerSymbolId : null,
+            };
+        }
+
         return swatch with
         {
             Color = NonBlank(style.Color) ?? swatch.Color,
@@ -94,7 +110,6 @@ public static class LayerLegendSwatches
             Radius = style.Radius ?? swatch.Radius,
             DashArray = style.DashArray is null ? swatch.DashArray : NonBlank(style.DashArray),
             IconUrl = NonBlank(style.IconUrl) ?? swatch.IconUrl,
-            MarkerShape = style.MarkerShape ?? swatch.MarkerShape,
             IconTint = style.IconTint ?? swatch.IconTint,
             OffsetX = style.OffsetX ?? swatch.OffsetX,
             OffsetY = style.OffsetY ?? swatch.OffsetY,

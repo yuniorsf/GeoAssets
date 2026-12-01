@@ -46,6 +46,7 @@ public partial class AssetTypeManager
     private void ShowLegendTab() => _activeTab = "legend";
     private void ShowTypesTab() => _activeTab = "types";
     private void ShowStylesTab() => _activeTab = "styles";
+    private void ShowShapesTab() => _activeTab = "shapes";
 
     /// <summary>
     /// The legend's "Configure style…" (XD01-506): opens the style drawer on the item — its asset type as the item's tenant

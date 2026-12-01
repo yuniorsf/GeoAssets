@@ -15,6 +15,7 @@ public static class ProjectSchemaMigrator
     private static readonly Dictionary<int, Func<JsonNode, JsonNode>> Migrations = new()
     {
         [1] = UpgradeV1ToV2,
+        [2] = UpgradeV2ToV3,
     };
 
     /// <summary>Upgrades <paramref name="payload"/> from <paramref name="fromVersion"/> to <paramref name="toVersion"/>,
@@ -65,6 +66,23 @@ public static class ProjectSchemaMigrator
         }
 
         project["schemaVersion"] = 2;
+        return project;
+    }
+
+    /// <summary>
+    /// v2 → v3 (XD01-511), lossless: a non-null <c>layerScope</c> gains an empty <c>markerSymbols</c> list (the Project's
+    /// marker shape library); every value already present is kept, and a <c>null</c>/absent <c>layerScope</c> stays as it is.
+    /// The payload's <c>schemaVersion</c> becomes 3.
+    /// </summary>
+    private static JsonNode UpgradeV2ToV3(JsonNode payload)
+    {
+        if (payload is not JsonObject project)
+            return payload;
+
+        if (project["layerScope"] is JsonObject scope)
+            AddIfMissing(scope, "markerSymbols", () => new JsonArray());
+
+        project["schemaVersion"] = 3;
         return project;
     }
 
