@@ -12,7 +12,7 @@ namespace GeoAssets.MAUI.Extensions;
 /// options and every renderer stay exactly as they were. With <c>MapInterop:RenderMode = MapLibre</c>:
 /// <list type="bullet">
 ///   <item>the host page's Content-Security-Policy is widened for the tile style's origin and MapLibre's worker
-///   (<see cref="MapLibreHostPage"/>);</item>
+///   (<see cref="MapLibreHostPage"/>) — and for the origins marker icons may come from (XD01-509);</item>
 ///   <item>MapLibre and terra-draw load from the copies bundled under <c>wwwroot/</c><see cref="LibraryBaseUrl"/>
 ///   (<see cref="MapLibreOptions.LibraryBaseUrl"/>), unless configured otherwise, and a long press opens a feature's
 ///   context menu (<see cref="MapLibreOptions.LongPressContextMenu"/>) unless configured off; the module is imported
@@ -47,7 +47,9 @@ internal static class MauiMapLibreServiceCollectionExtensions
         if (!styleUrl.IsAbsoluteUri)
             throw new InvalidOperationException("MapInterop:RenderMode = MapLibre needs GeoAssetsServer:BaseUrl or an absolute MapInterop:MapLibre:StyleUrl.");
         var tileOrigin = new Uri(MapLibreHostPage.OriginOf(styleUrl));
-        services.AddSingleton(MauiHostPage.RewrittenBy(html => MapLibreHostPage.WidenContentSecurityPolicy(html, tileOrigin)));
+        // XD01-509: marker icons may come from the tile style's origin (the gateway's) and MapInterop:MapLibre:IconOrigins.
+        var iconOrigins = MapLibreOptions.IconOriginsOf(options.MapLibre?.IconOrigins, out _);
+        services.AddSingleton(MauiHostPage.RewrittenBy(html => MapLibreHostPage.WidenContentSecurityPolicy(html, tileOrigin, iconOrigins)));
 
         var longPressConfigured = section.GetSection("MapLibre:LongPressContextMenu").Value is not null;
         services.PostConfigure<MapInteropOptions>(o =>

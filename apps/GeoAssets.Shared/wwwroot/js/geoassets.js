@@ -538,7 +538,7 @@ window.GeoAssets = (function () {
 
     // ─── Map Lifecycle ───────────────────────────────────────────────────────
 
-    function initializeMap(divId, lat, lon, zoom, renderMode) {
+    function initializeMap(divId, lat, lon, zoom, renderMode, options) {
         if (_maps[divId]) return; // idempotent
 
         const mode = (renderMode || 'leaflet').toLowerCase();
@@ -572,7 +572,9 @@ window.GeoAssets = (function () {
             referenceLayers: new Map(), // layerId → another organization's reference layer (XD01-331)
             renderGeneration: 0,        // bumped by beginViewportRender/clearAllFeatures; a batch drawn under an older one stops (XD01-429)
             viewportPass:   null,       // { generation, seen: Set<featureId> } while a viewport pass is open (XD01-429)
-            featureSignatures: new Map() // featureId → signature of the data + style a batch last drew it with (XD01-429)
+            featureSignatures: new Map(), // featureId → signature of the data + style a batch last drew it with (XD01-429)
+            iconOrigins:    _iconOriginsOf(options), // where a marker icon may come from (XD01-509)
+            iconUrls:       new Set()   // the distinct icons drawn on this map, at most _MAX_ICONS (XD01-509)
         };
 
         // A zoom range is re-evaluated whenever the zoom settles. Registered here, not in
@@ -894,6 +896,7 @@ window.GeoAssets = (function () {
                 fillOpacity: resolvedStyle.fillOpacity,
                 dashArray: resolvedStyle.dashArray || null,
                 iconUrl: resolvedStyle.iconUrl || null,
+                markerShape: typeof resolvedStyle.markerShape === 'string' ? resolvedStyle.markerShape.toLowerCase() : null,
                 hidden: resolvedStyle.hidden === true,
                 interactive: resolvedStyle.interactive !== false,
                 offsetX: number(resolvedStyle.offsetX),
@@ -903,6 +906,122 @@ window.GeoAssets = (function () {
         }
         const color = (colorMap && colorMap[feature.properties?.assetTypeId]) || '#3388ff';
         return { color, weight: 3, radius: 8, fillColor: color, fillOpacity: 0.35, dashArray: null, iconUrl: null };
+    }
+
+    // ─── Point marker shapes (XD01-509) ──────────────────────────────────────
+
+    const _MARKER_SHAPES = ['circle', 'square', 'triangle', 'diamond', 'star', 'cross', 'icon'];
+    const _MAX_ICONS = 64;   // distinct icon URLs per map, as the MapLibre mode's ICON_LIMITS.maxIcons
+    const _warned = new Set();
+
+    function _warnOnce(key, message) {
+        if (_warned.has(key)) return;
+        _warned.add(key);
+        console.warn('GeoAssets: ' + message);
+    }
+
+    function _starPoints() {
+        const points = [];
+        for (let i = 0; i < 10; i++) {
+            const r = i % 2 === 0 ? 1 : 0.45;
+            const a = -Math.PI / 2 + i * Math.PI / 5;
+            points.push([Math.round(r * Math.cos(a) * 1e4) / 1e4, Math.round(r * Math.sin(a) * 1e4) / 1e4]);
+        }
+        return points;
+    }
+
+    // The built-in shapes around (0, 0) within the unit circle, y down — the outlines of geoassets.maplibre.js's
+    // MARKER_SHAPE_POLYGONS and of the legend's swatches.
+    const _MARKER_POLYGONS = {
+        square: [[-0.8, -0.8], [0.8, -0.8], [0.8, 0.8], [-0.8, 0.8]],
+        triangle: [[0, -1], [1, 0.75], [-1, 0.75]],
+        diamond: [[0, -1], [1, 0], [0, 1], [-1, 0]],
+        star: _starPoints(),
+        cross: [[-0.3, -1], [0.3, -1], [0.3, -0.3], [1, -0.3], [1, 0.3], [0.3, 0.3], [0.3, 1], [-0.3, 1], [-0.3, 0.3], [-1, 0.3], [-1, -0.3], [-0.3, -0.3]]
+    };
+
+    /** The shape drawn for a resolved style (C# MarkerShapes.Effective): its shape — `icon` without a URL a circle — else
+     *  `icon` with a URL, else `circle`. */
+    function _markerShapeOf(style) {
+        const shape = _MARKER_SHAPES.includes(style.markerShape) ? style.markerShape : null;
+        if (shape === 'icon') return style.iconUrl ? 'icon' : 'circle';
+        return shape || (style.iconUrl ? 'icon' : 'circle');
+    }
+
+    /** The origins an icon may come from: the page's, the gateway's and MapInterop:MapLibre:IconOrigins (initializeMap). */
+    function _iconOriginsOf(options) {
+        const origins = new Set();
+        const add = url => { try { const u = new URL(url, document.baseURI); if (u.protocol === 'http:' || u.protocol === 'https:') origins.add(u.origin); } catch { /* not a URL */ } };
+        add(document.baseURI);
+        if (options && options.gatewayBaseUrl) add(options.gatewayBaseUrl);
+        ((options && options.iconOrigins) || []).forEach(add);
+        return origins;
+    }
+
+    /** Whether a style's icon may be drawn: an http(s) URL of an allowed origin, within _MAX_ICONS distinct ones on the
+     *  map — else it is never requested and the point is a circle (warned once per origin). */
+    function _iconAllowed(state, url) {
+        let resolved;
+        try { resolved = new URL(url, document.baseURI); } catch { resolved = null; }
+        if (!resolved || (resolved.protocol !== 'http:' && resolved.protocol !== 'https:')) {
+            _warnOnce('icon-url:' + url, 'the icon "' + url + '" is not an http(s) URL — drawn as a circle.');
+            return false;
+        }
+        if (!state.iconOrigins.has(resolved.origin)) {
+            _warnOnce('icon-origin:' + resolved.origin, 'icons from ' + resolved.origin
+                + ' are not allowed (MapInterop:MapLibre:IconOrigins) — never requested, drawn as circles.');
+            return false;
+        }
+        if (!state.iconUrls.has(resolved.href)) {
+            if (state.iconUrls.size >= _MAX_ICONS) {
+                _warnOnce('icon-cap', 'more than ' + _MAX_ICONS + ' distinct icons on one map — the others are drawn as circles.');
+                return false;
+            }
+            state.iconUrls.add(resolved.href);
+        }
+        return true;
+    }
+
+    /**
+     * A built-in shape as a marker: an inline <svg> (built as elements, never parsed HTML) of the shape's outline at the
+     * style's radius, filled and stroked as its circle would be, turned by its rotation and shifted by its offset.
+     */
+    function _shapeIconOf(shape, style) {
+        const ns = 'http://www.w3.org/2000/svg';
+        const radius = Number.isFinite(style.radius) && style.radius > 0 ? style.radius : 8;
+        const weight = Number.isFinite(style.weight) && style.weight >= 0 ? style.weight : 3;
+        const size = Math.ceil(2 * radius + 2 * weight + 2);
+        const c = size / 2;
+        const svg = document.createElementNS(ns, 'svg');
+        svg.setAttribute('width', String(size));
+        svg.setAttribute('height', String(size));
+        svg.setAttribute('viewBox', '0 0 ' + size + ' ' + size);
+        svg.setAttribute('class', 'geoassets-marker-shape');
+        const polygon = document.createElementNS(ns, 'polygon');
+        polygon.setAttribute('points', _MARKER_POLYGONS[shape].map(([x, y]) => (c + x * radius).toFixed(2) + ',' + (c + y * radius).toFixed(2)).join(' '));
+        polygon.setAttribute('fill', style.fillColor || style.color);
+        polygon.setAttribute('fill-opacity', String(Number.isFinite(style.fillOpacity) ? style.fillOpacity : 0.35));
+        polygon.setAttribute('stroke', style.color);
+        polygon.setAttribute('stroke-width', String(weight));
+        polygon.setAttribute('stroke-opacity', '0.9');
+        polygon.setAttribute('stroke-linejoin', 'round');
+        if (style.rotation) polygon.setAttribute('transform', 'rotate(' + style.rotation + ' ' + c + ' ' + c + ')');
+        svg.appendChild(polygon);
+        return L.divIcon({
+            html: svg, className: 'geoassets-marker-icon', iconSize: [size, size],
+            iconAnchor: [c - (style.offsetX || 0), c - (style.offsetY || 0)]
+        });
+    }
+
+    /** A point of `style` (XD01-509): a built-in shape, its icon when allowed, else the circle marker it always was. */
+    function _pointLayerOf(state, latlng, style, interactive, extra) {
+        const shape = _markerShapeOf(style);
+        if (shape === 'icon' && _iconAllowed(state, style.iconUrl)) return L.marker(latlng, { icon: _iconOf(style), interactive });
+        if (_MARKER_POLYGONS[shape]) return L.marker(latlng, { icon: _shapeIconOf(shape, style), interactive });
+        return L.circleMarker(latlng, {
+            radius: style.radius, color: style.color, fillColor: style.fillColor,
+            fillOpacity: style.fillOpacity, weight: style.weight, interactive, ...extra
+        });
     }
 
     /**
@@ -947,12 +1066,7 @@ window.GeoAssets = (function () {
                 color: style.color, weight: style.weight, opacity: 0.9,
                 fillColor: style.fillColor, fillOpacity: style.fillOpacity, dashArray: style.dashArray
             }),
-            pointToLayer: (_f, latlng) => style.iconUrl
-                ? L.marker(latlng, { icon: _iconOf(style), interactive })
-                : L.circleMarker(latlng, {
-                    radius: style.radius, color: style.color, fillColor: style.fillColor,
-                    fillOpacity: style.fillOpacity, weight: style.weight, interactive, ...extra
-                  }),
+            pointToLayer: (_f, latlng) => _pointLayerOf(state, latlng, style, interactive, extra),
             onEachFeature: (_f, l) => _bindEvents(state, l, id, props)
         });
 

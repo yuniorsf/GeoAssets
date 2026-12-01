@@ -1065,5 +1065,16 @@
   "layerStyle.promoteHint": "Writes the colors, widths, dashes and rule order to the shared catalog for everyone.",
   "layerStyle.promoteConfirm": "This changes the catalog style every Project and user sees. Offsets, rotation, classification and labels stay in this Project. Continue?",
   "layerStyle.promoteConfirmYes": "Promote",
-  "layerStyle.promoteFailed": "The catalog could not be updated: {0}"
+  "layerStyle.promoteFailed": "The catalog could not be updated: {0}",
+  "layerStyle.markerShape": "Marker shape",
+  "layerStyle.markerShape.circle": "Circle",
+  "layerStyle.markerShape.square": "Square",
+  "layerStyle.markerShape.triangle": "Triangle",
+  "layerStyle.markerShape.diamond": "Diamond",
+  "layerStyle.markerShape.star": "Star",
+  "layerStyle.markerShape.cross": "Cross",
+  "layerStyle.markerShape.icon": "Icon",
+  "layerStyle.iconPreview": "Icon preview",
+  "layerStyle.iconOriginRefused": "Icons from {0} are not allowed on the map — the point is drawn as a circle and the icon is never requested.",
+  "layerStyle.iconMissing": "Enter the icon's URL (PNG, JPEG, WebP or SVG)."
 }

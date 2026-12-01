@@ -16,6 +16,10 @@ namespace GeoAssets.MAUI.Services.Map;
 /// </list>
 /// The scripts are the app's own copies (<c>'self'</c>), the offline packs' tiles come through the
 /// <c>geoassets-pack://</c> protocol (no request), and OpenStreetMap's tiles are already in <c>connect-src</c>.
+/// Since XD01-509 the origins point marker icons may come from (the tile style's — the gateway's — and
+/// <c>MapInterop:MapLibre:IconOrigins</c>) are added to <c>img-src</c> (the legend's and style drawer's <c>&lt;img&gt;</c>
+/// previews) and the listed ones to <c>connect-src</c> (the map fetches an icon, then decodes it from a <c>blob:</c> URL,
+/// which <c>img-src</c> has).
 /// </summary>
 internal static partial class MapLibreHostPage
 {
@@ -27,7 +31,24 @@ internal static partial class MapLibreHostPage
     /// </summary>
     /// <exception cref="ArgumentException"><paramref name="tileOrigin"/> is not an absolute http(s) URL.</exception>
     /// <exception cref="InvalidOperationException">The page has no Content-Security-Policy meta tag with a <c>connect-src</c>.</exception>
-    public static string WidenContentSecurityPolicy(string hostPage, Uri tileOrigin)
+    public static string WidenContentSecurityPolicy(string hostPage, Uri tileOrigin) =>
+        Widen(hostPage, tileOrigin, iconOrigins: null);
+
+    /// <summary>
+    /// <see cref="WidenContentSecurityPolicy(string, Uri)"/> for point marker icons too (XD01-509): the tile style's origin
+    /// (the gateway's) is added to <c>img-src</c> — the legend's and the style drawer's previews are <c>&lt;img&gt;</c>s; the
+    /// map fetches an icon (<c>connect-src</c>, where that origin is already) and decodes it from a <c>blob:</c> URL — and
+    /// each of <paramref name="iconOrigins"/> (<c>scheme://host[:port]</c>, <c>MapInterop:MapLibre:IconOrigins</c>) to
+    /// <c>img-src</c> and <c>connect-src</c>, each only where not there already.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The policy has no <c>img-src</c> (or no <c>connect-src</c>).</exception>
+    public static string WidenContentSecurityPolicy(string hostPage, Uri tileOrigin, IReadOnlyCollection<string> iconOrigins)
+    {
+        ArgumentNullException.ThrowIfNull(iconOrigins);
+        return Widen(hostPage, tileOrigin, iconOrigins);
+    }
+
+    private static string Widen(string hostPage, Uri tileOrigin, IReadOnlyCollection<string>? iconOrigins)
     {
         ArgumentNullException.ThrowIfNull(hostPage);
         var origin = OriginOf(tileOrigin);
@@ -44,6 +65,18 @@ internal static partial class MapLibreHostPage
             ?? throw new InvalidOperationException("The host page's Content-Security-Policy has no connect-src to add the tile style's origin to.");
         if (!connect.Skip(1).Contains(origin, StringComparer.OrdinalIgnoreCase))
             connect.Add(origin);
+
+        if (iconOrigins is not null)
+        {
+            var image = directives.Find(d => string.Equals(d[0], "img-src", StringComparison.OrdinalIgnoreCase))
+                ?? throw new InvalidOperationException("The host page's Content-Security-Policy has no img-src to add the icon origins to.");
+            if (!image.Skip(1).Contains(origin, StringComparer.OrdinalIgnoreCase)) image.Add(origin);
+            foreach (var iconOrigin in iconOrigins)
+            {
+                if (!image.Skip(1).Contains(iconOrigin, StringComparer.OrdinalIgnoreCase)) image.Add(iconOrigin);
+                if (!connect.Skip(1).Contains(iconOrigin, StringComparer.OrdinalIgnoreCase)) connect.Add(iconOrigin);
+            }
+        }
 
         var worker = directives.Find(d => string.Equals(d[0], "worker-src", StringComparison.OrdinalIgnoreCase));
         if (worker is null)

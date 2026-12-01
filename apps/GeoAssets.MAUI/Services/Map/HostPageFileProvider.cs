@@ -6,7 +6,7 @@ namespace GeoAssets.MAUI.Services.Map;
 
 /// <summary>
 /// The BlazorWebView's static files (XD01-460) with its host page rewritten once by a transform — MapLibre mode's
-/// <see cref="MapLibreHostPage.WidenContentSecurityPolicy"/> — and every other file served by <paramref name="inner"/> as
+/// <see cref="MapLibreHostPage.WidenContentSecurityPolicy(string, Uri)"/> — and every other file served by <paramref name="inner"/> as
 /// it is. The page is read from <paramref name="inner"/> (UTF-8) on first request and kept.
 /// </summary>
 internal sealed class HostPageFileProvider(IFileProvider inner, string hostPagePath, Func<string, string> transform) : IFileProvider

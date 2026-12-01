@@ -119,6 +119,58 @@ public sealed class MapLibreOptions
     /// </summary>
     public bool VersionedModuleUrl { get; set; } = true;
 
+    /// <summary>
+    /// The origins (exact <c>scheme://host[:port]</c>, no wildcard) a point's marker icon (<c>MarkerShape.Icon</c>,
+    /// XD01-509) may be fetched from besides the page's own and the gateway's (<c>GeoAssetsServer:BaseUrl</c>) — in every
+    /// render mode: an icon from any other origin is never requested and is drawn as a circle (with one console warning per
+    /// origin). An entry may hold several origins separated by spaces or commas (so a container can set them through one
+    /// variable, <c>GEOASSETS_MAP_ICON_ORIGINS</c>); an entry that is not an origin is ignored, with a warning. Empty by
+    /// default. A listed origin must answer the icon with CORS headers (MapLibre fetches it) and, on MAUI, is added to the
+    /// host page's <c>img-src</c> and <c>connect-src</c> (<c>MapLibreHostPage</c>).
+    /// </summary>
+    public IList<string> IconOrigins { get; } = [];
+
+    private static readonly char[] OriginSeparators = [' ', ',', ';', '\t', '\r', '\n'];
+
+    /// <summary>
+    /// The origins of <paramref name="configured"/> (<see cref="IconOrigins"/>), each split on spaces and commas, as
+    /// <c>scheme://host[:port]</c> (lower case, the default port left out), in order, once each; what isn't one goes to
+    /// <paramref name="invalid"/>.
+    /// </summary>
+    public static IReadOnlyList<string> IconOriginsOf(IEnumerable<string?>? configured, out IReadOnlyList<string> invalid)
+    {
+        var origins = new List<string>();
+        var rejected = new List<string>();
+        foreach (var entry in configured ?? [])
+        {
+            foreach (var part in (entry ?? string.Empty).Split(OriginSeparators, StringSplitOptions.RemoveEmptyEntries))
+            {
+                if (!TryNormalizeOrigin(part, out var origin)) rejected.Add(part);
+                else if (!origins.Contains(origin, StringComparer.Ordinal)) origins.Add(origin);
+            }
+        }
+
+        invalid = rejected;
+        return origins;
+    }
+
+    /// <summary>
+    /// <paramref name="value"/> as an origin, <c>scheme://host[:port]</c>: an absolute http(s) URL with no user info, path
+    /// (but <c>/</c>), query, fragment or wildcard.
+    /// </summary>
+    public static bool TryNormalizeOrigin(string? value, out string origin)
+    {
+        origin = string.Empty;
+        var text = value?.Trim();
+        if (string.IsNullOrEmpty(text) || text.Contains('*', StringComparison.Ordinal)) return false;
+        if (!Uri.TryCreate(text, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https")) return false;
+        if (uri.UserInfo.Length > 0 || uri.Query.Length > 0 || uri.Fragment.Length > 0 || !string.Equals(uri.AbsolutePath, "/", StringComparison.Ordinal)) return false;
+        if (text.EndsWith('?') || text.EndsWith('#')) return false;
+
+        origin = uri.GetLeftPart(UriPartial.Authority);
+        return true;
+    }
+
     /// <summary>Throws when an interval is negative.</summary>
     public static void EnsureValid(MapLibreOptions options)
     {

@@ -27,7 +27,10 @@
   },
 
   "MapInterop": {
-    "RenderMode": "${GEOASSETS_MAP_RENDER_MODE}"
+    "RenderMode": "${GEOASSETS_MAP_RENDER_MODE}",
+    "MapLibre": {
+      "IconOrigins": [ "${GEOASSETS_MAP_ICON_ORIGINS}" ]
+    }
   },
 
   "Observability": {

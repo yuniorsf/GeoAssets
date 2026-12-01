@@ -26,6 +26,9 @@ services:
       # MapInterop:RenderMode — MapLibre (default) draws the kernel's tiles and its WMS in EPSG:3857; Leaflet, Canvas or
       # WebGL draw with Leaflet instead.
       GEOASSETS_MAP_RENDER_MODE: ${GEOASSETS_MAP_RENDER_MODE:-MapLibre}
+      # XD01-509: MapInterop:MapLibre:IconOrigins — the origins marker icons may come from besides the app's and the gateway's
+      # (space- or comma-separated scheme://host[:port]); empty = none. See README.md.
+      GEOASSETS_MAP_ICON_ORIGINS: ${GEOASSETS_MAP_ICON_ORIGINS:-}
     ports:
       - "127.0.0.1:8081:8080"
     # BusyBox wget of the nginx-unprivileged (Alpine) image.

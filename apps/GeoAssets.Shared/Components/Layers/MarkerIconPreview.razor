@@ -1,0 +1,17 @@
+@inherits GeoAssets.Shared.Components.Localization.LocalizedComponentBase
+
+<div class="marker-icon-preview" id="@IdPrefix-icon-preview">
+    @if (string.IsNullOrWhiteSpace(IconUrl))
+    {
+        <div class="form-text">@L["layerStyle.iconMissing"]</div>
+    }
+    else if (Source is { } source)
+    {
+        <img class="marker-icon-preview-image" src="@source" width="32" height="32"
+             alt="@L["layerStyle.iconPreview"]" referrerpolicy="no-referrer" />
+    }
+    else
+    {
+        <div class="form-text marker-icon-refused" role="alert">@L.GetString("layerStyle.iconOriginRefused", RefusedOrigin)</div>
+    }
+</div>

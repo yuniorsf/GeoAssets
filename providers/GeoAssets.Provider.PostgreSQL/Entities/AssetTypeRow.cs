@@ -1,3 +1,4 @@
+using GeoAssets.Core.Models;
 using GeoAssets.Core.Models.Geometry;
 
 namespace GeoAssets.Provider.PostgreSQL.Entities;
@@ -9,6 +10,7 @@ public sealed class AssetTypeRow
     public string Name      { get; set; } = string.Empty;
     public string Color     { get; set; } = "#3388ff";
     public string IconUrl   { get; set; } = string.Empty;
+    public MarkerShape? MarkerShape { get; set; }
     public bool   IsBuiltIn { get; set; }
     public bool   IsProtected { get; set; }
     public GeometryType? AllowedGeometryType { get; set; }

@@ -1050,5 +1050,16 @@
   "layerStyle.promoteHint": "Grava as cores, espessuras, tracejados e ordem das regras no catálogo partilhado para todos.",
   "layerStyle.promoteConfirm": "Isto altera o estilo do catálogo que todos os Projetos e utilizadores veem. Deslocamentos, rotação, classificação e rótulos ficam neste Projeto. Continuar?",
   "layerStyle.promoteConfirmYes": "Promover",
-  "layerStyle.promoteFailed": "Não foi possível atualizar o catálogo: {0}"
+  "layerStyle.promoteFailed": "Não foi possível atualizar o catálogo: {0}",
+  "layerStyle.markerShape": "Forma do marcador",
+  "layerStyle.markerShape.circle": "Círculo",
+  "layerStyle.markerShape.square": "Quadrado",
+  "layerStyle.markerShape.triangle": "Triângulo",
+  "layerStyle.markerShape.diamond": "Losango",
+  "layerStyle.markerShape.star": "Estrela",
+  "layerStyle.markerShape.cross": "Cruz",
+  "layerStyle.markerShape.icon": "Ícone",
+  "layerStyle.iconPreview": "Pré-visualização do ícone",
+  "layerStyle.iconOriginRefused": "Ícones de {0} não são permitidos no mapa — o ponto é desenhado como um círculo e o ícone nunca é solicitado.",
+  "layerStyle.iconMissing": "Informe a URL do ícone (PNG, JPEG, WebP ou SVG)."
 }

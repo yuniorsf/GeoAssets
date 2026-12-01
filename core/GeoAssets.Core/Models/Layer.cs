@@ -30,6 +30,13 @@ public sealed class Layer
     public string IconUrl { get; set; } = string.Empty;
 
     /// <summary>
+    /// The shape a point is drawn as (XD01-509). Only meaningful for <see cref="Geometry.GeometryType.Point"/>.
+    /// <c>null</c> (the default) inherits the asset type's <see cref="AssetType.MarkerShape"/>, else a circle —
+    /// resolved by <see cref="MarkerShapes"/>; <see cref="Models.MarkerShape.Icon"/> draws <see cref="IconUrl"/>.
+    /// </summary>
+    public MarkerShape? MarkerShape { get; set; }
+
+    /// <summary>
     /// Stroke weight in pixels. Meaningful for <see cref="Geometry.GeometryType.LineString"/> and
     /// <see cref="Geometry.GeometryType.Polygon"/>. Leaflet's <c>weight</c> option.
     /// </summary>

@@ -1,6 +1,8 @@
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using FluentAssertions;
+using GeoAssets.Shared.Services;
+using Microsoft.Extensions.Configuration;
 using Xunit;
 
 namespace GeoAssets.Web.Tests.Extensions;
@@ -34,7 +36,8 @@ public sealed class ProductionSettingsTemplateTests
 
     private const string AppInsightsConnectionString = "InstrumentationKey=00000000-0000-0000-0000-000000000000;IngestionEndpoint=https://ingest.example.test/";
 
-    private static string Rendered(string appInsightsConnectionString = AppInsightsConnectionString, string telemetryExport = "false", string renderMode = "MapLibre") => Template()
+    private static string Rendered(string appInsightsConnectionString = AppInsightsConnectionString, string telemetryExport = "false", string renderMode = "MapLibre", string iconOrigins = "") => Template()
+        .Replace("${GEOASSETS_MAP_ICON_ORIGINS}", iconOrigins, StringComparison.Ordinal)
         .Replace("${GEOASSETS_TELEMETRY_EXPORT}", telemetryExport, StringComparison.Ordinal)
         .Replace("${GEOASSETS_MAP_RENDER_MODE}", renderMode, StringComparison.Ordinal)
         .Replace("${GEOASSETS_GATEWAY_URL}", GatewayUrl, StringComparison.Ordinal)
@@ -71,7 +74,7 @@ public sealed class ProductionSettingsTemplateTests
             .Should().BeEquivalentTo(
                 "GEOASSETS_GATEWAY_URL", "GEOASSETS_IPBILLING_SERVER_URL", "GEOASSETS_APPINSIGHTS_CONNECTION_STRING", "GEOASSETS_TELEMETRY_EXPORT",
                 "GEOASSETS_CIAM_AUTHORITY", "GEOASSETS_CIAM_CLIENT_ID", "GEOASSETS_API_SCOPE", "GEOASSETS_IPBILLING_API_SCOPE",
-                "GEOASSETS_MAP_RENDER_MODE");
+                "GEOASSETS_MAP_RENDER_MODE", "GEOASSETS_MAP_ICON_ORIGINS");
     }
 
     [Theory]
@@ -122,6 +125,46 @@ public sealed class ProductionSettingsTemplateTests
 
         dockerfile.Should().Contain("GEOASSETS_MAP_RENDER_MODE=MapLibre");
         compose.Should().Contain("GEOASSETS_MAP_RENDER_MODE: ${GEOASSETS_MAP_RENDER_MODE:-MapLibre}");
+    }
+
+    private static MapInteropOptions BoundMapInterop(string rendered)
+    {
+        using var stream = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(rendered));
+        var configuration = new ConfigurationBuilder().AddJsonStream(stream).Build();
+        var options = new MapInteropOptions();
+        configuration.GetSection("MapInterop").Bind(options);
+        return options;
+    }
+
+    [Fact]
+    public void TheIconOrigins_RenderedFromItsVariable_ReachMapLibreOptions_AsNormalizedOrigins()
+    {
+        var options = BoundMapInterop(Rendered(iconOrigins: "https://icons.example.test, https://cdn.example.test:8443/"));
+
+        MapLibreOptions.IconOriginsOf(options.MapLibre.IconOrigins, out var invalid)
+            .Should().Equal("https://icons.example.test", "https://cdn.example.test:8443");
+        invalid.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void TheIconOrigins_RenderedBlank_AreNone()
+    {
+        var options = BoundMapInterop(Rendered(iconOrigins: string.Empty));
+
+        MapLibreOptions.IconOriginsOf(options.MapLibre.IconOrigins, out var invalid).Should().BeEmpty();
+        invalid.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void TheWebContainer_DefaultsTheIconOriginsToNone()
+    {
+        var dockerfile = File.ReadAllText(Path.Combine(Root(), "apps", "GeoAssets.Web", "Dockerfile"));
+        var compose = File.ReadAllText(Path.Combine(Root(), "deploy", "web", "docker-compose.yaml"));
+        var environment = File.ReadAllText(Path.Combine(Root(), "deploy", "web", ".env.example"));
+
+        dockerfile.Should().Contain("GEOASSETS_MAP_ICON_ORIGINS=");
+        compose.Should().Contain("GEOASSETS_MAP_ICON_ORIGINS: ${GEOASSETS_MAP_ICON_ORIGINS:-}");
+        environment.Should().Contain("GEOASSETS_MAP_ICON_ORIGINS=");
     }
 
     [Theory]

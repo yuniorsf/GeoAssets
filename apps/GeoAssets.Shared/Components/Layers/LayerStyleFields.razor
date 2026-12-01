@@ -81,6 +81,11 @@
     @if (ShowsPoint)
     {
         <div class="style-field">
+            <span class="form-label d-block" id="@Id("shape-label")">@L["layerStyle.markerShape"]</span>
+            <MarkerShapePicker IdPrefix="@IdPrefix" Value="Style.MarkerShape" Inherited="InheritedMarker" AllowInherit="true"
+                               ValueChanged="shape => Set(s => s.MarkerShape = shape)" />
+        </div>
+        <div class="style-field">
             <label class="form-label" for="@Id("radius")">@L["layerStyle.radius"]</label>
             <div class="style-field-control">
                 <input id="@Id("radius")" type="number" class="form-control form-control-sm" min="1" max="40" step="1" inputmode="decimal"
@@ -105,6 +110,10 @@
                             @onclick="() => Set(s => s.IconUrl = null)">↺</button>
                 }
             </div>
+            @if (ShowsIconPreview)
+            {
+                <MarkerIconPreview IdPrefix="@IdPrefix" IconUrl="@EffectiveIconUrl" />
+            }
         </div>
     }
 

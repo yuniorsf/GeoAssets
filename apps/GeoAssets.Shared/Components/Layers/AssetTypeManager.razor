@@ -1,5 +1,6 @@
 @inherits GeoAssets.Shared.Components.Localization.LocalizedComponentBase
 @using GeoAssets.Core.Interfaces
+@using GeoAssets.Core.Models
 @using GeoAssets.Core.Models.Geometry
 @inject IAssetProvider Repository
 @inject MapLayerDisplayService LayerDisplay
@@ -93,6 +94,20 @@
                     <option value="Polygon">@L["map.draw.polygon"]</option>
                 </select>
             </div>
+
+            @if (_newTypeAllowedGeometry is null or GeometryType.Point)
+            {
+                <div class="form-group">
+                    <span class="d-block" id="new-type-shape-label">@L["layerStyle.markerShape"]</span>
+                    <MarkerShapePicker IdPrefix="new-type" Value="_newTypeMarkerShape" ValueChanged="OnNewTypeMarkerShapeChanged" />
+                    @if (_newTypeMarkerShape == MarkerShape.Icon)
+                    {
+                        <label class="mt-2" for="new-type-icon">@L["layerStyle.iconUrl"]</label>
+                        <input id="new-type-icon" class="form-control" type="url" placeholder="https://…" @bind="_newTypeIconUrl" />
+                        <MarkerIconPreview IdPrefix="new-type" IconUrl="@_newTypeIconUrl" />
+                    }
+                </div>
+            }
 
             <div class="form-group">
                 <label>@L["map.layers.defaultLayer"]</label>

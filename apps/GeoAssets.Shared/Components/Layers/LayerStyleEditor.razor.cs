@@ -11,6 +11,7 @@ public partial class LayerStyleEditor
     private string _color = "#3388ff";
     private double _radius = 8;
     private string _iconUrl = string.Empty;
+    private MarkerShape? _markerShape;   // XD01-509: null = the asset type's shape
     private double _weight = 3;
     private string _dashArray = string.Empty;
     private string _fillColor = "#3388ff";
@@ -23,6 +24,8 @@ public partial class LayerStyleEditor
         GeometryType.Polygon => L["map.draw.polygon"],
         _ => type.ToString()
     };
+
+    private void OnMarkerShapeChanged(MarkerShape? shape) => _markerShape = shape;
 
     private void OnGeometryTypeChanged(string? value)
     {
@@ -41,6 +44,7 @@ public partial class LayerStyleEditor
             Color = _color,
             Radius = _radius,
             IconUrl = _iconUrl.Trim(),
+            MarkerShape = _geometryType == GeometryType.Point ? _markerShape : null,
             Weight = _weight,
             DashArray = string.IsNullOrWhiteSpace(_dashArray) ? null : _dashArray.Trim(),
             FillColor = _fillColor,
@@ -57,6 +61,7 @@ public partial class LayerStyleEditor
         _color = "#3388ff";
         _radius = 8;
         _iconUrl = string.Empty;
+        _markerShape = null;
         _weight = 3;
         _dashArray = string.Empty;
         _fillColor = "#3388ff";

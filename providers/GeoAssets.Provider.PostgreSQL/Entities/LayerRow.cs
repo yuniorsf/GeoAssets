@@ -1,3 +1,4 @@
+using GeoAssets.Core.Models;
 using GeoAssets.Core.Models.Geometry;
 
 namespace GeoAssets.Provider.PostgreSQL.Entities;
@@ -11,6 +12,7 @@ public sealed class LayerRow
     public string Color { get; set; } = "#3388ff";
     public double Radius { get; set; } = 8;
     public string IconUrl { get; set; } = string.Empty;
+    public MarkerShape? MarkerShape { get; set; }
     public double Weight { get; set; } = 3;
     public string? DashArray { get; set; }
     public string FillColor { get; set; } = "#3388ff";

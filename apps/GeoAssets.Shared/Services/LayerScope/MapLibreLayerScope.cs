@@ -8,7 +8,8 @@ namespace GeoAssets.Shared.Services.LayerScope;
 /// <see cref="MapLibreTileSetScope"/> per tenant domain the scope names, each with the rules its rule overrides need
 /// (the tiles carry no rule id, so the map evaluates the rules' conditions itself). A rule override whose rule the client
 /// doesn't know is dropped. Since XD01-505 each set also carries its drawn labels (<see cref="MapLibreTileSetScope.Labels"/>),
-/// which the map draws as symbol layers in its self-hosted glyphs.
+/// which the map draws as symbol layers in its self-hosted glyphs. Since XD01-509 each set also carries the catalog's point
+/// markers (<see cref="MapLibreTileSetScope.Markers"/>) of its asset types that aren't all circles — with or without a scope.
 /// </summary>
 public sealed record MapLibreLayerScope(IReadOnlyList<MapLibreTileSetScope> TileSets)
 {
@@ -19,16 +20,30 @@ public sealed record MapLibreLayerScope(IReadOnlyList<MapLibreTileSetScope> Tile
     /// </summary>
     public static MapLibreLayerScope? Build(
         ProjectLayerScope? scope,
-        Func<string?, Guid, (IReadOnlyList<LayerRule> Rules, IReadOnlyList<Layer> Layers)?> catalogOf)
+        Func<string?, Guid, (IReadOnlyList<LayerRule> Rules, IReadOnlyList<Layer> Layers)?> catalogOf) =>
+        Build(scope, catalogOf, []);
+
+    /// <summary>
+    /// <see cref="Build(ProjectLayerScope?, Func{string?, Guid, ValueTuple{IReadOnlyList{LayerRule}, IReadOnlyList{Layer}}?})"/>
+    /// with the point markers (XD01-509) of <paramref name="markerCatalogs"/> — the first entry of a tenant domain and asset
+    /// type wins; <c>null</c> only when there is neither a scope nor a marker that isn't a circle.
+    /// </summary>
+    public static MapLibreLayerScope? Build(
+        ProjectLayerScope? scope,
+        Func<string?, Guid, (IReadOnlyList<LayerRule> Rules, IReadOnlyList<Layer> Layers)?> catalogOf,
+        IReadOnlyList<MapLibreMarkerCatalog> markerCatalogs)
     {
         ArgumentNullException.ThrowIfNull(catalogOf);
-        if (scope is null) return null;
+        ArgumentNullException.ThrowIfNull(markerCatalogs);
+        var markers = MarkersOf(scope, markerCatalogs);
+        if (scope is null && markers.Count == 0) return null;
 
-        var domains = scope.Overrides.Select(o => o.TenantDomain)
-            .Concat(scope.RuleOverrides.Select(o => o.TenantDomain))
-            .Concat(scope.Classifications.Select(c => c.TenantDomain))
-            .Concat(scope.Labels.Where(IsDrawn).Select(l => l.TenantDomain))
+        var domains = (scope is null ? [] : scope.Overrides.Select(o => o.TenantDomain)
+                .Concat(scope.RuleOverrides.Select(o => o.TenantDomain))
+                .Concat(scope.Classifications.Select(c => c.TenantDomain))
+                .Concat(scope.Labels.Where(IsDrawn).Select(l => l.TenantDomain)))
             .Select(KeyOf)
+            .Concat(markers.Keys)
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
 
@@ -37,8 +52,9 @@ public sealed record MapLibreLayerScope(IReadOnlyList<MapLibreTileSetScope> Tile
         {
             var tenantDomain = key.Length == 0 ? null : key;
             var tenant = TenantLayerScope.For(scope, tenantDomain);
-            var labels = LabelsOf(scope, tenantDomain);
-            if (tenant is null && labels.Count == 0) continue;
+            var labels = scope is null ? [] : LabelsOf(scope, tenantDomain);
+            var typeMarkers = markers.GetValueOrDefault(key) ?? [];
+            if (tenant is null && labels.Count == 0 && typeMarkers.Count == 0) continue;
             sets.Add(new MapLibreTileSetScope(
                 key,
                 tenant is null ? [] : [.. tenant.Layers.Values],
@@ -46,11 +62,64 @@ public sealed record MapLibreLayerScope(IReadOnlyList<MapLibreTileSetScope> Tile
                 tenant is null ? [] : [.. tenant.Classifications.Values])
             {
                 Labels = labels,
+                Markers = typeMarkers,
             });
         }
 
         return new MapLibreLayerScope(sets);
     }
+
+    /// <summary>
+    /// The point markers of <paramref name="catalogs"/> by tile set key (<see cref="KeyOf"/>): for each asset type (the
+    /// first entry of a tenant domain and type) that may hold points and some marker of which isn't a circle, its
+    /// <see cref="MapLibreTypeMarkers"/> — its rules in the order <paramref name="scope"/>'s priorities evaluate them.
+    /// </summary>
+    public static IReadOnlyDictionary<string, List<MapLibreTypeMarkers>> MarkersOf(ProjectLayerScope? scope, IReadOnlyList<MapLibreMarkerCatalog> catalogs)
+    {
+        ArgumentNullException.ThrowIfNull(catalogs);
+        var byKey = new Dictionary<string, List<MapLibreTypeMarkers>>(StringComparer.OrdinalIgnoreCase);
+        var seen = new HashSet<(string Key, Guid AssetTypeId)>();
+        foreach (var catalog in catalogs)
+        {
+            var key = KeyOf(catalog.TenantDomain);
+            if (!seen.Add((key.ToUpperInvariant(), catalog.AssetType.Id))) continue;
+            if (TypeMarkersOf(catalog, TenantLayerScope.For(scope, catalog.TenantDomain)) is not { } typeMarkers) continue;
+            if (!byKey.TryGetValue(key, out var list)) byKey[key] = list = [];
+            list.Add(typeMarkers);
+        }
+
+        return byKey;
+    }
+
+    private static MapLibreTypeMarkers? TypeMarkersOf(MapLibreMarkerCatalog catalog, TenantLayerScope? tenant)
+    {
+        var type = catalog.AssetType;
+        if (type.AllowedGeometryType is { } geometry && geometry is not (Core.Models.Geometry.GeometryType.Point or Core.Models.Geometry.GeometryType.Raw))
+            return null;
+
+        MapLibreMarker MarkerOf(Layer? layer) =>
+            new(MarkerShapes.Of(layer, type) is { } shape ? MarkerShapes.Name(shape) : null, MarkerShapes.IconOf(layer, type));
+
+        var defaultLayer = type.DefaultLayerId is { } id ? catalog.Layers.FirstOrDefault(l => l.Id == id) : null;
+        var typeMarker = MarkerOf(defaultLayer);
+        var layers = catalog.Layers.Select(l => new MapLibreLayerMarker(IdOf(l.Id), MarkerOf(l))).ToList();
+        var rules = catalog.Rules
+            .Where(r => r.AssetTypeId == type.Id)
+            .Select((rule, index) => (Rule: rule, Index: index))
+            .OrderBy(r => tenant?.PriorityOf(r.Rule) ?? r.Rule.Priority)
+            .ThenBy(r => r.Index)
+            .Select(r => new MapLibreRuleMarker(
+                IdOf(r.Rule.Id),
+                [.. r.Rule.Conditions.Select(ConditionOf)],
+                catalog.Layers.FirstOrDefault(l => l.Id == r.Rule.LayerId) is { } layer ? MarkerOf(layer) : null))
+            .ToList();
+
+        var drawsShape = IsShaped(typeMarker) || layers.Exists(l => IsShaped(l.Marker)) || rules.Exists(r => r.Marker is { } m && IsShaped(m));
+        return drawsShape ? new MapLibreTypeMarkers(IdOf(type.Id), typeMarker, layers, rules) : null;
+    }
+
+    private static bool IsShaped(MapLibreMarker marker) =>
+        MarkerShapes.Effective(MarkerShapes.TryParse(marker.Shape, out var shape) ? shape : (MarkerShape?)null, marker.IconUrl) != MarkerShape.Circle;
 
     /// <summary>The tile set of a tenant domain: <c>""</c> for the kernel's, else the domain trimmed (the map keys it in
     /// lower case, <c>tileSetKeyOf</c>).</summary>

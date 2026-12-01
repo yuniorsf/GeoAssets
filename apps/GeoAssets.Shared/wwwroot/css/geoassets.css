@@ -425,6 +425,25 @@ html, body {
     filter: grayscale(1);
 }
 
+/* Point marker shapes (XD01-509): geoassets.js draws a built-in shape as an inline <svg> in an L.divIcon — no box of
+   Leaflet's own around it; a feature state recolours the shape itself (the ring above stays for icons). */
+.leaflet-marker-icon.geoassets-marker-icon {
+    background: none;
+    border: 0;
+}
+.leaflet-marker-icon .geoassets-marker-shape {
+    display: block;
+    overflow: visible;
+}
+.leaflet-marker-icon.geoassets-state-selected .geoassets-marker-shape polygon,
+.leaflet-marker-icon.geoassets-state-highlighted .geoassets-marker-shape polygon,
+.leaflet-marker-icon.geoassets-state-conflict .geoassets-marker-shape polygon,
+.leaflet-marker-icon.geoassets-state-pending .geoassets-marker-shape polygon,
+.leaflet-marker-icon.geoassets-state-done .geoassets-marker-shape polygon {
+    fill: var(--map-state-color);
+    stroke: var(--map-state-color);
+}
+
 /* Selection fence outline (XD01-311): a dashed, unfilled SVG path drawn by geoassets.js's
    showSelectionOutline. Colour comes from here (the path's stroke is `currentColor`), so it
    switches with the theme; it never takes pointer events. */
@@ -2370,6 +2389,26 @@ textarea.form-control { resize: vertical; min-height: 70px; }
 .style-fieldset legend { font-size: inherit; margin-bottom: 4px; }
 
 .style-field-reset { color: var(--text-secondary); }
+
+/* The marker shape picker and icon preview of the style drawer, the Types and the Styles tabs (XD01-509). */
+.marker-shape-picker { align-items: center; }
+
+.marker-shape-option { display: inline-flex; align-items: center; justify-content: center; padding: 4px 6px; }
+
+.marker-icon-preview { margin-top: 6px; }
+
+.marker-icon-preview-image {
+    display: block;
+    object-fit: contain;
+    border: 1px solid var(--panel-border);
+    border-radius: 4px;
+    background: var(--surface-tint-weak);
+    padding: 2px;
+}
+
+.marker-icon-refused { color: var(--danger); }
+
+.legend-swatch-icon { object-fit: contain; }
 
 .style-preview-card { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 
