@@ -91,6 +91,7 @@ GET /wfs | policy:features:read
 GET /wms | policy:features:read
 PATCH /api/workflow/service-orders/{id}/targets/{targetId} | none
 POST /api/geoassets/asset-types | policy:features:edit
+POST /api/geoassets/asset-types/{assetTypeId}/classify | policy:features:read
 POST /api/geoassets/features | policy:features:edit
 POST /api/geoassets/features/bulk | policy:features:edit
 POST /api/geoassets/features/load | policy:features:edit

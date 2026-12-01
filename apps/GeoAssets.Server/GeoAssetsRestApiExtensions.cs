@@ -420,6 +420,12 @@ public static class GeoAssetsRestApiExtensions
             return Results.NoContent();
         })
             .RequireAuthorization("features:delete");
+
+        // XD01-502: class breaks and counts of one custom attribute, pushed down to the store — never the catalog.
+        routes.MapPost($"{prefix}/asset-types/{{assetTypeId}}/classify", (string assetTypeId, HttpRequest req) =>
+            AttributeClassificationRequests.ClassifyAsync(req.HttpContext, assetTypeId, opts))
+            .RequireAuthorization("features:read")
+            .WithoutOrganizationCatalogWarmup();
     }
 
     /// <summary>
