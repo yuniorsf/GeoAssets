@@ -444,6 +444,26 @@ html, body {
     stroke: var(--map-state-color);
 }
 
+/* Tinted icons (XD01-510): geoassets.js draws one as a <div> filled with the style's color, the icon its mask — a
+   single-color silhouette; a feature state recolours it like a built-in shape. */
+.leaflet-marker-icon .geoassets-marker-tinted {
+    width: 100%;
+    height: 100%;
+    -webkit-mask-size: contain;
+    mask-size: contain;
+    -webkit-mask-repeat: no-repeat;
+    mask-repeat: no-repeat;
+    -webkit-mask-position: center;
+    mask-position: center;
+}
+.leaflet-marker-icon.geoassets-state-selected .geoassets-marker-tinted,
+.leaflet-marker-icon.geoassets-state-highlighted .geoassets-marker-tinted,
+.leaflet-marker-icon.geoassets-state-conflict .geoassets-marker-tinted,
+.leaflet-marker-icon.geoassets-state-pending .geoassets-marker-tinted,
+.leaflet-marker-icon.geoassets-state-done .geoassets-marker-tinted {
+    background-color: var(--map-state-color) !important;
+}
+
 /* Selection fence outline (XD01-311): a dashed, unfilled SVG path drawn by geoassets.js's
    showSelectionOutline. Colour comes from here (the path's stroke is `currentColor`), so it
    switches with the theme; it never takes pointer events. */
@@ -2424,6 +2444,33 @@ textarea.form-control { resize: vertical; min-height: 70px; }
 .tile-attribute-badge.is-over { background: var(--warning); }
 
 .legend-swatch-icon { object-fit: contain; }
+
+/* Tinted icons (XD01-510): the icon a single-color silhouette — an element filled with the color, the icon its mask
+   (TintedIconCss sets both inline). The drawer previews it over a light and a dark tile. */
+.legend-swatch-tinted,
+.marker-icon-preview-silhouette {
+    -webkit-mask-size: contain;
+    mask-size: contain;
+    -webkit-mask-repeat: no-repeat;
+    mask-repeat: no-repeat;
+    -webkit-mask-position: center;
+    mask-position: center;
+}
+.legend-swatch-tinted { width: 20px; height: 20px; }
+
+.marker-icon-preview-tinted { display: flex; gap: 6px; }
+
+.marker-icon-preview-tile {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 38px;
+    height: 38px;
+    border: 1px solid var(--panel-border);
+    border-radius: 4px;
+}
+
+.marker-icon-preview-silhouette { display: block; width: 32px; height: 32px; }
 
 .style-preview-card { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 

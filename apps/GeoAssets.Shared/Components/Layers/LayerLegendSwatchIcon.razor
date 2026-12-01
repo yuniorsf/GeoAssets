@@ -1,8 +1,14 @@
 @using GeoAssets.Core.Models
 @using GeoAssets.Core.Models.Geometry
+@using GeoAssets.Shared.Services
 @using Svg = GeoAssets.Shared.Services.LayerLegend.LayerLegendSwatchSvg
 
-@if (Svg.Shape(Swatch) == GeometryType.Point && Marker == MarkerShape.Icon)
+@if (Svg.Shape(Swatch) == GeometryType.Point && Marker == MarkerShape.Icon && Swatch.Tinted && IconUri is { } tinted)
+{
+    <span class="legend-swatch legend-swatch-icon legend-swatch-tinted" style="@TintedIconCss.Style(tinted, Swatch.Color)"
+          aria-hidden="true"></span>
+}
+else if (Svg.Shape(Swatch) == GeometryType.Point && Marker == MarkerShape.Icon)
 {
     <img class="legend-swatch legend-swatch-icon" src="@IconSource" width="20" height="20" alt="" aria-hidden="true"
          loading="lazy" decoding="async" referrerpolicy="no-referrer" />

@@ -22,6 +22,8 @@ namespace GeoAssets.Shared.Services.LayerLegend;
 /// <param name="RotationAngle">Fixed rotation in degrees, clockwise.</param>
 /// <param name="RotationField">The attribute a data-driven rotation reads; <c>null</c> = none.</param>
 /// <param name="MarkerShape">The point marker's shape (XD01-509); <c>null</c> = none set (<see cref="Marker"/>).</param>
+/// <param name="IconTint">Whether the icon is drawn as a silhouette in the swatch's color (XD01-510); <c>null</c> = not set
+/// (untinted, <see cref="Tinted"/>).</param>
 public sealed record LayerLegendSwatch(
     GeometryType? Geometry,
     string Color,
@@ -36,11 +38,15 @@ public sealed record LayerLegendSwatch(
     double? LineOffset = null,
     double? RotationAngle = null,
     string? RotationField = null,
-    MarkerShape? MarkerShape = null)
+    MarkerShape? MarkerShape = null,
+    bool? IconTint = null)
 {
     /// <summary>The shape a point is drawn as: <see cref="MarkerShapes.Effective"/> of <see cref="MarkerShape"/> and
     /// <see cref="IconUrl"/> (XD01-509).</summary>
     public MarkerShape Marker => MarkerShapes.Effective(MarkerShape, IconUrl);
+
+    /// <summary>Whether a drawn icon is tinted: <see cref="IconTint"/> set to <c>true</c> (XD01-510).</summary>
+    public bool Tinted => IconTint == true;
 
     /// <summary>Whether the symbol is offset (an offset or line offset other than zero).</summary>
     public bool HasOffset => (OffsetX is { } x && x != 0) || (OffsetY is { } y && y != 0) || (LineOffset is { } l && l != 0);

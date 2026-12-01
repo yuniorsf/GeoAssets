@@ -897,6 +897,7 @@ window.GeoAssets = (function () {
                 dashArray: resolvedStyle.dashArray || null,
                 iconUrl: resolvedStyle.iconUrl || null,
                 markerShape: typeof resolvedStyle.markerShape === 'string' ? resolvedStyle.markerShape.toLowerCase() : null,
+                iconTint: resolvedStyle.iconTint === true,
                 hidden: resolvedStyle.hidden === true,
                 interactive: resolvedStyle.interactive !== false,
                 offsetX: number(resolvedStyle.offsetX),
@@ -1013,15 +1014,38 @@ window.GeoAssets = (function () {
         });
     }
 
-    /** A point of `style` (XD01-509): a built-in shape, its icon when allowed, else the circle marker it always was. */
+    /** A point of `style` (XD01-509): a built-in shape, its icon when allowed (tinted: a silhouette in its color,
+     *  XD01-510), else the circle marker it always was. */
     function _pointLayerOf(state, latlng, style, interactive, extra) {
         const shape = _markerShapeOf(style);
-        if (shape === 'icon' && _iconAllowed(state, style.iconUrl)) return L.marker(latlng, { icon: _iconOf(style), interactive });
+        if (shape === 'icon' && _iconAllowed(state, style.iconUrl))
+            return L.marker(latlng, { icon: style.iconTint ? _tintedIconOf(style) : _iconOf(style), interactive });
         if (_MARKER_POLYGONS[shape]) return L.marker(latlng, { icon: _shapeIconOf(shape, style), interactive });
         return L.circleMarker(latlng, {
             radius: style.radius, color: style.color, fillColor: style.fillColor,
             fillOpacity: style.fillOpacity, weight: style.weight, interactive, ...extra
         });
+    }
+
+    /**
+     * A tinted icon (XD01-510): the icon's silhouette in the style's color — a <div> filled with its fill color (else its
+     * color), the icon its CSS mask (mask-image, its URL set as a style property, never parsed) — sized, anchored, shifted
+     * and turned as _iconOf draws the icon itself. A feature state recolours it (geoassets.css).
+     */
+    function _tintedIconOf(style) {
+        const anchor = [12 - (style.offsetX || 0), 25 - (style.offsetY || 0)];
+        const div = document.createElement('div');
+        div.className = 'geoassets-marker-tinted';
+        const href = new URL(style.iconUrl, document.baseURI).href;
+        const mask = 'url("' + href.replace(/["\\\n\r]/g, c => encodeURIComponent(c)) + '")';
+        div.style.backgroundColor = style.fillColor || style.color;
+        div.style.webkitMaskImage = mask;
+        div.style.maskImage = mask;
+        if (style.rotation) {
+            div.style.transform = 'rotate(' + style.rotation + 'deg)';
+            div.style.transformOrigin = '50% 100%';
+        }
+        return L.divIcon({ html: div, className: 'geoassets-marker-icon', iconSize: [25, 25], iconAnchor: anchor });
     }
 
     /**

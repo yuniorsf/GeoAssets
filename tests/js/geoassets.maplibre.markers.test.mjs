@@ -509,7 +509,7 @@ test('markerLayersOf: an all-circle catalog, or an icon not ready yet, draws no 
     const icon = { markers: [{ assetTypeId: POSTE, type: marker(null, '/p.png'), layers: [], rules: [] }] };
     assert.equal(markerLayersOf(icon, tileLayers(), '', null, () => null).size, 0, 'loading: still a circle');
     const ready = markerLayersOf(icon, tileLayers(), '', null, url => (url === '/p.png' ? 'icon-p' : null));
-    assert.equal(ready.get(`${posteId}-point`).layer.layout['icon-image'], 'icon-p');
+    assert.equal(ready.get(`${posteId}-point`).iconLayer.layout['icon-image'], 'icon-p', 'a plain icon: its own -marker-icon layer (XD01-510)');
 });
 
 const siloKey = 'coelba.local';

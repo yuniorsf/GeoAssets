@@ -101,7 +101,7 @@ public sealed record MapLibreLayerScope(IReadOnlyList<MapLibreTileSetScope> Tile
             return null;
 
         MapLibreMarker MarkerOf(Layer? layer) =>
-            new(MarkerShapes.Of(layer, type) is { } shape ? MarkerShapes.Name(shape) : null, MarkerShapes.IconOf(layer, type));
+            new(MarkerShapes.Of(layer, type) is { } shape ? MarkerShapes.Name(shape) : null, MarkerShapes.IconOf(layer, type), MarkerShapes.TintOf(layer, type));
 
         var defaultLayer = type.DefaultLayerId is { } id ? catalog.Layers.FirstOrDefault(l => l.Id == id) : null;
         var typeMarker = MarkerOf(defaultLayer);

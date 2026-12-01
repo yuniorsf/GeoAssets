@@ -50,7 +50,13 @@
             <input class="form-control" placeholder="@L["map.layers.styles.icon"]" @bind="_iconUrl" />
             @if (_markerShape == MarkerShape.Icon)
             {
-                <MarkerIconPreview IdPrefix="new-layer" IconUrl="@_iconUrl" />
+                <div class="form-check form-switch mt-1">
+                    <input id="new-layer-icon-tint" class="form-check-input" type="checkbox" role="switch" @bind="_iconTint"
+                           aria-describedby="new-layer-icon-tint-help" />
+                    <label class="form-check-label" for="new-layer-icon-tint">@L["layerStyle.iconTint"]</label>
+                </div>
+                <div class="form-text" id="new-layer-icon-tint-help">@L["layerStyle.iconTintHelp"]</div>
+                <MarkerIconPreview IdPrefix="new-layer" IconUrl="@_iconUrl" Tinted="_iconTint" Color="@_color" />
             }
         </div>
     }

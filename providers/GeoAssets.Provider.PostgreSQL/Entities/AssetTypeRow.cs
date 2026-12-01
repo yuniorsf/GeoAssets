@@ -11,6 +11,7 @@ public sealed class AssetTypeRow
     public string Color     { get; set; } = "#3388ff";
     public string IconUrl   { get; set; } = string.Empty;
     public MarkerShape? MarkerShape { get; set; }
+    public bool? IconTint { get; set; }
     public bool   IsBuiltIn { get; set; }
     public bool   IsProtected { get; set; }
     public GeometryType? AllowedGeometryType { get; set; }

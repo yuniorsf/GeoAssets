@@ -10,7 +10,9 @@ namespace GeoAssets.Shared.Components.Layers;
 /// A live SVG preview of a legend row's effective style (XD01-504): a point, line or area drawn with its color, fill, weight,
 /// dash and opacity, moved by its offset and turned by its fixed rotation (<see cref="LayerLegendSwatchSvg"/>). A point is
 /// drawn as its marker shape (XD01-509), or as its icon — an <c>&lt;img&gt;</c> — when the icon's origin is one the map
-/// accepts (<see cref="MarkerIconOrigins"/>; a circle otherwise, as on the map). Decorative — the row names what it shows.
+/// accepts (<see cref="MarkerIconOrigins"/>; a circle otherwise, as on the map) — a tinted icon (XD01-510,
+/// <see cref="LayerLegendSwatch.Tinted"/>) as its silhouette in the swatch's color (<c>.legend-swatch-tinted</c>, a CSS
+/// mask, <see cref="TintedIconCss"/>). Decorative — the row names what it shows.
 /// </summary>
 public partial class LayerLegendSwatchIcon
 {
@@ -29,5 +31,7 @@ public partial class LayerLegendSwatchIcon
 
     private MarkerShape Marker => LayerLegendSwatchSvg.PointMarker(Swatch, IconOrigins.IsAllowed);
 
-    private string? IconSource => IconOrigins.Resolve(Swatch.IconUrl)?.AbsoluteUri;
+    private Uri? IconUri => IconOrigins.Resolve(Swatch.IconUrl);
+
+    private string? IconSource => IconUri?.AbsoluteUri;
 }

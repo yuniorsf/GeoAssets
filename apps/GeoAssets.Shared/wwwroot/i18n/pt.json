@@ -1069,5 +1069,8 @@
   "layerStyle.tiles.addedHelp": "Nenhuma regra de camada o lê: o mapa o pede aos tiles deste inquilino.",
   "layerStyle.tiles.overLimitHelp": "Os tiles deste inquilino já têm o máximo de atributos que o mapa pode pedir ({0}): só as feições da sobreposição o têm.",
   "layerStyle.tiles.invalid": "Nome de atributo inválido",
-  "layerStyle.tiles.invalidHelp": "Os nomes de atributo nos tiles usam letras, dígitos e _ . : - (no máximo 64): só as feições sobrepostas o têm."
+  "layerStyle.tiles.invalidHelp": "Os nomes de atributo nos tiles usam letras, dígitos e _ . : - (no máximo 64): só as feições sobrepostas o têm.",
+  "layerStyle.iconTint": "Colorir com a cor da camada",
+  "layerStyle.iconTintHelp": "Desenha o ícone como uma silhueta de uma só cor na cor da camada, de modo que ele segue as regras, as classes, a seleção e o destaque. Um ícone multicolorido vira uma silhueta de uma só cor.",
+  "layerStyle.iconPreviewTinted": "Pré-visualização do ícone colorido sobre um fundo claro e um escuro"
 }

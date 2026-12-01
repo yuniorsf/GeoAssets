@@ -1084,5 +1084,8 @@
   "layerStyle.tiles.addedHelp": "No layer rule reads it: the map asks this tenant's tiles for it.",
   "layerStyle.tiles.overLimitHelp": "This tenant's tiles already carry the most attributes the map may ask for ({0}): only the overlay features have it.",
   "layerStyle.tiles.invalid": "Not a valid attribute name",
-  "layerStyle.tiles.invalidHelp": "Attribute names in the tiles use letters, digits and _ . : - (at most 64): only the overlay features have it."
+  "layerStyle.tiles.invalidHelp": "Attribute names in the tiles use letters, digits and _ . : - (at most 64): only the overlay features have it.",
+  "layerStyle.iconTint": "Tint with the layer color",
+  "layerStyle.iconTintHelp": "Draws the icon as a single-color silhouette in the layer's color, so it follows rules, classes, selection and hover. A multi-color icon becomes a single-color silhouette.",
+  "layerStyle.iconPreviewTinted": "Tinted icon preview on a light and a dark background"
 }
