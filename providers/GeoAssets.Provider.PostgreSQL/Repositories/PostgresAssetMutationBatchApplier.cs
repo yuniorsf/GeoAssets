@@ -72,11 +72,29 @@ public sealed class PostgresAssetMutationBatchApplier : IAssetMutationBatchAppli
         _tileInvalidation = tileInvalidation;
     }
 
-    public async Task<AssetBatchAppliedEvent> ApplyAsync(AssetMutationBatchRequestedEvent batch, CancellationToken ct)
+    public Task<AssetBatchAppliedEvent> ApplyAsync(AssetMutationBatchRequestedEvent batch, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(batch);
         if (batch.OrganizationId == Guid.Empty)
             throw new ArgumentException($"Asset mutation batch '{batch.BatchId}' names no organization to apply it under.", nameof(batch));
+        return ApplyInScopeAsync(batch, ct);
+    }
+
+    /// <summary>
+    /// Applies <paramref name="batch"/> to the shared catalog (XD01-507) — the features no organization owns — in one
+    /// transaction with its idempotency record, exactly as <see cref="ApplyAsync"/> does for an organization: whatever
+    /// organization the batch names, it is applied with no tenant (<see cref="Guid.Empty"/>), its new features stamped
+    /// shared. Only a caller that has decided the batch is the shared catalog's calls this; the saga's entry,
+    /// <see cref="ApplyAsync"/>, still refuses a batch naming no organization.
+    /// </summary>
+    public Task<AssetBatchAppliedEvent> ApplySharedAsync(AssetMutationBatchRequestedEvent batch, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(batch);
+        return ApplyInScopeAsync(batch with { OrganizationId = Guid.Empty }, ct);
+    }
+
+    private async Task<AssetBatchAppliedEvent> ApplyInScopeAsync(AssetMutationBatchRequestedEvent batch, CancellationToken ct)
+    {
         ct.ThrowIfCancellationRequested();
 
         var tenant = new BatchOrganization(batch.OrganizationId);
@@ -87,9 +105,13 @@ public sealed class PostgresAssetMutationBatchApplier : IAssetMutationBatchAppli
         // The provider, its validating decorator and the batch store all share — and on disposal
         // dispose — the one context, so the batch and its record go through one transaction.
         var db = new GeoAssetsDbContext(options, tenant);
-        // The batch's organization, so a feature an upsert creates is stamped with it (XD01-453).
-        var postgres = new PostgresAssetProvider(
-            db, options, tenant, _loggerFactory.CreateLogger<PostgresAssetProvider>(), _timeProvider, _tileInvalidation);
+        // The batch's organization, so a feature an upsert creates is stamped with it (XD01-453); the shared catalog's batch
+        // (XD01-507) gets the organization-less provider, whose context's rows are the shared ones and whose new features
+        // stay shared.
+        var logger = _loggerFactory.CreateLogger<PostgresAssetProvider>();
+        var postgres = batch.OrganizationId == Guid.Empty
+            ? new PostgresAssetProvider(db, options, logger, _timeProvider, _tileInvalidation)
+            : new PostgresAssetProvider(db, options, tenant, logger, _timeProvider, _tileInvalidation);
         // Reads by id through the batch's own transaction, never a load of the organization's whole catalog (XD01-449).
         postgres.ServeFromStoreThroughWriteContext();
         var catalog = new ValidatingAssetProvider(postgres);

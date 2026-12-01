@@ -44,6 +44,35 @@ public sealed class PostgresMutationBatchServiceExtensionsTests
     }
 
     [Fact]
+    public async Task AddPostgresAssetMutationBatchApplier_WithOrganizationCatalogs_RegistersTheSharedCatalogRefreshingApplier()
+    {
+        var services = Services();
+        var dbOptions = new DbContextOptionsBuilder<GeoAssetsDbContext>()
+            .UseNpgsql(ConnectionString, npgsql => npgsql.UseNetTopologySuite())
+            .Options;
+        services.AddSingleton<IAssetProvider>(new PostgresAssetProvider(
+            new GeoAssetsDbContext(dbOptions), dbOptions, NullLogger<PostgresAssetProvider>.Instance, TimeProvider.System));
+        services.AddPostgresOrganizationAssetCatalogs(ConnectionString);
+        services.AddPostgresAssetMutationBatchApplier(ConnectionString);
+        await using var provider = services.BuildServiceProvider();
+
+        var shared = provider.GetRequiredService<ISharedMutationBatchApplier>();
+
+        shared.Should().BeOfType<SharedCatalogRefreshingApplier>();
+        provider.GetRequiredService<ISharedMutationBatchApplier>().Should().BeSameAs(shared, "it is a singleton");
+    }
+
+    [Fact]
+    public void AddPostgresAssetMutationBatchApplier_WithoutOrganizationCatalogs_RegistersNoSharedApplier()
+    {
+        var services = Services();
+        services.AddPostgresAssetMutationBatchApplier(ConnectionString);
+        using var provider = services.BuildServiceProvider();
+
+        provider.GetService<ISharedMutationBatchApplier>().Should().BeNull("only the organization catalogs' host can refresh the shared cache");
+    }
+
+    [Fact]
     public void AddPostgresAssetMutationBatchApplier_WithoutOrganizationCatalogs_RegistersTheRawApplier()
     {
         var services = Services();

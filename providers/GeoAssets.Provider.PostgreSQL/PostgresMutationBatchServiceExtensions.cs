@@ -40,6 +40,12 @@ public static class PostgresMutationBatchServiceExtensions
             sp.GetService<PostgresOrganizationAssetCatalogs>() is { } catalogs
                 ? new OrganizationCatalogRefreshingApplier(sp.GetRequiredService<PostgresAssetMutationBatchApplier>(), catalogs)
                 : sp.GetRequiredService<PostgresAssetMutationBatchApplier>());
+        // The shared catalog's batches (XD01-507), only where its cache can be refreshed — the organization catalogs' host;
+        // elsewhere the factory answers null, so GetService<ISharedMutationBatchApplier>() is null and callers keep their path.
+        services.AddSingleton<ISharedMutationBatchApplier>(sp =>
+            sp.GetService<PostgresOrganizationAssetCatalogs>() is { } catalogs
+                ? new SharedCatalogRefreshingApplier(sp.GetRequiredService<PostgresAssetMutationBatchApplier>(), catalogs)
+                : null!);
         return services;
     }
 }
