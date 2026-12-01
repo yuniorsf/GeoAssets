@@ -1,13 +1,15 @@
 using System.Text.Json;
 using GeoAssets.Core.Models;
 using GeoAssets.Core.Models.Geometry;
+using GeoAssets.Shared.Services.LayerLegend;
 using Microsoft.AspNetCore.Components.Web;
 
 namespace GeoAssets.Shared.Components.Layers;
 
 public partial class AssetTypeManager
 {
-    private string _activeTab = "types";
+    // The interactive legend (XD01-504) is the default view; the Types and Styles editors stay until XD01-506 replaces them.
+    private string _activeTab = "legend";
     private Guid? _expandedTypeId;
 
     private bool _addingNew;
@@ -31,8 +33,25 @@ public partial class AssetTypeManager
     // reopened freely, and the map keeps a switched-off type hidden across re-renders (XD01-311).
     private bool IsVisible(AssetType type) => LayerDisplay.IsVisible(MapContext.MapDivId, type.Id.ToString());
 
+    private void ShowLegendTab() => _activeTab = "legend";
     private void ShowTypesTab() => _activeTab = "types";
     private void ShowStylesTab() => _activeTab = "styles";
+
+    /// <summary>
+    /// The legend's "Configure style…" until XD01-506's style drawer takes it: opens the existing editor for the item — the
+    /// Types tab on its asset type (its rules) when the active provider holds it, else the Styles tab.
+    /// </summary>
+    private void OpenStyleEditor(LayerLegendItemKey key)
+    {
+        if (Repository.GetAssetTypes().Any(t => t.Id == key.AssetTypeId))
+        {
+            _expandedTypeId = key.AssetTypeId;
+            _activeTab = "types";
+            return;
+        }
+
+        _activeTab = "styles";
+    }
 
     private Task ToggleLayer(AssetType type, bool visible) =>
         LayerDisplay.SetVisibleAsync(MapContext.MapDivId, type.Id.ToString(), visible);

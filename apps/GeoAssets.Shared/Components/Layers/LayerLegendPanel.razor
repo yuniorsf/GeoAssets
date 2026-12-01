@@ -1,0 +1,265 @@
+@inherits GeoAssets.Shared.Components.Localization.LocalizedComponentBase
+@using GeoAssets.Shared.Services.LayerLegend
+
+<div class="layer-legend">
+    @if (Workspace.CanResetToBase)
+    {
+        <div class="legend-header-actions">
+            <button type="button" class="btn btn-outline-secondary btn-sm" title="@L["map.legend.resetToBaseHint"]" @onclick="ResetToBase">
+                @L["map.legend.resetToBase"]
+            </button>
+        </div>
+    }
+
+    @if (!Workspace.IsProjectOpen)
+    {
+        <div class="legend-ephemeral-hint form-text">
+            @L["map.legend.ephemeral"]
+            <button type="button" class="btn btn-link btn-sm p-0 align-baseline" @onclick="OpenProjects">@L["map.legend.openProjects"]</button>
+        </div>
+    }
+
+    @if (_sources.Count == 0)
+    {
+        <p class="legend-empty">@L["map.legend.empty"]</p>
+    }
+
+    @if (_menuKey is not null)
+    {
+        <div class="legend-menu-backdrop" @onclick="CloseMenu"></div>
+    }
+
+    <ul class="legend-tree list-unstyled" aria-label="@L["map.legend.treeLabel"]">
+        @foreach (var source in _sources)
+        {
+            var sourceExpanded = IsSourceExpanded(source);
+            var sourceLabel = SourceLabel(source);
+            var sourceGroup = SourceGroup(source);
+            var typeOrder = source.AssetTypes.Select(t => t.AssetTypeId).ToList();
+            <li @key="source.EntryId" class="legend-source">
+                <div class="legend-row legend-source-row">
+                    <button type="button" class="btn-icon legend-chevron" aria-expanded="@(sourceExpanded ? "true" : "false")"
+                            aria-label="@L.GetString(sourceExpanded ? "map.legend.collapse" : "map.legend.expand", sourceLabel)"
+                            @onclick="() => ToggleSource(source)">@(sourceExpanded ? "▾" : "▸")</button>
+                    <input type="checkbox" class="form-check-input legend-check" checked="@source.IsEnabled"
+                           aria-label="@L.GetString("map.legend.toggleVisible", sourceLabel)"
+                           @onchange="e => SetSourceEnabled(source, Checked(e))" />
+                    <span class="legend-name legend-source-name" title="@source.Name">@sourceLabel</span>
+                    @if (SourceKindLabel(source) is { } kindLabel)
+                    {
+                        <span class="badge legend-kind-badge">@kindLabel</span>
+                    }
+                </div>
+
+                @if (sourceExpanded)
+                {
+                    @if (source.Kind == LayerLegendSourceKind.Wms)
+                    {
+                        <p class="legend-note">@L["map.legend.wmsNoTypes"]</p>
+                    }
+                    else if (source.AssetTypes.Count == 0)
+                    {
+                        <p class="legend-note">@L["map.legend.noTypes"]</p>
+                    }
+
+                    <ul class="list-unstyled legend-children">
+                        @for (var typeIndex = 0; typeIndex < source.AssetTypes.Count; typeIndex++)
+                        {
+                            var index = typeIndex;
+                            var type = source.AssetTypes[index];
+                            var typeKey = TypeKey(source, type);
+                            var typeName = type.AssetType.Name;
+                            var hasChildren = type.Rules.Count > 0 || type.Classes.Count > 0;
+                            var typeExpanded = hasChildren && IsTypeExpanded(typeKey);
+                            var solo = IsSolo(type);
+                            <li @key="type.AssetTypeId">
+                                <div class="legend-row legend-type-row @(type.Visible ? "" : "legend-hidden") @DropClass(sourceGroup, type.AssetTypeId, index, typeOrder)"
+                                     draggable="true" data-geo-drag="legend"
+                                     @ondragstart="() => OnDragStart(sourceGroup, type.AssetTypeId)"
+                                     @ondragenter="() => OnDragEnter(sourceGroup, type.AssetTypeId)"
+                                     @ondragover:preventDefault="true"
+                                     @ondrop="() => OnTypeDrop(source, index)" @ondrop:preventDefault="true"
+                                     @ondragend="OnDragEnd">
+                                    <button type="button" class="btn-icon legend-handle"
+                                            aria-label="@L.GetString("map.legend.reorder", typeName)" title="@L.GetString("map.legend.reorder", typeName)"
+                                            @onkeydown="e => OnTypeHandleKeyDown(e, source, type, index)">⋮⋮</button>
+                                    @if (hasChildren)
+                                    {
+                                        <button type="button" class="btn-icon legend-chevron" aria-expanded="@(typeExpanded ? "true" : "false")"
+                                                aria-label="@L.GetString(typeExpanded ? "map.legend.collapse" : "map.legend.expand", typeName)"
+                                                @onclick="() => ToggleType(typeKey)">@(typeExpanded ? "▾" : "▸")</button>
+                                    }
+                                    else
+                                    {
+                                        <span class="legend-chevron-spacer" aria-hidden="true"></span>
+                                    }
+                                    <input type="checkbox" class="form-check-input legend-check" checked="@type.Visible"
+                                           aria-label="@L.GetString("map.legend.toggleVisible", typeName)"
+                                           @onchange="e => SetTypeVisible(type, Checked(e))" />
+                                    <button type="button" class="btn-icon legend-swatch-button"
+                                            aria-label="@L.GetString("map.legend.configureStyleOf", typeName)" title="@L.GetString("map.legend.configureStyleOf", typeName)"
+                                            @onclick="() => ConfigureStyle(type.Key)">
+                                        <LayerLegendSwatchIcon Swatch="type.Swatch" />
+                                    </button>
+                                    <span class="legend-name" title="@typeName">@typeName</span>
+                                    @if (type.Swatch.HasRotation || type.Swatch.HasOffset)
+                                    {
+                                        <span class="legend-hint" title="@L["map.legend.rotated"]" aria-label="@L["map.legend.rotated"]" role="img">↻</span>
+                                    }
+                                    @if (type.IsCustomized)
+                                    {
+                                        <span class="badge legend-override-badge" title="@L["map.legend.customizedHint"]">@L["map.legend.customized"]</span>
+                                    }
+                                    <button type="button" class="btn-icon legend-select-toggle @(type.Selectable ? "" : "legend-select-off")"
+                                            aria-pressed="@(type.Selectable ? "true" : "false")"
+                                            aria-label="@L.GetString("map.legend.selectable", typeName)" title="@L.GetString("map.legend.selectable", typeName)"
+                                            @onclick="() => ToggleTypeSelectable(type)">
+                                        <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false"><path d="M3 2 L13 8 L8.5 9 L11 14 L9.5 14.6 L7 9.6 L3 13 Z" fill="currentColor" /></svg>
+                                    </button>
+                                    <div class="legend-menu-anchor">
+                                        <button type="button" class="btn-icon legend-menu-button" aria-haspopup="menu"
+                                                aria-expanded="@(IsMenuOpen(typeKey) ? "true" : "false")"
+                                                aria-label="@L.GetString("map.legend.menu", typeName)" title="@L.GetString("map.legend.menu", typeName)"
+                                                @onclick="() => ToggleMenu(typeKey)">⋯</button>
+                                        @if (IsMenuOpen(typeKey))
+                                        {
+                                            <ul class="dropdown-menu show legend-menu" role="menu" @onkeydown="OnMenuKeyDown">
+                                                <li role="none"><button type="button" role="menuitem" class="dropdown-item" @onclick="() => ConfigureStyle(type.Key)">@L["map.legend.configureStyle"]</button></li>
+                                                <li role="none"><button type="button" role="menuitem" class="dropdown-item" disabled="@(!OnClassify.HasDelegate)" @onclick="() => Classify(type.Key)">@L["map.legend.classify"]</button></li>
+                                                <li role="none"><button type="button" role="menuitem" class="dropdown-item" @onclick="() => Solo(type)">@L[solo ? "map.legend.unsolo" : "map.legend.solo"]</button></li>
+                                                <li role="none"><button type="button" role="menuitem" class="dropdown-item" disabled="@(index == 0)" @onclick="() => MoveType(source, type, index - 1)">@L["map.legend.moveUp"]</button></li>
+                                                <li role="none"><button type="button" role="menuitem" class="dropdown-item" disabled="@(index == source.AssetTypes.Count - 1)" @onclick="() => MoveType(source, type, index + 1)">@L["map.legend.moveDown"]</button></li>
+                                                <li role="none"><hr class="dropdown-divider" /></li>
+                                                <li role="none"><button type="button" role="menuitem" class="dropdown-item" disabled="@(!type.IsCustomized)" @onclick="() => ResetType(type)">@L["map.legend.reset"]</button></li>
+                                            </ul>
+                                        }
+                                    </div>
+                                </div>
+
+                                @if (typeExpanded)
+                                {
+                                    var ruleGroup = RuleGroup(source, type);
+                                    var ruleOrder = type.Rules.Select(r => r.RuleId).ToList();
+                                    <ul class="list-unstyled legend-children">
+                                        @for (var ruleIndex = 0; ruleIndex < type.Rules.Count; ruleIndex++)
+                                        {
+                                            var rIndex = ruleIndex;
+                                            var rule = type.Rules[rIndex];
+                                            var ruleKey = RuleKey(source, rule);
+                                            var ruleName = RuleLabel(rule);
+                                            <li @key="rule.RuleId">
+                                                <div class="legend-row legend-rule-row @(rule.Visible ? "" : "legend-hidden") @DropClass(ruleGroup, rule.RuleId, rIndex, ruleOrder)"
+                                                     draggable="true" data-geo-drag="legend"
+                                                     @ondragstart="() => OnDragStart(ruleGroup, rule.RuleId)"
+                                                     @ondragenter="() => OnDragEnter(ruleGroup, rule.RuleId)"
+                                                     @ondragover:preventDefault="true"
+                                                     @ondrop="() => OnRuleDrop(source, type, rIndex)" @ondrop:preventDefault="true"
+                                                     @ondragend="OnDragEnd">
+                                                    <button type="button" class="btn-icon legend-handle"
+                                                            aria-label="@L.GetString("map.legend.reorder", ruleName)" title="@L.GetString("map.legend.reorder", ruleName)"
+                                                            @onkeydown="e => OnRuleHandleKeyDown(e, source, type, rule, rIndex)">⋮⋮</button>
+                                                    <input type="checkbox" class="form-check-input legend-check" checked="@rule.Visible"
+                                                           aria-label="@L.GetString("map.legend.toggleVisible", ruleName)"
+                                                           @onchange="e => SetRuleVisible(rule, Checked(e))" />
+                                                    <button type="button" class="btn-icon legend-swatch-button"
+                                                            aria-label="@L.GetString("map.legend.configureStyleOf", ruleName)" title="@L.GetString("map.legend.configureStyleOf", ruleName)"
+                                                            @onclick="() => ConfigureStyle(rule.Key)">
+                                                        <LayerLegendSwatchIcon Swatch="rule.Swatch" />
+                                                    </button>
+                                                    <span class="legend-name" title="@RuleConditions(rule)">
+                                                        @ruleName
+                                                        <span class="legend-sub">@RuleConditions(rule)</span>
+                                                    </span>
+                                                    @if (rule.IsCustomized)
+                                                    {
+                                                        <span class="badge legend-override-badge" title="@L["map.legend.customizedHint"]">@L["map.legend.customized"]</span>
+                                                    }
+                                                    <button type="button" class="btn-icon legend-select-toggle @(rule.Selectable ? "" : "legend-select-off")"
+                                                            aria-pressed="@(rule.Selectable ? "true" : "false")"
+                                                            aria-label="@L.GetString("map.legend.selectable", ruleName)" title="@L.GetString("map.legend.selectable", ruleName)"
+                                                            @onclick="() => ToggleRuleSelectable(rule)">
+                                                        <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false"><path d="M3 2 L13 8 L8.5 9 L11 14 L9.5 14.6 L7 9.6 L3 13 Z" fill="currentColor" /></svg>
+                                                    </button>
+                                                    <div class="legend-menu-anchor">
+                                                        <button type="button" class="btn-icon legend-menu-button" aria-haspopup="menu"
+                                                                aria-expanded="@(IsMenuOpen(ruleKey) ? "true" : "false")"
+                                                                aria-label="@L.GetString("map.legend.menu", ruleName)" title="@L.GetString("map.legend.menu", ruleName)"
+                                                                @onclick="() => ToggleMenu(ruleKey)">⋯</button>
+                                                        @if (IsMenuOpen(ruleKey))
+                                                        {
+                                                            <ul class="dropdown-menu show legend-menu" role="menu" @onkeydown="OnMenuKeyDown">
+                                                                <li role="none"><button type="button" role="menuitem" class="dropdown-item" @onclick="() => ConfigureStyle(rule.Key)">@L["map.legend.configureStyle"]</button></li>
+                                                                <li role="none"><button type="button" role="menuitem" class="dropdown-item" disabled="@(rIndex == 0)" @onclick="() => MoveRule(source, type, rule, rIndex - 1)">@L["map.legend.moveUp"]</button></li>
+                                                                <li role="none"><button type="button" role="menuitem" class="dropdown-item" disabled="@(rIndex == type.Rules.Count - 1)" @onclick="() => MoveRule(source, type, rule, rIndex + 1)">@L["map.legend.moveDown"]</button></li>
+                                                                <li role="none"><hr class="dropdown-divider" /></li>
+                                                                <li role="none"><button type="button" role="menuitem" class="dropdown-item" disabled="@(!rule.IsCustomized)" @onclick="() => ResetRule(rule)">@L["map.legend.reset"]</button></li>
+                                                            </ul>
+                                                        }
+                                                    </div>
+                                                </div>
+                                            </li>
+                                        }
+
+                                        @if (type.Classification is { } scheme)
+                                        {
+                                            <li class="legend-classification-title">@L.GetString("map.legend.classification", scheme.FieldName)</li>
+                                        }
+                                        @foreach (var cls in type.Classes)
+                                        {
+                                            var classKey = ClassKey(source, cls);
+                                            <li @key="classKey">
+                                                <div class="legend-row legend-class-row @(cls.Visible ? "" : "legend-hidden")">
+                                                    <span class="legend-handle-spacer" aria-hidden="true"></span>
+                                                    <input type="checkbox" class="form-check-input legend-check" checked="@cls.Visible"
+                                                           aria-label="@L.GetString("map.legend.toggleVisible", cls.Label)"
+                                                           @onchange="e => SetClassVisible(cls, Checked(e))" />
+                                                    <button type="button" class="btn-icon legend-swatch-button"
+                                                            aria-label="@L.GetString("map.legend.configureStyleOf", cls.Label)" title="@L.GetString("map.legend.configureStyleOf", cls.Label)"
+                                                            @onclick="() => ConfigureStyle(cls.Key)">
+                                                        <LayerLegendSwatchIcon Swatch="cls.Swatch" />
+                                                    </button>
+                                                    <span class="legend-name" title="@cls.Label">
+                                                        @cls.Label
+                                                        @if (cls.Count is { } count)
+                                                        {
+                                                            <span class="legend-count">@count</span>
+                                                        }
+                                                    </span>
+                                                    @if (cls.IsCustomized)
+                                                    {
+                                                        <span class="badge legend-override-badge" title="@L["map.legend.customizedHint"]">@L["map.legend.customized"]</span>
+                                                    }
+                                                    <button type="button" class="btn-icon legend-select-toggle @(cls.Selectable ? "" : "legend-select-off")"
+                                                            aria-pressed="@(cls.Selectable ? "true" : "false")"
+                                                            aria-label="@L.GetString("map.legend.selectable", cls.Label)" title="@L.GetString("map.legend.selectable", cls.Label)"
+                                                            @onclick="() => ToggleClassSelectable(cls)">
+                                                        <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false"><path d="M3 2 L13 8 L8.5 9 L11 14 L9.5 14.6 L7 9.6 L3 13 Z" fill="currentColor" /></svg>
+                                                    </button>
+                                                    <div class="legend-menu-anchor">
+                                                        <button type="button" class="btn-icon legend-menu-button" aria-haspopup="menu"
+                                                                aria-expanded="@(IsMenuOpen(classKey) ? "true" : "false")"
+                                                                aria-label="@L.GetString("map.legend.menu", cls.Label)" title="@L.GetString("map.legend.menu", cls.Label)"
+                                                                @onclick="() => ToggleMenu(classKey)">⋯</button>
+                                                        @if (IsMenuOpen(classKey))
+                                                        {
+                                                            <ul class="dropdown-menu show legend-menu" role="menu" @onkeydown="OnMenuKeyDown">
+                                                                <li role="none"><button type="button" role="menuitem" class="dropdown-item" @onclick="() => ConfigureStyle(cls.Key)">@L["map.legend.configureStyle"]</button></li>
+                                                                <li role="none"><button type="button" role="menuitem" class="dropdown-item" disabled="@(!cls.IsCustomized)" @onclick="() => ResetClass(cls)">@L["map.legend.reset"]</button></li>
+                                                            </ul>
+                                                        }
+                                                    </div>
+                                                </div>
+                                            </li>
+                                        }
+                                    </ul>
+                                }
+                            </li>
+                        }
+                    </ul>
+                }
+            </li>
+        }
+    </ul>
+
+    <div class="visually-hidden" aria-live="polite">@_announcement</div>
+</div>

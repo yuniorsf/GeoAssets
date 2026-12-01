@@ -1,4 +1,5 @@
 using GeoAssets.Shared.Interfaces;
+using GeoAssets.Shared.Services.LayerLegend;
 using GeoAssets.Shared.Services.MapTiles;
 using GeoAssets.Shared.Services.OrderTargets;
 using GeoAssets.Shared.Services.ReferenceLayers;
@@ -14,7 +15,7 @@ public static class PanelStateServiceExtensions
     /// <see cref="ICurrentMapContext"/>, <see cref="IPendingDrawTypeState"/>,
     /// <see cref="IMapSelectionSet"/>, <see cref="MapLayerDisplayService"/>,
     /// <see cref="IMapOrderFocus"/>, <see cref="OrderTargetMapStates"/>, <see cref="ReferenceLayerService"/>,
-    /// <see cref="IMapTileAccessProvider"/>) that let panel-type
+    /// <see cref="IMapTileAccessProvider"/>, <see cref="LayerScopeWorkspace"/>) that let panel-type
     /// menu items and map-drawing components become self-sufficient via DI instead of receiving
     /// bespoke parameters from whatever page hosts them (XD01-84).
     /// Called from both <c>Program.cs</c> (Web) and <c>MauiProgram.cs</c>.
@@ -56,6 +57,10 @@ public static class PanelStateServiceExtensions
         // The token WMS tiles from this app's own server are fetched with (XD01-96). A host with a token source registers
         // its own IMapTileAccessProvider (Web and MAUI: MsalMapTileAccessProvider); one that does not gets the fallback.
         services.TryAddScoped<IMapTileAccessProvider, AnonymousMapTileAccessProvider>();
+
+        // Where the layer legend's scope lives (XD01-504): the open Project's, else an ephemeral one the map applies.
+        // Needs the host's IProjectSessionService (Web: BlazorProjectSessionService; MAUI: NoProjectSessionService).
+        services.AddScoped<LayerScopeWorkspace>();
 
         return services;
     }

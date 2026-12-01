@@ -16,6 +16,20 @@ window.GeoAssets = (function () {
     //           renderMode, canvasRenderer?, webgl?, featureStates, highlights }
     const _maps = {};
 
+    // ─── Drag-and-drop rows (XD01-504) ───────────────────────────────────────
+    // Blazor can't write a drag's dataTransfer, and Firefox starts no HTML5 drag without data: the layer legend's
+    // draggable rows (data-geo-drag) get an empty payload here; Blazor's own ondragstart/ondrop handle the rest.
+    if (typeof document !== 'undefined') {
+        document.addEventListener('dragstart', function (e) {
+            const row = e.target && e.target.closest ? e.target.closest('[data-geo-drag]') : null;
+            if (!row || !e.dataTransfer) return;
+            try {
+                e.dataTransfer.setData('text/plain', '');
+                e.dataTransfer.effectAllowed = 'move';
+            } catch (_) { /* some browsers refuse writes outside a trusted gesture */ }
+        });
+    }
+
     // ─── Per-feature visual states (XD01-309) ────────────────────────────────
     // One table drives every render mode. `token` is a CSS custom property (geoassets.css,
     // themed for Mocha and Latte) with `fallback` used when it is missing or not a hex colour.
