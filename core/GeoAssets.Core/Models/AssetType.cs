@@ -16,6 +16,12 @@ public sealed class AssetType : IOrgOwnedResource
     /// default) = a circle (<see cref="MarkerShapes"/>); <see cref="Models.MarkerShape.Icon"/> draws <see cref="IconUrl"/>.
     /// </summary>
     public MarkerShape? MarkerShape { get; set; }
+
+    /// <summary>
+    /// Whether the type's icon is drawn as a single-color silhouette in its color when its <see cref="Layer"/> says
+    /// nothing (XD01-510). <c>null</c> (the default) = untinted (<see cref="MarkerShapes.TintOf"/>).
+    /// </summary>
+    public bool? IconTint { get; set; }
     public bool IsBuiltIn { get; set; }
 
     /// <summary>

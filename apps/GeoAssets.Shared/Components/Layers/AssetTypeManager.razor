@@ -104,7 +104,13 @@
                     {
                         <label class="mt-2" for="new-type-icon">@L["layerStyle.iconUrl"]</label>
                         <input id="new-type-icon" class="form-control" type="url" placeholder="https://…" @bind="_newTypeIconUrl" />
-                        <MarkerIconPreview IdPrefix="new-type" IconUrl="@_newTypeIconUrl" />
+                        <div class="form-check form-switch mt-2">
+                            <input id="new-type-icon-tint" class="form-check-input" type="checkbox" role="switch" @bind="_newTypeIconTint"
+                                   aria-describedby="new-type-icon-tint-help" />
+                            <label class="form-check-label" for="new-type-icon-tint">@L["layerStyle.iconTint"]</label>
+                        </div>
+                        <div class="form-text" id="new-type-icon-tint-help">@L["layerStyle.iconTintHelp"]</div>
+                        <MarkerIconPreview IdPrefix="new-type" IconUrl="@_newTypeIconUrl" Tinted="_newTypeIconTint" Color="@_newTypeColor" />
                     }
                 </div>
             }

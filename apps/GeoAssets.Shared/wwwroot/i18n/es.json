@@ -1084,5 +1084,8 @@
   "layerStyle.tiles.addedHelp": "Ninguna regla de capa lo lee: el mapa lo pide a las teselas de este inquilino.",
   "layerStyle.tiles.overLimitHelp": "Las teselas de este inquilino ya llevan el máximo de atributos que el mapa puede pedir ({0}): solo los elementos de la superposición lo tienen.",
   "layerStyle.tiles.invalid": "Nombre de atributo no válido",
-  "layerStyle.tiles.invalidHelp": "Los nombres de atributo en las teselas usan letras, dígitos y _ . : - (64 como máximo): solo los elementos superpuestos lo tienen."
+  "layerStyle.tiles.invalidHelp": "Los nombres de atributo en las teselas usan letras, dígitos y _ . : - (64 como máximo): solo los elementos superpuestos lo tienen.",
+  "layerStyle.iconTint": "Teñir con el color de la capa",
+  "layerStyle.iconTintHelp": "Dibuja el icono como una silueta de un solo color en el color de la capa, de modo que sigue las reglas, las clases, la selección y el resaltado. Un icono multicolor se convierte en una silueta de un solo color.",
+  "layerStyle.iconPreviewTinted": "Vista previa del icono teñido sobre un fondo claro y uno oscuro"
 }

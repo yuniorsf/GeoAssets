@@ -13,6 +13,7 @@ public sealed class LayerRow
     public double Radius { get; set; } = 8;
     public string IconUrl { get; set; } = string.Empty;
     public MarkerShape? MarkerShape { get; set; }
+    public bool? IconTint { get; set; }
     public double Weight { get; set; } = 3;
     public string? DashArray { get; set; }
     public string FillColor { get; set; } = "#3388ff";

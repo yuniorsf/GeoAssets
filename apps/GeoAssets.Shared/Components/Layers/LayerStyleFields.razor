@@ -110,9 +110,23 @@
                             @onclick="() => Set(s => s.IconUrl = null)">↺</button>
                 }
             </div>
+            <div class="style-field-control mt-1">
+                <div class="form-check form-switch mb-0">
+                    <input id="@Id("icon-tint")" class="form-check-input" type="checkbox" role="switch"
+                           checked="@IconTinted" aria-describedby="@Id("icon-tint-help")"
+                           @onchange="e => Set(s => s.IconTint = e.Value is true)" />
+                    <label class="form-check-label" for="@Id("icon-tint")">@L["layerStyle.iconTint"]</label>
+                </div>
+                @if (Style.IconTint is not null)
+                {
+                    <button type="button" class="btn-icon style-field-reset" title="@L["layerStyle.inherit"]" aria-label="@L["layerStyle.inherit"]"
+                            @onclick="() => Set(s => s.IconTint = null)">↺</button>
+                }
+            </div>
+            <div class="form-text" id="@Id("icon-tint-help")">@L["layerStyle.iconTintHelp"]</div>
             @if (ShowsIconPreview)
             {
-                <MarkerIconPreview IdPrefix="@IdPrefix" IconUrl="@EffectiveIconUrl" />
+                <MarkerIconPreview IdPrefix="@IdPrefix" IconUrl="@EffectiveIconUrl" Tinted="IconTinted" Color="@(Style.Color ?? Base.Color)" />
             }
         </div>
     }

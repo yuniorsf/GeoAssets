@@ -37,6 +37,13 @@ public sealed class Layer
     public MarkerShape? MarkerShape { get; set; }
 
     /// <summary>
+    /// Whether <see cref="IconUrl"/> is drawn as a single-color silhouette in the style's color (XD01-510). Only
+    /// meaningful for a <see cref="Models.MarkerShape.Icon"/> point. <c>null</c> (the default) inherits the asset type's
+    /// <see cref="AssetType.IconTint"/>, else untinted — resolved by <see cref="MarkerShapes.TintOf"/>.
+    /// </summary>
+    public bool? IconTint { get; set; }
+
+    /// <summary>
     /// Stroke weight in pixels. Meaningful for <see cref="Geometry.GeometryType.LineString"/> and
     /// <see cref="Geometry.GeometryType.Polygon"/>. Leaflet's <c>weight</c> option.
     /// </summary>

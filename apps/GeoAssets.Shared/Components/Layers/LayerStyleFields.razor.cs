@@ -11,7 +11,8 @@ namespace GeoAssets.Shared.Components.Layers;
 /// The style drawer's controls for one <see cref="ProjectStyleOverride"/> (XD01-506) — of an asset type or of one rule: the
 /// controls its geometry uses (color; fill and opacity for areas; weight and dash for lines and areas; radius and icon for
 /// points), offset (and line offset), and fixed or data-driven rotation for points — and, for points, the marker shape
-/// (<see cref="MarkerShapePicker"/>, XD01-509) with a preview of its icon (<see cref="MarkerIconPreview"/>). A control shows the override's value,
+/// (<see cref="MarkerShapePicker"/>, XD01-509) with a preview of its icon (<see cref="MarkerIconPreview"/>) and a switch that
+/// tints it with the style's color (<c>{IdPrefix}-icon-tint</c>, XD01-510). A control shows the override's value,
 /// else the inherited one (<see cref="Base"/>); ↺ drops the override of one member. Edits the given override in place and
 /// raises <see cref="OnChanged"/>.
 /// </summary>
@@ -52,6 +53,9 @@ public partial class LayerStyleFields
 
     // XD01-509: what the shape picker shows checked while the override sets no shape, and the icon the picked shape draws.
     private MarkerShape InheritedMarker => MarkerShapes.Effective(Base.MarkerShape, EffectiveIconUrl);
+
+    // XD01-510: whether the icon is drawn tinted — the override's, else the inherited.
+    private bool IconTinted => (Style.IconTint ?? Base.IconTint) == true;
 
     private string? EffectiveIconUrl => string.IsNullOrWhiteSpace(Style.IconUrl) ? Base.IconUrl : Style.IconUrl;
 

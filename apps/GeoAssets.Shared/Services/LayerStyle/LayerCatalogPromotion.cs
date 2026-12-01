@@ -130,6 +130,7 @@ public static class LayerCatalogPromotion
                 : typeStyle?.DashArray is { } typeDash ? Blank(typeDash) : baseLayer.DashArray,
             IconUrl = Pick(ruleStyle?.IconUrl, typeStyle?.IconUrl) ?? baseLayer.IconUrl,
             MarkerShape = ruleStyle?.MarkerShape ?? typeStyle?.MarkerShape ?? baseLayer.MarkerShape,
+            IconTint = ruleStyle?.IconTint ?? typeStyle?.IconTint ?? baseLayer.IconTint,
         };
     }
 

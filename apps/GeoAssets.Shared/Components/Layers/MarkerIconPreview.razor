@@ -1,9 +1,21 @@
 @inherits GeoAssets.Shared.Components.Localization.LocalizedComponentBase
+@using GeoAssets.Shared.Services
 
 <div class="marker-icon-preview" id="@IdPrefix-icon-preview">
     @if (string.IsNullOrWhiteSpace(IconUrl))
     {
         <div class="form-text">@L["layerStyle.iconMissing"]</div>
+    }
+    else if (Tinted && Resolved is { } tinted)
+    {
+        <div class="marker-icon-preview-tinted" role="img" aria-label="@L["layerStyle.iconPreviewTinted"]">
+            <span class="marker-icon-preview-tile style-preview-light">
+                <span class="marker-icon-preview-silhouette" style="@TintedIconCss.Style(tinted, Color)"></span>
+            </span>
+            <span class="marker-icon-preview-tile style-preview-dark">
+                <span class="marker-icon-preview-silhouette" style="@TintedIconCss.Style(tinted, Color)"></span>
+            </span>
+        </div>
     }
     else if (Source is { } source)
     {

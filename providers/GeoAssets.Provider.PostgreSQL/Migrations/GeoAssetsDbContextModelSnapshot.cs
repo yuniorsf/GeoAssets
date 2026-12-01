@@ -102,6 +102,9 @@ namespace GeoAssets.Provider.PostgreSQL.Migrations
                     b.Property<Guid?>("DefaultLayerId")
                         .HasColumnType("uuid");
 
+                    b.Property<bool?>("IconTint")
+                        .HasColumnType("boolean");
+
                     b.Property<string>("IconUrl")
                         .IsRequired()
                         .ValueGeneratedOnAdd()
@@ -414,6 +417,9 @@ namespace GeoAssets.Provider.PostgreSQL.Migrations
 
                     b.Property<int>("GeometryType")
                         .HasColumnType("integer");
+
+                    b.Property<bool?>("IconTint")
+                        .HasColumnType("boolean");
 
                     b.Property<string>("IconUrl")
                         .IsRequired()

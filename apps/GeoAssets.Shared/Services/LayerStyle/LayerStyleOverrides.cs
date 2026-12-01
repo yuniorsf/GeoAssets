@@ -20,6 +20,7 @@ public static class LayerStyleOverrides
                 DashArray = style.DashArray,
                 IconUrl = style.IconUrl,
                 MarkerShape = style.MarkerShape,
+                IconTint = style.IconTint,
                 OffsetX = style.OffsetX,
                 OffsetY = style.OffsetY,
                 LineOffset = style.LineOffset,
@@ -56,6 +57,7 @@ public static class LayerStyleOverrides
         style.DashArray = null;
         style.IconUrl = null;
         style.MarkerShape = null;
+        style.IconTint = null;
         style.OffsetX = null;
         style.OffsetY = null;
         style.LineOffset = null;
@@ -63,7 +65,7 @@ public static class LayerStyleOverrides
         style.RotationField = null;
     }
 
-    /// <summary>Clears the members a catalog <see cref="Layer"/> holds (color, fill, weight, radius, dash, icon, marker shape) — what a
+    /// <summary>Clears the members a catalog <see cref="Layer"/> holds (color, fill, weight, radius, dash, icon, marker shape, icon tint) — what a
     /// promotion to the catalog bakes in; offset and rotation stay (no <see cref="Layer"/> member holds them).</summary>
     public static void ClearCatalogMembers(ProjectStyleOverride style)
     {
@@ -76,6 +78,7 @@ public static class LayerStyleOverrides
         style.DashArray = null;
         style.IconUrl = null;
         style.MarkerShape = null;
+        style.IconTint = null;
     }
 
     /// <summary>Whether <paramref name="style"/> sets a member a catalog <see cref="Layer"/> holds.</summary>
@@ -83,7 +86,7 @@ public static class LayerStyleOverrides
         style is not null
         && (NonBlank(style.Color) is not null || NonBlank(style.FillColor) is not null || style.FillOpacity is not null
             || style.Weight is not null || style.Radius is not null || style.DashArray is not null
-            || NonBlank(style.IconUrl) is not null || style.MarkerShape is not null);
+            || NonBlank(style.IconUrl) is not null || style.MarkerShape is not null || style.IconTint is not null);
 
     private static string? NonBlank(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 }

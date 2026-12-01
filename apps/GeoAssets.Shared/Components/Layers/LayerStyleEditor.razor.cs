@@ -12,6 +12,7 @@ public partial class LayerStyleEditor
     private double _radius = 8;
     private string _iconUrl = string.Empty;
     private MarkerShape? _markerShape;   // XD01-509: null = the asset type's shape
+    private bool _iconTint;   // XD01-510: off = untinted (unset: the asset type's)
     private double _weight = 3;
     private string _dashArray = string.Empty;
     private string _fillColor = "#3388ff";
@@ -45,6 +46,7 @@ public partial class LayerStyleEditor
             Radius = _radius,
             IconUrl = _iconUrl.Trim(),
             MarkerShape = _geometryType == GeometryType.Point ? _markerShape : null,
+            IconTint = _geometryType == GeometryType.Point && _markerShape == MarkerShape.Icon && _iconTint ? true : null,
             Weight = _weight,
             DashArray = string.IsNullOrWhiteSpace(_dashArray) ? null : _dashArray.Trim(),
             FillColor = _fillColor,
@@ -62,6 +64,7 @@ public partial class LayerStyleEditor
         _radius = 8;
         _iconUrl = string.Empty;
         _markerShape = null;
+        _iconTint = false;
         _weight = 3;
         _dashArray = string.Empty;
         _fillColor = "#3388ff";

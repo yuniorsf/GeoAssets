@@ -24,7 +24,8 @@ namespace GeoAssets.Shared.Services.LayerScope;
 /// [<see cref="ProjectClassificationClass.Min"/>, <see cref="ProjectClassificationClass.Max"/>) — the last class's upper
 /// bound inclusive.
 /// The marker (XD01-509) resolves the same way, member by member: the layer's <see cref="Layer.MarkerShape"/> and
-/// <see cref="Layer.IconUrl"/>, else the asset type's (<see cref="MarkerShapes"/>), then the overrides'. An asset type with a
+/// <see cref="Layer.IconUrl"/> (and, XD01-510, <see cref="Layer.IconTint"/>), else the asset type's (<see cref="MarkerShapes"/>),
+/// then the overrides'. An asset type with a
 /// marker of its own is styled even when no layer resolves and no scope applies, so its points are drawn as that marker.
 /// </summary>
 public static class ProjectLayerScopeStyles
@@ -91,12 +92,13 @@ public static class ProjectLayerScopeStyles
             FillOpacity: layer.FillOpacity,
             DashArray: string.IsNullOrEmpty(layer.DashArray) ? null : layer.DashArray,
             IconUrl: string.IsNullOrEmpty(layer.IconUrl) ? null : layer.IconUrl,
-            MarkerShape: layer.MarkerShape);
+            MarkerShape: layer.MarkerShape,
+            IconTint: layer.IconTint == true);
     }
 
     /// <summary>
     /// <see cref="ToJsStyle(Layer)"/> for a feature of <paramref name="assetType"/>: a layer without a marker shape or icon
-    /// takes the type's (<see cref="MarkerShapes"/>, XD01-509).
+    /// (or icon tint, XD01-510) takes the type's (<see cref="MarkerShapes"/>, XD01-509).
     /// </summary>
     public static LayerStyleOptions ToJsStyle(Layer layer, AssetType assetType)
     {
@@ -105,6 +107,7 @@ public static class ProjectLayerScopeStyles
         {
             IconUrl = MarkerShapes.IconOf(layer, assetType),
             MarkerShape = MarkerShapes.Of(layer, assetType),
+            IconTint = MarkerShapes.TintOf(layer, assetType) == true,
         };
     }
 
@@ -155,7 +158,7 @@ public static class ProjectLayerScopeStyles
 
     private static LayerStyleOptions DefaultStyle(AssetType assetType) =>
         new(assetType.Color, DefaultWeight, DefaultRadius, assetType.Color, DefaultFillOpacity, DashArray: null,
-            IconUrl: MarkerShapes.IconOf(null, assetType), MarkerShape: assetType.MarkerShape);
+            IconUrl: MarkerShapes.IconOf(null, assetType), MarkerShape: assetType.MarkerShape, IconTint: assetType.IconTint == true);
 
     private static LayerStyleOptions Classified(LayerStyleOptions style, ProjectClassificationScheme scheme, int index)
     {
@@ -182,6 +185,7 @@ public static class ProjectLayerScopeStyles
             DashArray = o.DashArray is null ? style.DashArray : NonBlank(o.DashArray),
             IconUrl = NonBlank(o.IconUrl) ?? style.IconUrl,
             MarkerShape = o.MarkerShape ?? style.MarkerShape,
+            IconTint = o.IconTint ?? style.IconTint,
             OffsetX = o.OffsetX ?? style.OffsetX,
             OffsetY = o.OffsetY ?? style.OffsetY,
             Rotation = RotationOf(o, feature) ?? style.Rotation,

@@ -69,5 +69,15 @@ public static class MarkerShapes
         return NonBlank(layer?.IconUrl) ?? NonBlank(assetType.IconUrl);
     }
 
+    /// <summary>
+    /// Whether features <paramref name="layer"/> (or no layer) styles draw their icon tinted (XD01-510): the layer's
+    /// <see cref="Layer.IconTint"/>, else <paramref name="assetType"/>'s; <c>null</c> when neither says (= untinted).
+    /// </summary>
+    public static bool? TintOf(Layer? layer, AssetType assetType)
+    {
+        ArgumentNullException.ThrowIfNull(assetType);
+        return layer?.IconTint ?? assetType.IconTint;
+    }
+
     private static string? NonBlank(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 }

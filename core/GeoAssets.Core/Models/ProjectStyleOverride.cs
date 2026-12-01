@@ -32,6 +32,10 @@ public sealed class ProjectStyleOverride
     /// draws the resolved <see cref="IconUrl"/>.</summary>
     public MarkerShape? MarkerShape { get; set; }
 
+    /// <summary>Whether the resolved icon is drawn as a single-color silhouette in the style's color
+    /// (<see cref="Layer.IconTint"/>, XD01-510).</summary>
+    public bool? IconTint { get; set; }
+
     /// <summary>Horizontal symbol offset in pixels (positive = right).</summary>
     public double? OffsetX { get; set; }
 
