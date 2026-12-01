@@ -115,6 +115,36 @@ public sealed class SiloFeatureWritesEndpointTests
         after.Should().NotBe(before, "a write in the silo dirties the owning organization's tiles");
     }
 
+    // XD01-496: a write in the silo moves only the owning organization's tile version — not another organization's scope
+    // (a CEMAR-like neighbour on the same host) nor the shared scope of an organization-less caller (the kernel's view).
+    [Fact]
+    public async Task A_silo_write_moves_only_the_owning_organizations_tile_version()
+    {
+        var host = await SiloWritesHost.GetAsync();
+        var member = Member(Edit, "features:read");
+        var neighbour = Caller(new SiloCaller(Guid.NewGuid(), ["features:read"]));
+        var shared = Caller(new SiloCaller(null, ["features:read"]));
+        var before = await TileVersionAsync(host, member);
+        var neighbourBefore = await TileVersionAsync(host, neighbour);
+        var sharedBefore = await TileVersionAsync(host, shared);
+
+        using (var created = await SendAsync(host, HttpMethod.Post, Features, member, await BodyAsync(host, NewId())))
+        {
+            created.StatusCode.Should().Be(HttpStatusCode.Created, await created.Content.ReadAsStringAsync());
+        }
+
+        var after = before;
+        for (var attempt = 0; attempt < 50 && string.Equals(after, before, StringComparison.Ordinal); attempt++)
+        {
+            await Task.Delay(TimeSpan.FromMilliseconds(100));
+            after = await TileVersionAsync(host, member);
+        }
+
+        after.Should().NotBe(before, "the owning organization's tiles carry the write");
+        (await TileVersionAsync(host, neighbour)).Should().Be(neighbourBefore, "another organization's scope sees none of the silo's rows");
+        (await TileVersionAsync(host, shared)).Should().Be(sharedBefore, "the shared scope holds no silo row");
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
