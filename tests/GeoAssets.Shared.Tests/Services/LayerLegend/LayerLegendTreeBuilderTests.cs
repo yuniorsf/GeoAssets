@@ -146,6 +146,26 @@ public sealed class LayerLegendTreeBuilderTests
     }
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Build_ALabelOfItsTenant_EnabledOrNot_MakesTheTypeCustomized(bool enabled)
+    {
+        var type = Type("Pole");
+        var scope = new ProjectLayerScope
+        {
+            Labels = [new ProjectLabelConfig { TenantDomain = "Coelba.Local", AssetTypeId = type.Id, Enabled = enabled, TextField = "name" }],
+        };
+
+        var silo = BuildSingle(Source(Coelba, [type], kind: LayerLegendSourceKind.Silo), scope).AssetTypes[0];
+        var kernel = BuildSingle(Source(null, [type]), scope).AssetTypes[0];
+
+        silo.HasLabel.Should().BeTrue();
+        silo.IsCustomized.Should().BeTrue();
+        kernel.HasLabel.Should().BeFalse("another tenant's label is not this source's");
+        kernel.IsCustomized.Should().BeFalse();
+    }
+
+    [Theory]
     [InlineData(false, true, false)]
     [InlineData(true, false, false)]
     [InlineData(true, true, true)]
