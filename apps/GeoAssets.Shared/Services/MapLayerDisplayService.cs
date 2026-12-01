@@ -22,6 +22,7 @@ public sealed class MapLayerDisplayService(IMapInterop map, ILogger<MapLayerDisp
     {
         public HashSet<string> Hidden { get; } = new(StringComparer.Ordinal);
         public Dictionary<string, (int? Min, int? Max)> Ranges { get; } = new(StringComparer.Ordinal);
+        public int? Zoom { get; set; }
     }
 
     private readonly Dictionary<string, MapState> _maps = new(StringComparer.Ordinal);
@@ -78,6 +79,16 @@ public sealed class MapLayerDisplayService(IMapInterop map, ILogger<MapLayerDisp
             }
         }
     }
+
+    /// <summary>Records the zoom <paramref name="divId"/>'s view settled on (XD01-506; the map reports it on every pan).</summary>
+    public void NoteZoom(string divId, int zoom)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(divId);
+        StateFor(divId).Zoom = zoom;
+    }
+
+    /// <summary>The zoom <paramref name="divId"/>'s view last settled on, in the app's (Leaflet) scale; <c>null</c> before any.</summary>
+    public int? CurrentZoom(string divId) => _maps.TryGetValue(divId, out var state) ? state.Zoom : null;
 
     /// <summary>Drops everything recorded for <paramref name="divId"/> — call when its map is destroyed.</summary>
     public void Forget(string divId) => _maps.Remove(divId);

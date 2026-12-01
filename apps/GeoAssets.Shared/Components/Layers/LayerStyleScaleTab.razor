@@ -1,0 +1,114 @@
+@inherits GeoAssets.Shared.Components.Localization.LocalizedComponentBase
+@using GeoAssets.Core.Models
+@using GeoAssets.Shared.Services.LayerStyle
+
+<h3 class="style-section-title">@L["map.layers.zoomRange"]</h3>
+<fieldset class="style-fieldset" disabled aria-describedby="style-zoom-help">
+    <legend class="visually-hidden">@L["map.layers.zoomRange"]</legend>
+    <div class="style-zoom-slider">
+        <input type="range" class="form-range" min="@AssetTypeZoomRange.LowestZoom" max="@AssetTypeZoomRange.HighestZoom" step="1"
+               aria-label="@L["map.layers.zoomRange.min"]" value="@(Source.AssetType.MinZoom ?? AssetTypeZoomRange.LowestZoom)" />
+        <input type="range" class="form-range" min="@AssetTypeZoomRange.LowestZoom" max="@AssetTypeZoomRange.HighestZoom" step="1"
+               aria-label="@L["map.layers.zoomRange.max"]" value="@(Source.AssetType.MaxZoom ?? AssetTypeZoomRange.HighestZoom)" />
+    </div>
+    <div class="style-zoom-values">
+        <span>@L["map.layers.zoomRange.min"]: <strong>@(Source.AssetType.MinZoom?.ToString(System.Globalization.CultureInfo.CurrentCulture) ?? "–")</strong></span>
+        <span>@L["map.layers.zoomRange.max"]: <strong>@(Source.AssetType.MaxZoom?.ToString(System.Globalization.CultureInfo.CurrentCulture) ?? "–")</strong></span>
+        @if (CurrentZoom is { } zoom)
+        {
+            <span>@L.GetString("layerStyle.currentZoom", zoom)</span>
+        }
+    </div>
+</fieldset>
+<div id="style-zoom-help" class="form-text">@L["layerStyle.zoomReadOnly"]</div>
+
+<h3 class="style-section-title">@L["layerStyle.labels"]</h3>
+<div class="style-fields">
+    <div class="form-check form-switch">
+        <input id="label-enabled" class="form-check-input" type="checkbox" role="switch"
+               checked="@Label.Enabled" @onchange="e => Edit(() => Label.Enabled = LayerStyleInputs.Checked(e.Value))" />
+        <label class="form-check-label" for="label-enabled">@L["layerStyle.labels.enabled"]</label>
+    </div>
+
+    <fieldset class="style-fieldset" disabled="@(!Label.Enabled)">
+        <legend class="visually-hidden">@L["layerStyle.labels"]</legend>
+        <div class="style-field">
+            <label class="form-label" for="label-field">@L["layerStyle.labels.textField"]</label>
+            <input id="label-field" type="text" class="form-control form-control-sm" list="label-field-keys" autocomplete="off"
+                   value="@Label.TextField" @onchange="e => Edit(() => Label.TextField = e.Value?.ToString() ?? string.Empty)" />
+            <datalist id="label-field-keys">
+                @foreach (var key in AttributeKeys)
+                {
+                    <option value="@key"></option>
+                }
+            </datalist>
+        </div>
+        <div class="style-field-pair">
+            <div>
+                <label class="form-label" for="label-size">@L["layerStyle.labels.fontSize"]</label>
+                <input id="label-size" type="number" class="form-control form-control-sm" min="6" max="48" step="1"
+                       value="@LayerStyleInputs.Format(Label.FontSize)"
+                       @onchange="e => Edit(() => Label.FontSize = LayerStyleInputs.Number(e.Value) ?? Label.FontSize)" />
+            </div>
+            <div>
+                <label class="form-label" for="label-color">@L["layerStyle.labels.color"]</label>
+                <input id="label-color" type="color" class="form-control form-control-color form-control-sm"
+                       value="@LayerStyleInputs.ColorValue(Label.TextColor, "#000000")"
+                       @onchange="e => Edit(() => Label.TextColor = e.Value?.ToString() ?? Label.TextColor)" />
+            </div>
+        </div>
+        <div class="style-field-pair">
+            <div>
+                <label class="form-label" for="label-halo">@L["layerStyle.labels.haloColor"]</label>
+                <input id="label-halo" type="color" class="form-control form-control-color form-control-sm"
+                       value="@LayerStyleInputs.ColorValue(Label.HaloColor, "#ffffff")"
+                       @onchange="e => Edit(() => Label.HaloColor = e.Value?.ToString() ?? Label.HaloColor)" />
+            </div>
+            <div>
+                <label class="form-label" for="label-halo-width">@L["layerStyle.labels.haloWidth"]</label>
+                <input id="label-halo-width" type="number" class="form-control form-control-sm" min="0" max="10" step="0.5"
+                       value="@LayerStyleInputs.Format(Label.HaloWidth)"
+                       @onchange="e => Edit(() => Label.HaloWidth = LayerStyleInputs.Number(e.Value) ?? 0)" />
+            </div>
+        </div>
+        <div class="style-field-pair">
+            <div>
+                <label class="form-label" for="label-ox">@L["layerStyle.offsetX"]</label>
+                <input id="label-ox" type="number" class="form-control form-control-sm" min="-100" max="100" step="1"
+                       value="@LayerStyleInputs.Format(Label.OffsetX)"
+                       @onchange="e => Edit(() => Label.OffsetX = LayerStyleInputs.Number(e.Value) ?? 0)" />
+            </div>
+            <div>
+                <label class="form-label" for="label-oy">@L["layerStyle.offsetY"]</label>
+                <input id="label-oy" type="number" class="form-control form-control-sm" min="-100" max="100" step="1"
+                       value="@LayerStyleInputs.Format(Label.OffsetY)"
+                       @onchange="e => Edit(() => Label.OffsetY = LayerStyleInputs.Number(e.Value) ?? 0)" />
+            </div>
+        </div>
+        <div class="style-field-pair">
+            <div>
+                <label class="form-label" for="label-angle">@L["layerStyle.rotationAngle"]</label>
+                <input id="label-angle" type="number" class="form-control form-control-sm" min="0" max="359" step="1"
+                       value="@LayerStyleInputs.Format(Label.RotationAngle)"
+                       @onchange="e => Edit(() => Label.RotationAngle = LayerStyleInputs.Number(e.Value))" />
+            </div>
+            <div>
+                <label class="form-label" for="label-rfield">@L["layerStyle.rotationField"]</label>
+                <input id="label-rfield" type="text" class="form-control form-control-sm" list="label-field-keys" autocomplete="off"
+                       value="@Label.RotationField" @onchange="e => Edit(() => Label.RotationField = e.Value?.ToString())" />
+            </div>
+        </div>
+        <div class="style-field">
+            <label class="form-label" for="label-min-zoom">@L["layerStyle.labels.minZoom"]</label>
+            <div class="input-group input-group-sm">
+                <input id="label-min-zoom" type="number" class="form-control" inputmode="numeric"
+                       min="@AssetTypeZoomRange.LowestZoom" max="@AssetTypeZoomRange.HighestZoom" step="1"
+                       value="@Label.MinZoom" @onchange="e => Edit(() => Label.MinZoom = ClampZoom(LayerStyleInputs.WholeNumber(e.Value)))" />
+                <button type="button" class="btn btn-outline-secondary" disabled="@(CurrentZoom is null)" @onclick="UseCurrentZoom">
+                    @L["layerStyle.useCurrentZoom"]
+                </button>
+            </div>
+        </div>
+        <div class="form-text">@L["layerStyle.labels.help"]</div>
+    </fieldset>
+</div>

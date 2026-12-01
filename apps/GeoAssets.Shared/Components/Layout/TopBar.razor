@@ -4,6 +4,7 @@
 @inject IProjectSessionService Session
 @inject IProjectAutosaveService AutosaveService
 @inject SidebarPanelState PanelState
+@inject GeoAssets.Shared.Services.LayerLegend.LayerScopeWorkspace LayerScopes
 
 <header class="topbar">
     <div class="topbar-cluster">
@@ -78,6 +79,28 @@
                         <p class="pool-entry-msg">@_projectMenuMessage</p>
                     }
                 </div>
+            }
+        </div>
+
+        <div class="topbar-status" role="status" aria-live="polite">
+            @if (Session.Current is not null && Session.IsDirty)
+            {
+                <span class="badge topbar-status-badge topbar-status-unsaved" title="@L["projects.unsavedChanges"]">● @L["projects.unsavedChanges"]</span>
+            }
+            @if (Session.Current is not null && _lastAutosaveTime is not null)
+            {
+                <span class="topbar-status-text">@L.GetString("autosave.succeededAt", _lastAutosaveTime)</span>
+            }
+            @if (Session.Current is not null && _autosaveError is not null)
+            {
+                <span class="badge topbar-status-badge topbar-status-warning" title="@L.GetString("autosave.failed", _autosaveError)">⚠ @L["autosave.failedShort"]</span>
+                <button type="button" class="btn btn-link btn-sm topbar-status-retry" disabled="@_retrying" @onclick="RetrySaveAsync">@L["autosave.retry"]</button>
+            }
+            @if (Session.Current is null && LayerScopes.Ephemeral is not null)
+            {
+                <button type="button" class="badge topbar-status-badge topbar-status-ephemeral" title="@L["map.legend.ephemeral"]" @onclick="OpenProjectsPanel">
+                    @L["topbar.ephemeralLayers"]
+                </button>
             }
         </div>
 

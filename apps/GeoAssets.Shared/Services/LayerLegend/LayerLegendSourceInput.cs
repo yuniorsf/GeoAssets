@@ -14,6 +14,8 @@ namespace GeoAssets.Shared.Services.LayerLegend;
 /// <param name="AssetTypes">The entry's asset types, in provider order.</param>
 /// <param name="Layers">The entry's layers (styles).</param>
 /// <param name="Rules">The entry's layer rules, of every asset type.</param>
+/// <param name="MergedEntryIds">Every pool entry this source stands for when <see cref="LayerLegendSources.FromPool"/> merged
+/// several entries of one tenant (XD01-506); <c>null</c> = just <paramref name="EntryId"/>.</param>
 public sealed record LayerLegendSourceInput(
     Guid EntryId,
     string Name,
@@ -22,4 +24,9 @@ public sealed record LayerLegendSourceInput(
     bool IsEnabled,
     IReadOnlyList<AssetType> AssetTypes,
     IReadOnlyList<Layer> Layers,
-    IReadOnlyList<LayerRule> Rules);
+    IReadOnlyList<LayerRule> Rules,
+    IReadOnlyList<Guid>? MergedEntryIds = null)
+{
+    /// <summary>The pool entries this source stands for: <see cref="MergedEntryIds"/>, else <see cref="EntryId"/> alone.</summary>
+    public IReadOnlyList<Guid> EntryIds => MergedEntryIds ?? [EntryId];
+}

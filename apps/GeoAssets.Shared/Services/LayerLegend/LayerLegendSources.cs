@@ -12,6 +12,9 @@ namespace GeoAssets.Shared.Services.LayerLegend;
 /// <c>wfs</c> plugin entry a WFS source (WMS and WFS: their <c>tenantDomain</c> value),
 /// an <see cref="IRemoteAssetProvider"/> a silo (its <see cref="IRemoteAssetProvider.TenantDomain"/>) or the shared kernel,
 /// any other entry an <see cref="LayerLegendSourceKind.Other"/> source of the kernel's scope.
+/// Every scope edit is keyed by tenant, so <see cref="FromPool"/> merges the entries of one tenant (XD01-506): every
+/// <see cref="LayerLegendSourceKind.Kernel"/> entry is one source, every <see cref="LayerLegendSourceKind.Silo"/> entry of one
+/// domain (ignoring case) one source (<see cref="Merge"/>); WMS, WFS and other entries stay one source each.
 /// </summary>
 public static class LayerLegendSources
 {
@@ -24,12 +27,68 @@ public static class LayerLegendSources
     /// <summary>The entry value holding a WMS or WFS entry's tenant domain.</summary>
     public const string TenantDomainValue = "tenantDomain";
 
-    /// <summary>The legend sources of <paramref name="entries"/>, by <see cref="ProviderEntry.Position"/>.</summary>
+    /// <summary>
+    /// The legend sources of <paramref name="entries"/>, by <see cref="ProviderEntry.Position"/>, the kernel's entries merged
+    /// into one source and each silo's into one (<see cref="Merge"/>), at the position of the first.
+    /// </summary>
     public static IReadOnlyList<LayerLegendSourceInput> FromPool(IEnumerable<ProviderEntry> entries)
     {
         ArgumentNullException.ThrowIfNull(entries);
-        return [.. entries.OrderBy(e => e.Position).Select(FromEntry)];
+        return Merge([.. entries.OrderBy(e => e.Position).Select(FromEntry)]);
     }
+
+    /// <summary>
+    /// <paramref name="sources"/> (in order) with the <see cref="LayerLegendSourceKind.Kernel"/> sources merged into one and the
+    /// <see cref="LayerLegendSourceKind.Silo"/> sources of one domain (ignoring case) into one (XD01-506): at the first's place,
+    /// with its id, name and domain, enabled when any merged entry is, the asset types, layers and rules united by id (the
+    /// first's wins) and <see cref="LayerLegendSourceInput.MergedEntryIds"/> naming every merged entry. Other sources are kept
+    /// as they are; a tenant with one entry is unchanged.
+    /// </summary>
+    public static IReadOnlyList<LayerLegendSourceInput> Merge(IReadOnlyList<LayerLegendSourceInput> sources)
+    {
+        ArgumentNullException.ThrowIfNull(sources);
+        var result = new List<LayerLegendSourceInput>(sources.Count);
+        var groups = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        foreach (var source in sources)
+        {
+            if (GroupKey(source) is not { } key)
+            {
+                result.Add(source);
+                continue;
+            }
+
+            if (groups.TryGetValue(key, out var index))
+            {
+                result[index] = Combine(result[index], source);
+                continue;
+            }
+
+            groups[key] = result.Count;
+            result.Add(source);
+        }
+
+        return result;
+    }
+
+    private static string? GroupKey(LayerLegendSourceInput source) => source.Kind switch
+    {
+        LayerLegendSourceKind.Kernel => "kernel",
+        LayerLegendSourceKind.Silo => "silo:" + LayerLegendTenant.Normalize(source.TenantDomain),
+        _ => null,
+    };
+
+    private static LayerLegendSourceInput Combine(LayerLegendSourceInput first, LayerLegendSourceInput next) =>
+        first with
+        {
+            IsEnabled = first.IsEnabled || next.IsEnabled,
+            AssetTypes = UnionById(first.AssetTypes, next.AssetTypes, t => t.Id),
+            Layers = UnionById(first.Layers, next.Layers, l => l.Id),
+            Rules = UnionById(first.Rules, next.Rules, r => r.Id),
+            MergedEntryIds = [.. first.EntryIds, .. next.EntryIds],
+        };
+
+    private static List<T> UnionById<T>(IReadOnlyList<T> first, IReadOnlyList<T> next, Func<T, Guid> id) =>
+        [.. first.Concat(next).DistinctBy(id)];
 
     /// <summary>The legend source of one pool entry.</summary>
     public static LayerLegendSourceInput FromEntry(ProviderEntry entry)

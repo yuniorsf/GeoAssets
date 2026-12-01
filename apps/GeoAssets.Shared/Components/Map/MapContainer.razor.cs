@@ -70,7 +70,7 @@ public partial class MapContainer
 
         // The open Project's layer scope (XD01-503) — or, with none open, the legend's session-only one (XD01-504) — styles the
         // first render already.
-        await MapInterop.ApplyProjectLayerScopeAsync(DivId, LayerScopes.Current);
+        await MapInterop.ApplyProjectLayerScopeAsync(DivId, LayerScopes.Effective);
 
         await RenderAllViaPipelineAsync();
 
@@ -80,6 +80,7 @@ public partial class MapContainer
         Repository.CollectionChanged += OnCollectionChanged;
         Session.LayerScopeChanged    += OnLayerScopeChanged;
         LayerScopes.EphemeralChanged += OnLayerScopeChanged;
+        LayerScopes.PreviewChanged   += OnLayerScopeChanged;
 
         // Another organization's reference layers (XD01-331) switched on earlier in the session are
         // drawn on this map for its current view — last, since it may wait on the server. They never
@@ -111,13 +112,14 @@ public partial class MapContainer
 
     /// <summary>
     /// The open Project's layer scope changed (XD01-503: opened, edited, reset, discarded or closed), or the legend's
-    /// session-only one with no Project open (XD01-504): the map applies it — MapLibre's tile layers at once — and the
-    /// features already drawn are rendered again so they take it too.
+    /// session-only one with no Project open (XD01-504), or the style drawer's live preview (XD01-506): the map applies the
+    /// effective one (<see cref="Services.LayerLegend.LayerScopeWorkspace.Effective"/> — the preview, else the current) —
+    /// MapLibre's tile layers at once — and the features already drawn are rendered again so they take it too.
     /// </summary>
     private void OnLayerScopeChanged(object? _, EventArgs __) =>
         _ = InvokeAsync(async () =>
         {
-            await MapInterop.ApplyProjectLayerScopeAsync(DivId, LayerScopes.Current);
+            await MapInterop.ApplyProjectLayerScopeAsync(DivId, LayerScopes.Effective);
             await (ShouldRenderLastViewport(_lastViewport)
                 ? RenderViewportAsync(_lastViewport!.Value, debounce: false)
                 : RenderAllViaPipelineAsync());
@@ -339,6 +341,7 @@ public partial class MapContainer
     {
         var viewport = new ViewportQuery(new BoundingBox(minLon, minLat, maxLon, maxLat), zoom);
         _lastViewport = viewport;
+        LayerDisplay.NoteZoom(DivId, zoom);
         return Task.WhenAll(
             RenderViewportAsync(viewport, debounce: true),
             ReferenceLayers.OnViewportChangedAsync(DivId, minLon, minLat, maxLon, maxLat));
@@ -409,6 +412,7 @@ public partial class MapContainer
         Repository.CollectionChanged -= OnCollectionChanged;
         Session.LayerScopeChanged    -= OnLayerScopeChanged;
         LayerScopes.EphemeralChanged -= OnLayerScopeChanged;
+        LayerScopes.PreviewChanged   -= OnLayerScopeChanged;
     }
 
     public async ValueTask DisposeAsync()

@@ -7,10 +7,17 @@ namespace GeoAssets.Shared.Services.LayerLegend;
 /// <param name="TenantDomain">The silo's host name; <c>null</c> = the shared kernel.</param>
 /// <param name="IsEnabled">Whether the entry's features are shown.</param>
 /// <param name="AssetTypes">Its asset types, in draw order — the first is drawn on top.</param>
+/// <param name="MergedEntryIds">Every pool entry the source stands for (XD01-506, <see cref="LayerLegendSourceInput.EntryIds"/>);
+/// <c>null</c> = just <paramref name="EntryId"/>.</param>
 public sealed record LayerLegendSourceNode(
     Guid EntryId,
     string Name,
     LayerLegendSourceKind Kind,
     string? TenantDomain,
     bool IsEnabled,
-    IReadOnlyList<LayerLegendAssetTypeNode> AssetTypes);
+    IReadOnlyList<LayerLegendAssetTypeNode> AssetTypes,
+    IReadOnlyList<Guid>? MergedEntryIds = null)
+{
+    /// <summary>The pool entries this source stands for: <see cref="MergedEntryIds"/>, else <see cref="EntryId"/> alone.</summary>
+    public IReadOnlyList<Guid> EntryIds => MergedEntryIds ?? [EntryId];
+}

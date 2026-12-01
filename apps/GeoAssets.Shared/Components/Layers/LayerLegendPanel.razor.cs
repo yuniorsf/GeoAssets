@@ -128,10 +128,15 @@ public partial class LayerLegendPanel
 
     // --- Toggles ---
 
+    // A tenant's source stands for every pool entry of that tenant (XD01-506): they are switched together.
     private void SetSourceEnabled(LayerLegendSourceNode source, bool enabled)
     {
-        if (enabled) Pool.Enable(source.EntryId);
-        else Pool.Disable(source.EntryId);
+        foreach (var entryId in source.EntryIds)
+        {
+            if (enabled) Pool.Enable(entryId);
+            else Pool.Disable(entryId);
+        }
+
         Rebuild();
     }
 
