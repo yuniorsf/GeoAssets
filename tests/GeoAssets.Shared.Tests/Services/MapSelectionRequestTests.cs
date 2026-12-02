@@ -197,4 +197,37 @@ public class MapSelectionRequestTests
 
         return act.Should().ThrowAsync<NotSupportedException>();
     }
+
+    // ── XD01-513: ForAssetTypes ──────────────────────────────────────────────
+
+    [Fact]
+    public void ForAssetTypes_Null_IsTheSameRequest()
+    {
+        var request = MapSelectionRequest.FromGesture(Box([-70, 18], [-69, 19]));
+
+        request.ForAssetTypes(null).Should().BeSameAs(request);
+    }
+
+    [Fact]
+    public void ForAssetTypes_AddsTheFilter_AndLeavesTheOriginalUnchanged()
+    {
+        var request = MapSelectionRequest.FromGesture(Box([-70, 18], [-69, 19]));
+
+        var filtered = request.ForAssetTypes(["t1", "t2"]);
+
+        filtered.StrategyId.Should().Be(MapSelectionRequest.PolygonFenceStrategyId);
+        filtered.Rings.Should().BeSameAs(request.Rings);
+        filtered.Parameters[MapSelectionRequest.AssetTypeIdsParameter].Should().BeEquivalentTo(new[] { "t1", "t2" });
+        request.Parameters.Should().NotContainKey(MapSelectionRequest.AssetTypeIdsParameter);
+    }
+
+    [Fact]
+    public void ForAssetTypes_Empty_IsRefused_BecauseTheStrategyReadsItAsEveryType()
+    {
+        var request = MapSelectionRequest.FromGesture(Box([-70, 18], [-69, 19]));
+
+        var act = () => request.ForAssetTypes([]);
+
+        act.Should().Throw<ArgumentException>();
+    }
 }

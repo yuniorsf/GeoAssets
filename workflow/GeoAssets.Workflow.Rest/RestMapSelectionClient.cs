@@ -1,5 +1,6 @@
 using System.Net.Http.Json;
 using System.Text.Json;
+using GeoAssets.Core.Providers;
 using GeoAssets.Core.Services;
 using GeoAssets.Workflow.Orders;
 
@@ -28,14 +29,31 @@ public sealed class RestMapSelectionClient(HttpClient http, IEnumerable<IWorkflo
     /// <see cref="GeoAssets.Core.Services.InvalidSelectionFenceException"/>; other parameter
     /// errors throw <see cref="ArgumentException"/>.
     /// </summary>
+    public Task<IReadOnlyList<string>> ResolveAsync(
+        string strategyId, IReadOnlyDictionary<string, object> parameters, CancellationToken ct) =>
+        ResolveAsync(strategyId, parameters, tenantDomain: null, ct);
+
+    /// <summary>
+    /// <see cref="ResolveAsync(string, IReadOnlyDictionary{string, object}, CancellationToken)"/> against the distributor
+    /// silo <paramref name="tenantDomain"/> names (XD01-513): the request carries it as <see cref="TenantDomain.Header"/>,
+    /// which the gateway routes to that silo, so the ids are of the silo's features. <c>null</c> = the kernel (no header).
+    /// </summary>
+    /// <exception cref="ArgumentException"><paramref name="tenantDomain"/> is not a valid host name.</exception>
     public async Task<IReadOnlyList<string>> ResolveAsync(
-        string strategyId, IReadOnlyDictionary<string, object> parameters, CancellationToken ct)
+        string strategyId, IReadOnlyDictionary<string, object> parameters, string? tenantDomain, CancellationToken ct)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(strategyId);
         ArgumentNullException.ThrowIfNull(parameters);
+        if (tenantDomain is not null && !TenantDomain.IsValid(tenantDomain))
+            throw new ArgumentException($"'{tenantDomain}' is not a valid tenant domain.", nameof(tenantDomain));
 
-        using var response = await http.PostAsJsonAsync(
-            new Uri("selection/resolve", UriKind.Relative), new { strategyId, parameters }, _opts, ct).ConfigureAwait(false);
+        using var request = new HttpRequestMessage(HttpMethod.Post, new Uri("selection/resolve", UriKind.Relative))
+        {
+            Content = JsonContent.Create(new { strategyId, parameters }, options: _opts),
+        };
+        if (tenantDomain is not null) request.Headers.Add(TenantDomain.Header, tenantDomain);
+
+        using var response = await http.SendAsync(request, ct).ConfigureAwait(false);
         await WorkflowProblemTranslator.ThrowIfFailedAsync(response, orderId: null, OrderAction.View, _problemMappers, ct).ConfigureAwait(false);
 
         var body = await response.Content.ReadFromJsonAsync<JsonElement>(_opts, ct).ConfigureAwait(false);
