@@ -184,8 +184,14 @@ internal static class FieldServiceSyncRestApiExtensions
         try
         {
             order = ServiceOrderOrganization.ForCreation(pushed, tenantContext.CurrentOrganizationId);
+            // ADR-003 D1 (XD01-519): a census is of the kernel's poles; this host takes no orders on a silo's features.
+            order = ServiceOrderSource.ForCreation(order, []);
         }
         catch (ServiceOrderOrganizationException ex)
+        {
+            return new PushServiceOrderResult(pushed.Id, Success: false, Error: ex.Message);
+        }
+        catch (ServiceOrderSourceException ex)
         {
             return new PushServiceOrderResult(pushed.Id, Success: false, Error: ex.Message);
         }

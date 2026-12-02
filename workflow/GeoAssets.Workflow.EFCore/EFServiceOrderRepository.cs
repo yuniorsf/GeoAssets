@@ -438,6 +438,7 @@ public sealed class EFServiceOrderRepository : IServiceOrderRepository, ICrossOr
     /// and <see cref="AppendActionAsync"/>. Does not touch <c>OrganizationId</c> (nor
     /// <c>CreatedBy</c>/<c>CreatedAt</c>) either: an order's organization is fixed when it is
     /// created (XD01-332), so whatever <paramref name="source"/> states, the stored value stays.
+    /// The same holds for <c>SourceTenantDomain</c>, fixed at creation too (ADR-003 D1, XD01-519).
     /// </summary>
     private static void UpdateRecord(ServiceOrderRecord target, ServiceOrder source)
     {

@@ -18,6 +18,8 @@ internal sealed class ServiceOrderRecordConfiguration : IEntityTypeConfiguration
         b.Property(o => o.CreatedBy).IsRequired().HasMaxLength(256);
         b.Property(o => o.AssignedTo).HasMaxLength(256);
         b.Property(o => o.OrganizationId).IsRequired().HasDefaultValue(Guid.Empty);
+        // A DNS host name (Core's TenantDomain): at most 253 characters.
+        b.Property(o => o.SourceTenantDomain).HasMaxLength(253);
         b.Property(o => o.ParentOrderId).HasMaxLength(36);
         b.Property(o => o.CreatedAt).IsRequired();
         // No HasColumnType/HasMaxLength here — an unbounded string already maps to each

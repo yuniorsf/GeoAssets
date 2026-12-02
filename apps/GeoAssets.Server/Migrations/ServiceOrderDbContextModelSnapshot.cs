@@ -631,6 +631,10 @@ namespace GeoAssets.Server.Migrations
                     b.Property<string>("SelectionSpecJson")
                         .HasColumnType("text");
 
+                    b.Property<string>("SourceTenantDomain")
+                        .HasMaxLength(253)
+                        .HasColumnType("character varying(253)");
+
                     b.Property<string>("Status")
                         .IsRequired()
                         .HasMaxLength(64)

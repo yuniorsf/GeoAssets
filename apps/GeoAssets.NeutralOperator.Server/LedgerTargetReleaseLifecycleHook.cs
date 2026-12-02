@@ -41,7 +41,8 @@ internal sealed partial class LedgerTargetReleaseLifecycleHook(
         {
             var changed = new OrderStateChangedEvent(
                 order.Id, order.OrderTypeId, context.FromStatus, context.ToStatus, Actor, context.OccurredAt,
-                VerticalId: NeutralOperatorModule.ModuleId, IsTerminal: context.IsTerminal, OrganizationId: order.OrganizationId);
+                VerticalId: NeutralOperatorModule.ModuleId, IsTerminal: context.IsTerminal, OrganizationId: order.OrganizationId,
+                SourceTenantDomain: order.SourceTenantDomain);
             await outbox.EnqueueAsync(
                 changed, IntegrationEventTypes.OrderStateChangedV1, partitionKey: $"{NeutralOperatorModule.ModuleId}/{order.Id}",
                 ct: cancellationToken).ConfigureAwait(false);

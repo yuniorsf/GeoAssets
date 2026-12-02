@@ -41,4 +41,26 @@ public sealed class ServiceOrderRowVersionParityTests
 
         await ServiceOrderRowVersionContract.AssertGuardsConcurrentWritersAsync(() => new ServiceOrderDbContext(options));
     }
+
+    /// <summary>XD01-519: <see cref="ServiceOrderSourceContract"/> on the shared-database history.</summary>
+    [Fact]
+    public async Task ServiceOrderSource_OnTheSharedDatabaseChain_RoundTripsAndStaysFixed()
+    {
+        var connectionString = new NpgsqlConnectionStringBuilder(await SecurityTestContainerFixture.EnsureStartedAsync())
+        {
+            Database = $"service_order_source_{Guid.NewGuid():N}",
+        }.ConnectionString;
+        await using (var identity = new GeoIdentityDbContext(SecurityTestContainerFixture.BuildGeoIdentityOptions(connectionString)))
+        {
+            await identity.Database.MigrateAsync();
+        }
+
+        var options = SecurityTestContainerFixture.BuildServiceOrderOptions(connectionString);
+        await using (var serviceOrders = new ServiceOrderDbContext(options))
+        {
+            await serviceOrders.Database.MigrateAsync();
+        }
+
+        await ServiceOrderSourceContract.AssertRoundTripsAndStaysFixedAsync(() => new ServiceOrderDbContext(options));
+    }
 }

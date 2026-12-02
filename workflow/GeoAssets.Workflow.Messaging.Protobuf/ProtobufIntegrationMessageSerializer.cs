@@ -277,6 +277,11 @@ public sealed class ProtobufIntegrationMessageSerializer : IIntegrationMessageSe
             proto.OrganizationId = organizationId.ToString("D");
         }
 
+        if (evt.SourceTenantDomain is not null)
+        {
+            proto.SourceTenantDomain = evt.SourceTenantDomain;
+        }
+
         return proto;
     }
 
@@ -311,7 +316,8 @@ public sealed class ProtobufIntegrationMessageSerializer : IIntegrationMessageSe
             Metadata: metadata,
             VerticalId: proto.HasVerticalId ? proto.VerticalId : null,
             IsTerminal: proto.HasIsTerminal ? proto.IsTerminal : null,
-            OrganizationId: proto.HasOrganizationId ? ParseOrganizationIdOrThrow(proto.OrganizationId) : null);
+            OrganizationId: proto.HasOrganizationId ? ParseOrganizationIdOrThrow(proto.OrganizationId) : null,
+            SourceTenantDomain: proto.HasSourceTenantDomain ? proto.SourceTenantDomain : null);
     }
 
     private static TargetLedgerEventProto MapTargetLedgerToProto(TargetLedgerEvent evt, string paramName)

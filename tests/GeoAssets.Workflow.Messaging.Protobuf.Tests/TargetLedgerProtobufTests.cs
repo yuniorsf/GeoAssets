@@ -169,6 +169,27 @@ public sealed class TargetLedgerProtobufTests
         descriptor.FindFieldByName("organization_id").FieldNumber.Should().Be(12);
     }
 
+    // ── OrderStateChangedEvent field 13 (XD01-519) ────────────────────────────
+
+    [Fact]
+    public void OrderStateChangedEvent_WithASource_RoundTrips_OnField13()
+    {
+        var bytes = _serializer.Serialize(StateChanged("neutral-operator", true, Org) with { SourceTenantDomain = "coelba.local" });
+
+        _serializer.Deserialize<OrderStateChangedEvent>(bytes).SourceTenantDomain.Should().Be("coelba.local");
+        OrderStateChangedEventProto.Parser.ParseFrom(bytes).SourceTenantDomain.Should().Be("coelba.local");
+        OrderStateChangedEventProto.Descriptor.FindFieldByName("source_tenant_domain").FieldNumber.Should().Be(13);
+    }
+
+    [Fact]
+    public void OrderStateChangedEvent_WithoutASource_RoundTripsNull_AndTheWireOmitsIt()
+    {
+        var bytes = _serializer.Serialize(StateChanged("neutral-operator", true, Org));
+
+        _serializer.Deserialize<OrderStateChangedEvent>(bytes).SourceTenantDomain.Should().BeNull("an order on the kernel's features names no source");
+        OrderStateChangedEventProto.Parser.ParseFrom(bytes).HasSourceTenantDomain.Should().BeFalse();
+    }
+
     [Fact]
     public void OrderStateChangedEvent_OrganizationIsWrittenAsADashedGuid()
     {

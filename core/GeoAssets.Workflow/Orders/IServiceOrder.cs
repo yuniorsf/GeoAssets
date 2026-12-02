@@ -49,6 +49,12 @@ public interface IServiceOrder : IOrgOwnedResource
     string  CreatedBy   { get; }
     string? AssignedTo  { get; }
 
+    /// <summary>
+    /// The distributor silo whose features the order's targets are (its tenant domain, e.g. <c>coelba.local</c>), or null
+    /// for the kernel's (ADR-003 D1, XD01-519). Fixed at creation. Null for an implementation that predates it.
+    /// </summary>
+    string? SourceTenantDomain => null;
+
     DateTime  CreatedAt    { get; }
     DateTime? UpdatedAt    { get; }
     DateTime? ScheduledAt  { get; }

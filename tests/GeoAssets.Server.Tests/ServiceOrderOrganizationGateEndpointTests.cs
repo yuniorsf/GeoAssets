@@ -339,6 +339,46 @@ public class ServiceOrderOrganizationGateEndpointTests
         (await host.Orders.GetByIdAsync("ord-new")).Should().BeNull();
     }
 
+    // ── Source (XD01-519) ───────────────────────────────────────────────────────
+
+    [Fact]
+    public async Task XD01_519_Create_OnAHostThatListsNoSilo_NamingASilo_Returns422SourceUnsupported_AndStoresNothing()
+    {
+        await using var host = await HostAsync();
+        using var client = host.ClientFor("admin-b");
+
+        var response = await client.PostAsJsonAsync(Path("service-orders"), Order("ord-new", OrgB).CopyWithSource("coelba.local"));
+
+        var problem = await response.ReadJsonAsync((HttpStatusCode)422);
+        problem.GetProperty("code").GetString().Should().Be(ServiceOrderSource.UnsupportedCode);
+        problem.GetProperty("sourceTenantDomain").GetString().Should().Be("coelba.local");
+        (await host.Orders.GetByIdAsync("ord-new")).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task XD01_519_Create_NamingASourceThatIsNotAHostName_Returns400SourceInvalid()
+    {
+        await using var host = await HostAsync();
+        using var client = host.ClientFor("admin-b");
+
+        var response = await client.PostAsJsonAsync(Path("service-orders"), Order("ord-new", OrgB).CopyWithSource("coelba.local/tiles"));
+
+        (await response.ReadJsonAsync(HttpStatusCode.BadRequest)).GetProperty("code").GetString().Should().Be(ServiceOrderSource.InvalidCode);
+        (await host.Orders.GetByIdAsync("ord-new")).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task XD01_519_Create_NamingNoSource_IsAKernelOrder_ReadBackWithoutOne()
+    {
+        await using var host = await HostAsync();
+        using var client = host.ClientFor("admin-b");
+
+        var response = await client.PostAsJsonAsync(Path("service-orders"), Order("ord-new", OrgB));
+
+        response.StatusCode.Should().Be(HttpStatusCode.Created);
+        (await StoredAsync(host, "ord-new")).SourceTenantDomain.Should().BeNull();
+    }
+
     // ── Client and server agree ─────────────────────────────────────────────────
 
     [Fact]

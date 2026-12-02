@@ -22,6 +22,8 @@ message OrderStateChangedEventProto {
   optional bool is_terminal = 11;
   // XD01-379: the organization that owns the order (GUID, "D" format); absent means "not said".
   optional string organization_id = 12;
+  // XD01-519 (ADR-003 D1): the order's feature source, a distributor silo's tenant domain; absent means the kernel.
+  optional string source_tenant_domain = 13;
 }
 
 // XD01-379: one target named by a global-target-ledger event.

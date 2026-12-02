@@ -429,6 +429,21 @@ public sealed class SharedUseDispatchPlannerTests
         child.Order.Attributes.Should().NotContainKey("costCentre", "only the scope travels with the order");
     }
 
+    [Theory]
+    [InlineData("coelba.local")]
+    [InlineData(null)]
+    public void Plan_EveryChild_NamesTheParentsSource(string? source)
+    {
+        var parent = ParentOrder().CopyWithSource(source);
+        var beyond = Entry("p1", slot: null, Two, PoleAttachmentOccupantStatus.AuthorizedContracted);
+        var request = Request(Target("p1")) with { Parent = parent, Occupancies = [Occupancy("p1", Contracted("p1", 1, One), beyond)] };
+
+        var children = SharedUseDispatchPlanner.Plan(request, _clock).Children;
+
+        children.Should().HaveCount(2).And.OnlyContain(
+            child => child.Order.SourceTenantDomain == source, "an occupant notice targets the parent's poles (ADR-003 D1, XD01-519)");
+    }
+
     [Fact]
     public void Plan_AChildTarget_CopiesThePoleAndItsActivities_UnderTheChildOrder()
     {

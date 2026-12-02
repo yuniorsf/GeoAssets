@@ -1,6 +1,7 @@
 using FluentAssertions;
 using GeoAssets.NeutralOperator.Persistence;
 using GeoAssets.NeutralOperator.Server.Tests.Support;
+using GeoAssets.Workflow.Persistence.Contracts;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
 
@@ -28,7 +29,8 @@ public sealed class NeutralOperatorMigrationChainTests
         (await serviceOrders.Database.GetPendingMigrationsAsync()).Should().BeEmpty();
         (await serviceOrders.Database.GetAppliedMigrationsAsync()).Should().SatisfyRespectively(
             baseline => baseline.Should().EndWith("_InitialNeutralOperatorIsolation"),
-            mirrors => mirrors.Should().EndWith("_AddCrossOrganizationSyncMirrors"));
+            mirrors => mirrors.Should().EndWith("_AddCrossOrganizationSyncMirrors"),
+            source => source.Should().EndWith("_AddServiceOrderSourceTenantDomain"));
         (await vertical.Database.GetPendingMigrationsAsync()).Should().NotBeEmpty("the vertical's chain waits for the kernel tables it adopts");
 
         await vertical.Database.MigrateAsync();
@@ -188,5 +190,14 @@ public sealed class NeutralOperatorMigrationChainTests
             "shared-use-occupant-notice|4|Accept|Pending|InProgress",
             "shared-use-occupant-notice|9|Annotate|-|-");
         (await DatabaseProbe.ValueAsync(connectionString, """SELECT count(*)::text AS "Value" FROM "OrderTypes" """)).Should().Be("0");
+    }
+
+    /// <summary>XD01-519: <see cref="ServiceOrderSourceContract"/> on this host's history, as on the kernel's and FieldService's.</summary>
+    [Fact]
+    public async Task ServiceOrderSource_OnThisHostsChain_RoundTripsAndStaysFixed()
+    {
+        var connectionString = await NeutralOperatorDatabase.CreateMigratedAsync();
+
+        await ServiceOrderSourceContract.AssertRoundTripsAndStaysFixedAsync(() => NeutralOperatorDatabase.ServiceOrderContext(connectionString));
     }
 }

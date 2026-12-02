@@ -25,6 +25,9 @@ internal sealed class ServiceOrderRecord
 
     public Guid OrganizationId { get; set; } = Guid.Empty;
 
+    /// <summary>The order's feature source: a distributor silo's tenant domain, or null for the kernel (ADR-003 D1, XD01-519).</summary>
+    public string? SourceTenantDomain { get; set; }
+
     public DateTime  CreatedAt   { get; set; }
     public DateTime? UpdatedAt   { get; set; }
     public DateTime? ScheduledAt { get; set; }
