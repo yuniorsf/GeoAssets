@@ -18,8 +18,32 @@ public sealed record MapSelectionRequest(string StrategyId, IReadOnlyDictionary<
     /// <summary>Name of the strategy parameter carrying the fence's rings.</summary>
     public const string RingsParameter = "rings";
 
+    /// <summary>Name of the strategy parameter that keeps only some asset types (<c>PolygonFenceSelectionStrategy</c>; absent
+    /// or empty keeps all).</summary>
+    public const string AssetTypeIdsParameter = "assetTypeIds";
+
     /// <summary>The fence's rings: closed, <c>[longitude, latitude]</c> positions (RFC 7946).</summary>
     public double[][][] Rings => (double[][][])Parameters[RingsParameter];
+
+    /// <summary>
+    /// This request keeping only the features of <paramref name="assetTypeIds"/> (XD01-513) — itself when <c>null</c> (every
+    /// type). An empty list is refused: the strategy reads it as "every type", the opposite of what it says.
+    /// </summary>
+    /// <exception cref="ArgumentException"><paramref name="assetTypeIds"/> is empty.</exception>
+    public MapSelectionRequest ForAssetTypes(IReadOnlyList<string>? assetTypeIds)
+    {
+        if (assetTypeIds is null) return this;
+        if (assetTypeIds.Count == 0)
+            throw new ArgumentException("An empty asset type filter would select every type.", nameof(assetTypeIds));
+
+        return this with
+        {
+            Parameters = new Dictionary<string, object>(Parameters, StringComparer.Ordinal)
+            {
+                [AssetTypeIdsParameter] = assetTypeIds.ToArray(),
+            },
+        };
+    }
 
     /// <summary>
     /// Normalises and validates <paramref name="gesture"/>. A box becomes the closed five-position

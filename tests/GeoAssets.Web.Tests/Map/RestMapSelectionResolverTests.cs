@@ -2,8 +2,10 @@ using System.Net;
 using System.Text;
 using System.Text.Json;
 using FluentAssertions;
+using GeoAssets.Core.Interfaces;
 using GeoAssets.Core.Services;
 using GeoAssets.Shared.Interfaces;
+using GeoAssets.Shared.Services.LayerLegend;
 using GeoAssets.Web.Services.Map;
 using GeoAssets.Workflow.Rest;
 using GeoAssets.Workflow.Targets;
@@ -12,7 +14,8 @@ using Xunit;
 namespace GeoAssets.Web.Tests.Map;
 
 /// <summary>The REST adapter behind <see cref="IMapSelectionResolver"/> (XD01-310): what it
-/// posts for a box and a fence, and how the server's problem responses surface.</summary>
+/// posts for a box and a fence, and how the server's problem responses surface — over a map showing
+/// only the kernel (one source; the silos are <see cref="RestMapSelectionResolverSourcesTests"/>).</summary>
 public class RestMapSelectionResolverTests
 {
     private sealed class RecordingHandler(HttpStatusCode status, string body, string mediaType = "application/json") : HttpMessageHandler
@@ -35,7 +38,10 @@ public class RestMapSelectionResolverTests
     {
         var handler = new RecordingHandler(status, body, mediaType);
         var http = new HttpClient(handler) { BaseAddress = new Uri("https://server.test/api/workflow/") };
-        return (new RestMapSelectionResolver(new RestMapSelectionClient(http)), handler);
+        var pool = new ProviderPool();
+        pool.Add("kernel", SelectionProxy.Remote(tenantDomain: null), "rest");
+        var layerScopes = new LayerScopeWorkspace(SelectionProxy.Inert<IProjectSessionService>());
+        return (new RestMapSelectionResolver(new RestMapSelectionClient(http), pool, layerScopes), handler);
     }
 
     private static string Problem(string code, int status, string extra = "") =>

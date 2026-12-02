@@ -235,8 +235,12 @@ builder.Services.AddDescriptorRoutedWorkflowRest(serviceOrdersApiBaseUrl);
 builder.Services.AddDescriptorRoutedNeutralOperatorRest();
 
 // Map box/fence selection (XD01-310) resolves through the server's selection/resolve route —
-// replaces the "not available" fallback AddGeoAssetsPanelState registers.
-builder.Services.AddSingleton<IMapSelectionResolver, RestMapSelectionResolver>();
+// replaces the "not available" fallback AddGeoAssetsPanelState registers. Scoped (XD01-513): it resolves against the
+// kernel and every silo the pool shows, under the open Project's layer scope (LayerScopeWorkspace is scoped).
+builder.Services.AddScoped<IMapSelectionResolver>(sp => new RestMapSelectionResolver(
+    sp.GetRequiredService<RestMapSelectionClient>(),
+    sp.GetRequiredService<IProviderPool>(),
+    sp.GetRequiredService<GeoAssets.Shared.Services.LayerLegend.LayerScopeWorkspace>()));
 
 builder.Services.AddServiceOrderRules();
 builder.Services.AddScoped<WorkflowPrincipalFactory>();
