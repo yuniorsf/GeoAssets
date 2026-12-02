@@ -1,0 +1,214 @@
+# Integration Testing Strategy — GeoAssets
+
+| | |
+|---|---|
+| **Status** | Proposed (2026-12-02). Epic **XD01-523** (label `integration-testing`): `XD01-524` … `XD01-535` (see [Phased Implementation Roadmap](#7-phased-implementation-roadmap)). |
+| **Owner** | Platform & QA Engineering |
+| **Scope** | `apps/GeoAssets.{Gateway,Server,NeutralOperator.Server,FieldService.Server,IpBilling.Server,Web,Shared}`, `workflow/GeoAssets.Workflow.*`, `providers/GeoAssets.Provider.*`, `deploy/`, `.github/workflows/`, `tests/` |
+| **Related Docs** | [ADR-001](../architecture/ADR-001-server-domain-decoupling.md), [ADR-002](../architecture/ADR-002-provider-plugins-and-hybrid-lod-gis.md), [ADR-003](../architecture/ADR-003-service-orders-on-distributor-silo-features.md), [Gateway Rate Limits](../perf/gateway-rate-limits.md), [Observability](../../Observability.md), [Service Order](../../ServiceOrder.md) |
+
+---
+
+## 1. Executive Summary & Current Baseline
+
+**GeoAssets** has evolved into a distributed **.NET 10 / C# 14** geospatial platform comprising:
+- An API gateway (`GeoAssets.Gateway`, YARP) enforcing CORS, token-bucket rate limiting (`RateLimiting:Api`, `RateLimiting:Tiles`), JWT validation (`GatewayTokenValidator`), and distributor-silo routing (`X-Tenant-Domain`, `/silos/{tenantDomain}/tiles/**`).
+- Multiple backend hosts (`GeoAssets.Server` spatial kernel, `GeoAssets.NeutralOperator.Server`, `GeoAssets.FieldService.Server`, `GeoAssets.IpBilling.Server`).
+- Multi-target clients (`GeoAssets.Web` Blazor WebAssembly + MapLibre GL JS, `GeoAssets.MAUI`, `GeoAssets.Shared` RCL).
+- **PostgreSQL 16 + PostGIS 3.5** with Row-Level Security (RLS), EF Core migrations, and per-distributor silos (`deploy/distributor-silo`).
+- Asynchronous workflow messaging (**Apache Kafka**, **Azure Service Bus**, **Protobuf**), transactional outboxes, and compensation sagas (`OccupancyApplySaga`).
+- Pluggable spatial providers (`PostgreSQL`, `Rest`, `WFS`, `WMS`, `Shapefile`, `PMTiles`, `Gdal`) and **OpenTelemetry** observability (`GeoAssets.Infrastructure.Observability`, `deploy/otel`).
+
+### Existing Test Strengths
+- **Core framework:** `xUnit 2.9.3`, `FluentAssertions 7.0.0`, `coverlet.collector`, `Microsoft.Extensions.TimeProvider.Testing`.
+- **In-process ASP.NET Core hosting:** `Microsoft.AspNetCore.Mvc.Testing` (`WebApplicationFactory`) and `TestHost`.
+- **Real PostGIS coverage:** `Testcontainers.PostgreSql 4.14.0` is already used across 11 test projects (29 test/fixture files), covering RLS policies, EF Core migration chains, gateway routing, and spatial queries.
+- **UI & JS unit layers:** `bUnit 2.15.2` for Razor components and Node's native test runner (`node --test`) for MapLibre JS helpers in `tests/js/`.
+- **Deterministic CI Oracle:** `.github/workflows/dotnet.yml` enforces `dotnet format style`, `/warnaserror`, architecture invariants, and TRX + Cobertura reporting.
+
+### Identified Integration Gaps
+1. **No real broker integration:** `GeoAssets.Workflow.Messaging.Kafka.Tests` and `GeoAssets.Workflow.Messaging.ServiceBus.Tests` do not exercise live brokers or the end-to-end Outbox → Broker → Saga pipeline.
+2. **Database container overhead & mixed CI stages:** PostGIS containers are spun up across many fixtures without fast state reset (`Respawn`) or `Category=Integration` separation. On Apple Silicon, `postgis/postgis:16-3.5` runs emulated (`linux/amd64`), making repeated container startup costly.
+3. **No local OIDC/JWKS identity provider:** Validating real RS256 JWTs (`GatewayTokenValidator`, `AzureAdCiam:AdditionalAudiences`, `ForwardedBearerTokenHandler`, and PostgreSQL RLS) without touching Azure Entra CIAM requires a local signing IdP.
+4. **No HTTP wire-level provider stubs or cross-service contract checks:** WFS, WMS, REST, and PMTiles HTTP range semantics lack realistic HTTP fault injection and schema/contract verification.
+5. **No real browser E2E coverage:** `bUnit` does not execute WebAssembly, WebGL/MapLibre GL, CORS, or multi-hop requests through `GeoAssets.Gateway`.
+6. **No automated load/rate-limit or distributed trace verification:** Gateway token buckets (`docs/perf/gateway-rate-limits.md`) and cross-service OpenTelemetry `traceparent` propagation are not verified automatically.
+
+---
+
+## 2. Architectural Decisions
+
+| # | Decision | Rationale |
+|---|---|---|
+| **T1** | **Hybrid Execution Topology** | Use **Level A** (`WebApplicationFactory` + `Testcontainers` + `WireMock.Net`) for fast, deterministic component integration in C#, and **Level B** (an isolated `deploy/docker-compose.test.yaml` stack) for black-box multi-service E2E and performance testing. |
+| **T2** | **Local-First, Configurable CI** | Every integration, E2E, and load suite must run reliably on a developer workstation via Docker. CI execution is opt-in and configurable via a dedicated 2-stage GitHub Actions workflow (`workflow_dispatch`, nightly schedule, or PR label). |
+| **T3** | **Local OIDC/JWKS Identity Provider** | Issue real **RS256-signed JWTs** locally with configurable `organization`, `oid`/`sub`, role, and audience claims instead of bypassing authentication in `Testing` environments. This validates `GatewayTokenValidator`, token forwarding, and RLS end-to-end without Azure credentials. |
+| **T4** | **Best-of-Breed Polyglot Tooling** | Keep C#/xUnit as the backbone for backend integration, while adopting specialized tools outside .NET where they provide superior ergonomics and signal (**Playwright TS** for Web/MapLibre E2E, **Grafana k6** for load/rate-limiting, **Redpanda** for lightweight Kafka, **`buf`** for Protobuf compatibility). |
+| **T5** | **Strict Data & Volume Isolation** | Test stacks must use ephemeral/anonymous volumes or `tmpfs` and never mount or mutate the local development volume (`server_geoassets-postgres-data`). |
+
+---
+
+## 3. Recommended Tooling & Technology Matrix
+
+### Layer 1 — Persistence (PostgreSQL + PostGIS), RLS & Distributor Silos
+- **Tools:** `Testcontainers.PostgreSql` (existing) + **`Respawn`** + shared xUnit **`ICollectionFixture<T>`**.
+- **Usage:**
+  - Share a single `postgis/postgis:16-3.5` container per test assembly/collection rather than per test class.
+  - Enable `WithReuse(true)` for local developer runs (controlled by an environment variable such as `GEOASSETS_TESTCONTAINERS_REUSE=true`) to avoid repeated `linux/amd64` emulation cold starts on Apple Silicon.
+  - Use **Respawn** (`Respawner.CreateAsync` with `DbAdapter.Postgres`) to reset mutable tables in ~20 ms between tests while preserving EF Core schema migrations and RLS policies.
+  - Provision multiple logical databases (`geoassets_kernel`, `geoassets_neutral_operator`, `geoassets_silo_cemar`, `geoassets_silo_coelba`) inside the shared container to verify cross-silo isolation and ADR-003 ledger/write-back behavior.
+
+### Layer 2 — Real Messaging, Outbox & Sagas
+- **Tools:** **`Testcontainers.Kafka`** (or **Redpanda** in Docker Compose) + **`Testcontainers.ServiceBus`** (Azure Service Bus Emulator) + **`Verify.Xunit`** + **`buf breaking`**.
+- **Usage:**
+  - **Kafka:** Validate `GeoAssets.Workflow.Messaging.Kafka` producer/consumer groups, `KafkaMessageTypeFilter`, dead-letter handling, and outbox dispatch against a live broker. Use **Redpanda** (`docker.redpanda.com/redpandadata/redpanda`) in `deploy/docker-compose.test.yaml` as a lightweight, JVM-free Kafka-compatible broker.
+  - **Azure Service Bus:** Use `Testcontainers.ServiceBus` (backed by Microsoft's official Service Bus Emulator container) to test `GeoAssets.Workflow.Messaging.ServiceBus` topics, subscriptions, and filters without an Azure subscription.
+  - **Protobuf Contracts:** Run `buf breaking` (and/or `Verify.Xunit` wire-format snapshots) on `GeoAssets.Workflow.Messaging.Protobuf` (`AssetMutationBatchRequestedV1`, `OrderStateChangedV1`, reply events) so schema changes cannot silently break cross-host consumers.
+
+### Layer 3 — API Gateway (YARP), Multi-Host Routing & Auth (OIDC/CIAM)
+- **Tools:** **`WireMock.Net`** (in-process JWKS) + **`ghcr.io/soluto/oidc-server-mock`** (Docker Compose IdP) + **`PactNet`** / OpenAPI contract checks.
+- **Usage:**
+  - **In-process Auth (`WebApplicationFactory`):** Host an ephemeral `WireMock.Net` server exposing `/.well-known/openid-configuration` and `/jwks` backed by generated RSA keys. Configure `AzureAdCiam:Instance` / `TenantId` to point to the local WireMock origin so `GatewayTokenValidator`, `KernelAudiences` (`AzureAdCiam:AdditionalAudiences`), and `ForwardedBearerTokenHandler` execute real cryptographic verification.
+  - **Compose E2E Auth:** Run `ghcr.io/soluto/oidc-server-mock` with pre-seeded test personas (Kernel admin, CEMAR distributor operator, COELBA distributor operator, NeutralOperator reviewer, FieldService contractor, unauthorized caller).
+  - **Cross-Service Contracts:** Verify HTTP contracts between `GeoAssets.Gateway` and downstream hosts (`Server`, `NeutralOperator.Server`, `FieldService.Server`, `IpBilling.Server`), including `X-Tenant-Domain` routing, `/silos/{tenantDomain}/tiles/**` prefix rewriting (`X-Forwarded-Prefix`), `Vary` headers, CORS authority, and `502 kernel.token-rejected` error translation.
+
+### Layer 4 — External & OGC Spatial Providers (WFS, WMS, REST, PMTiles, GDAL)
+- **Tools:** **`WireMock.Net`** + **HTTP Range static server (`nginx` / `Testcontainers.Minio`)** + **Linux container fixtures**.
+- **Usage:**
+  - **WFS / WMS / REST (`GeoAssets.Provider.{WFS,WMS,Rest}`):** Serve deterministic GML/XML `GetCapabilities` & `GetFeature` payloads, PNG raster tiles, and paginated GeoJSON responses via `WireMock.Net`. Inject faults (`429`, `502`, `504`, slow responses, malformed payloads) to test resiliency and boundary error translation.
+  - **PMTiles (`GeoAssets.Provider.PMTiles`):** Serve real `.pmtiles` v3 fixtures over HTTP supporting `Accept-Ranges: bytes` and `206 Partial Content` to verify remote range-read decoding and tile caching.
+  - **GDAL / FileGeodatabase / Shapefile (`GeoAssets.Provider.{Gdal,Shapefile}`):** Execute native boundary and format-export tests (`FlatGeobuf`, `GeoParquet`, `PMTiles` archive writer) against versioned fixture datasets inside Linux containers to eliminate macOS vs. Linux native-library drift.
+
+### Layer 5 — Web End-to-End (Blazor WASM + MapLibre GL + Gateway)
+- **Tools:** **Playwright (TypeScript)** in `tests/e2e/`.
+- **Usage:**
+  - Run against the isolated `deploy/docker-compose.test.yaml` stack in headless Chromium (with WebGL software fallback flags where needed in CI).
+  - Validate real Blazor WebAssembly boot, token acquisition from `oidc-server-mock`, MapLibre GL style loading (`/tiles/style.json` and `/silos/{tenantDomain}/tiles/style.json`), feature selection, editing permissions (`XD01-495`), and full UI-driven Service Order workflows.
+  - Capture Playwright **Trace Viewer** bundles (`trace: 'retain-on-failure'`), console logs, and network HARs automatically on failure.
+
+### Layer 6 — Performance, Gateway Rate Limiting & Observability
+- **Tools:** **Grafana k6** (JS/TS in `tests/perf/`) + **`OpenTelemetry.Exporter.InMemory`** + optional **`grafana/otel-lgtm`** container.
+- **Usage:**
+  - **Gateway Rate Limiting & Load (k6):** Automate verification of the budgets in [gateway-rate-limits.md](../perf/gateway-rate-limits.md): verify `RateLimiting:Api` and `RateLimiting:Tiles` token buckets, independent partitioning by validated `organization` claim vs. `oid`/`sub` vs. client IP (forged/expired tokens fall back to IP), `429` + `Retry-After` + `rate-limit.exceeded`, and PostGIS spatial query p95/p99 latency thresholds.
+  - **Observability (OpenTelemetry):**
+    - In Level A (`WebApplicationFactory`), attach `OpenTelemetry.Exporter.InMemory` to assert W3C `traceparent` propagation, expected spans, and custom metrics (`geoassets.gateway.rate_limited`, `geoassets.saga.apply.*`, `geoassets.ipbilling.grant_sync`).
+    - In Level B (Compose), optionally enable `grafana/otel-lgtm` (Tempo + Prometheus + Loki + Grafana) to inspect and query end-to-end distributed traces across Gateway → Kernel/Silo → Vertical Host → Broker → PostGIS.
+
+---
+
+## 4. End-to-End Integration Blueprint: Service Order Lifecycle
+
+The **Service Order** flow (spanning `GeoAssets.Web`, `GeoAssets.Gateway`, `GeoAssets.NeutralOperator.Server` / `GeoAssets.FieldService.Server`, `GeoAssets.Server` / Distributor Silos per [ADR-003](../architecture/ADR-003-service-orders-on-distributor-silo-features.md), PostGIS RLS, and the message broker) is the flagship cross-cutting integration scenario.
+
+```mermaid
+sequenceDiagram
+    participant Client as Playwright / Test Client
+    participant IdP as oidc-server-mock (RS256)
+    participant GW as GeoAssets.Gateway (YARP)
+    participant NO as NeutralOperator.Server
+    participant Silo as Kernel / Distributor Silo
+    participant DB as PostGIS (RLS + Ledger)
+    participant Broker as Redpanda / Service Bus
+
+    Client->>IdP: Request JWT (tenant=cemar, role=operator)
+    IdP-->>Client: RS256 Bearer Token
+    Client->>GW: POST /api/v/neutral-operator/workflow/service-orders (Bearer + traceparent)
+    GW->>GW: Validate JWT via JWKS & apply RateLimiting:Api
+    GW->>NO: Forward /api/workflow/service-orders
+    NO->>GW: POST /api/targets/ledger/.../reserve (X-Tenant-Domain: cemar)
+    GW->>Silo: Route to CEMAR silo
+    Silo->>DB: pg_advisory_xact_lock + RLS check + reserve ServiceOrderTargets
+    DB-->>Silo: Reserved snapshot
+    Silo-->>NO: 200 OK
+    NO-->>Client: 201 Created (ServiceOrder)
+
+    Note over Client,DB: Negative RLS Check — COELBA token must receive 403/404
+
+    Client->>GW: POST .../approve (Occupancy Approval)
+    GW->>NO: Forward approval
+    NO->>DB: Stage OccupancyApplySaga (Pending) + Outbox
+    NO->>Broker: Publish AssetMutationBatchRequestedV1 (CatalogInstanceId=cemar)
+    Broker->>Silo: Consume batch
+    Silo->>DB: Apply pole attribute mutations under SiloOrganizationId
+    Silo->>Broker: Publish mutation-batch-applied.v1
+    Broker->>NO: Consume reply → Order transitions to Approved
+```
+
+### Key Assertions for the Service Order Integration Suite
+1. **Authentication & Audience Enforcement:** Valid RS256 token succeeds; invalid signature, wrong audience, or missing permission returns `401`/`403` (or `502 kernel.token-rejected` when forwarded token is rejected by the kernel).
+2. **Multi-Tenant & Silo Isolation (RLS):** A caller authenticated for `coelba` cannot read, transition, or attach targets belonging to `cemar`; creating a silo order under a non-owning organization returns `403 orders.source-not-owned`.
+3. **Target Ledger Exclusivity:** Concurrent reservation of the same pole feature across two orders serializes via `pg_advisory_xact_lock` and prevents conflicting open allocations.
+4. **Asynchronous Saga Convergence & Compensation:** Both the happy path (`mutation-batch-applied.v1` → `Approved`) and rejection/conflict compensation path (`mutation-batch-rejected.v1` → `Reverted` with `UnrestoredFeatureIdsJson` and `geoassets.saga.apply.compensation_conflicts` metric) are verified over a live broker.
+5. **Distributed Trace Continuity:** The `traceparent` sent by the client correlates spans across Gateway, NeutralOperator, Silo, and broker consumer.
+
+---
+
+## 5. Test Taxonomy, Isolation & Local Developer Workflow
+
+### Standardized xUnit Traits
+Apply consistent traits across all `.NET` test projects so fast unit tests and heavy integration suites can be selected cleanly:
+
+```csharp
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "Postgres")]   // Postgres | Messaging | Gateway | Providers | ServiceOrder | Observability
+```
+
+| Category | Runtime Target | Dependencies |
+|---|---|---|
+| *(default / untagged)* | Fast unit & architecture tests | None (in-memory only) |
+| `Category=Architecture` | Architecture & ratchet invariants | None |
+| `Category=Integration` | Component integration tests (Level A) | Docker (`Testcontainers`), `WireMock.Net` |
+| `Category=E2E` | Full-stack black-box suites (Level B) | `deploy/docker-compose.test.yaml` |
+
+### Isolated Test Compose Stack (`deploy/docker-compose.test.yaml`)
+Create a dedicated test Compose file independent of `deploy/docker-compose.yaml`:
+- Uses its own project name (`geoassets-test`) and network so it can coexist with a developer's local stack.
+- Mounts **anonymous / `tmpfs` volumes** for Postgres (never references `server_geoassets-postgres-data`).
+- Exposes non-colliding loopback ports (e.g., Gateway on `18090`, Web on `18081`, IdP on `18085`).
+- Includes `oidc-server-mock`, `postgis`, `redpanda`, `server`, `neutral-operator`, `fieldservice`, `gateway`, `web`, and an optional `observability` profile (`grafana/otel-lgtm`).
+
+### Local Entry-Point Scripts
+Provide thin, repeatable scripts under `scripts/`:
+- `scripts/test-integration.sh [postgres|messaging|gateway|providers|all]` — runs Level A `dotnet test` with `--filter "Category=Integration..."` and `GEOASSETS_TESTCONTAINERS_REUSE=true`.
+- `scripts/test-e2e.sh` — brings up `deploy/docker-compose.test.yaml`, runs `tests/e2e/` Playwright suite, collects traces on failure, and tears down cleanly (`docker compose down -v`).
+- `scripts/test-perf.sh` — executes `tests/perf/` k6 rate-limit and spatial load scripts against the isolated test stack.
+
+---
+
+## 6. Configurable 2-Stage CI/CD Architecture
+
+### Stage 1 — Fast Feedback (`.github/workflows/dotnet.yml`, every push & PR)
+Keep the existing deterministic Oracle stages (`format`, `/warnaserror`, `Architecture`) and exclude heavy container/E2E suites from the fast path:
+
+```bash
+dotnet test GeoAssets.sln \
+  --no-build --configuration Release \
+  --filter "Category!=RequiresiOS&Category!=Integration&Category!=E2E" \
+  --logger "trx" \
+  --results-directory ./TestResults \
+  --collect:"XPlat Code Coverage"
+```
+
+### Stage 2 — Integration, E2E & Perf (`.github/workflows/integration.yml`, configurable)
+Create a dedicated, opt-in workflow so CI cost and runtime remain controllable:
+- **Triggers:**
+  1. `workflow_dispatch` with selectable inputs: `suite` (`all | postgres | messaging | gateway | e2e | perf`) and `enable_otel` (`true | false`).
+  2. `schedule` (nightly run on `develop`).
+  3. Conditional PR execution gated by a PR label (`run-integration`) or repository variable (`vars.ENABLE_CI_INTEGRATION == 'true'`).
+- **Artifacts published (`if: always()`):**
+  - xUnit `.trx` test reports (`dorny/test-reporter`).
+  - Playwright HTML report and failure traces (`tests/e2e/playwright-report/`, `test-results/`).
+  - k6 JSON summary and threshold pass/fail status.
+
+---
+
+## 7. Phased Implementation Roadmap
+
+Tracked under Jira Epic **XD01-523** (`https://xdicor.atlassian.net/browse/XD01-523`, label `integration-testing`):
+
+| Phase | Jira Tickets | Focus | Concrete Deliverables | Exit Criteria |
+|---|---|---|---|---|
+| **Phase 1** | `XD01-524`, `XD01-525` | **Foundation & Speed** | Standardize `[Trait("Category", "Integration")]` across existing 11 Testcontainers projects; introduce shared `CollectionFixture` + `Respawn` + `WithReuse(true)`; add `scripts/test-integration.sh`; update `dotnet.yml` filter. | Unit suite runs without Docker; PostGIS integration suite runs locally with ≥50% faster reset time. |
+| **Phase 2** | `XD01-526` … `XD01-530` | **Auth, Messaging & Providers** | Add `WireMock.Net` JWKS RS256 test harness; add `Testcontainers.Kafka` & `Testcontainers.ServiceBus` suites for `Workflow` + `ServiceOrder` sagas; add Protobuf & cross-service HTTP contracts; add `WireMock.Net` stubs for WFS/WMS/REST and HTTP Range tests for PMTiles; add `OpenTelemetry.Exporter.InMemory` assertions. | Real RS256 JWT validation, Kafka/ServiceBus outbox-to-saga flows, contracts, OGC fault injection, and OTel assertions pass locally. |
+| **Phase 3** | `XD01-531` … `XD01-533` | **Full-Stack E2E (Web + Silos + Orders)** | Author `deploy/docker-compose.test.yaml` (`oidc-server-mock`, Redpanda, ephemeral PostGIS); scaffold `tests/e2e/` in Playwright TS covering login, MapLibre tile rendering, silo selection/editing, and the end-to-end Service Order lifecycle. | `scripts/test-e2e.sh` runs cleanly from a cold start on macOS/Linux without touching dev data volumes. |
+| **Phase 4** | `XD01-534`, `XD01-535` | **Performance & Configurable CI** | Add `tests/perf/` k6 scripts for Gateway rate limits and PostGIS spatial queries; add configurable `.github/workflows/integration.yml` with `workflow_dispatch`, nightly schedule, and artifact uploads. | k6 verifies `429` bucket isolation per tenant/IP; CI integration workflow runs on demand and nightly. |

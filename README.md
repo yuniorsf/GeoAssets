@@ -125,7 +125,7 @@ End to end: a natural-language task such as *"summarize assets by asset type"* b
 | Messaging | Apache Kafka · Azure Service Bus |
 | Observability | Logs / metrics / tracing infrastructure project |
 | Agent orchestration | Vendor-neutral core abstractions · Anthropic .NET SDK 12.22 (tool-use loop) · `claude-opus-4-7` orchestrator · `claude-haiku-4-5` sub-agents |
-| Testing | xUnit · FluentAssertions · 228 unit tests across `GeoAssets.Core.Tests` + `GeoAssets.Commands.Tests` |
+| Testing | xUnit · FluentAssertions · WebApplicationFactory · Testcontainers (PostgreSQL/PostGIS) · bUnit · Node test runner (MapLibre JS) — see [`docs/testing/integration-testing-strategy.md`](docs/testing/integration-testing-strategy.md) |
 | Conventions | RFC 7946 GeoJSON · SRID 4326 · `[lon, lat]` order |
 | Dev workflow | Claude Code (AI-augmented engineering — see `CLAUDE.md`) |
 
@@ -174,13 +174,15 @@ The examples cover spatial queries, topology graph algorithms, workflow orchestr
 ### Run the tests
 
 ```bash
-# Run the whole suite (228 unit tests)
+# Run the whole suite
 dotnet test GeoAssets.sln
 
 # …or a single project
 dotnet test tests/GeoAssets.Core.Tests/
 dotnet test tests/GeoAssets.Commands.Tests/
 ```
+
+For the multi-layer integration, E2E (Blazor WASM + MapLibre + Gateway + Service Orders), messaging, and performance testing architecture, see [`docs/testing/integration-testing-strategy.md`](docs/testing/integration-testing-strategy.md) and the documentation index at [`docs/README.md`](docs/README.md).
 
 ---
 
