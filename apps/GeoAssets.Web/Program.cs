@@ -224,6 +224,7 @@ builder.Services.AddScoped<IAssetService>(sp => new ObservableAssetService(
 // XD01-378: the server's order-types route lists the types it registers in code (shared pole use
 // among them) with the persisted ones, so the client registers no vertical's types of its own.
 builder.Services.AddOrderTypeRegistry();
+builder.Services.AddSingleton<OrderTypeCatalogLoader>();
 
 // XD01-384: through the gateway (GeoAssetsServer:BaseUrl / ServiceOrders:ApiBaseUrl are the gateway's): the kernel's
 // /api/workflow, and each order type the kernel's registry names a vertical route for at that route on the same origin
@@ -276,24 +277,9 @@ var host = builder.Build();
 var logger = host.Services.GetRequiredService<ILogger<Program>>();
 logger.LogInformation("GeoAssets starting — environment: {Environment}", builder.HostEnvironment.Environment);
 
-var orderTypeRegistry = host.Services.GetRequiredService<OrderTypeRegistry>();
-var orderTypeRepo = host.Services.GetRequiredService<IOrderTypeRepository>();
-try
-{
-    await orderTypeRegistry.LoadFromAsync(orderTypeRepo);
-}
-catch (AccessTokenNotAvailableException)
-{
-    // Runs before host.RunAsync() starts the render tree, so a fresh session with no cached
-    // MSAL token can't complete the interactive login redirect that AuthorizationMessageHandler
-    // would normally trigger from inside a rendered component — it just throws here instead
-    // (XD01-134). AddOrderTypeRegistry() already seeded the built-in defaults synchronously, so
-    // booting with those and skipping the server-persisted overlay is safe: the post-login page
-    // reload re-runs this same call with a real token and picks up the full list then.
-    logger.LogWarning(
-        "Could not load server-persisted order types — user not yet authenticated; " +
-        "continuing with built-in defaults only.");
-}
+// The server's order types over the built-in defaults, before the first render. A session that starts from the sign-in
+// redirect has no token yet: the loader then keeps the defaults and App loads them once the user is signed in (XD01-516).
+await host.Services.GetRequiredService<OrderTypeCatalogLoader>().LoadAsync();
 
 // Application Insights (XD01-53) — initialized from configuration instead of the connection
 // string being hardcoded in wwwroot/index.html, which (unlike appsettings.json) is served
