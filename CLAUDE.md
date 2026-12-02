@@ -99,7 +99,7 @@ When `./scripts/verify-agent-worktree.sh` returns a non-zero exit code, intercep
 | NeutralOperator REST clients + problem mapper | `verticals/NeutralOperator/GeoAssets.NeutralOperator.Rest/` (XD01-388: `AddDescriptorRoutedNeutralOperatorRest`/`AddNeutralOperatorWorkflowRest`, `NeutralOperatorProblemMapper : IWorkflowProblemMapper`; the chassis libraries reference no vertical assembly) |
 | MAUI app | `apps/GeoAssets.MAUI/` |
 | GDAL plugin (single native boundary) | `providers/GeoAssets.Provider.Gdal/` (`GdalNativeInitializer`, `GdalCloudNativePluginModule`; ALC proof: `tests/GeoAssets.Provider.Gdal.PluginLoading.Tests`; kernel drop-in + `/tiles/sources/` routes: `apps/GeoAssets.Server/Tiles/KeyedTileSources.cs`, XD01-459) |
-| Architecture decision records | `docs/architecture/` (ADR-001: GeoAssets.Server domain decoupling; ADR-002: Provider plugins, hybrid assembly discovery & Hybrid LOD GIS stack) |
+| Architecture decision records | `docs/architecture/` (ADR-001: GeoAssets.Server domain decoupling; ADR-002: Provider plugins, hybrid assembly discovery & Hybrid LOD GIS stack; ADR-003: service orders on distributor-silo features — accepted, not implemented) |
 
 ## Architecture
 
