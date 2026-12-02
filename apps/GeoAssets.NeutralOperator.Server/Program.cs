@@ -77,6 +77,10 @@ builder.Services.AddFeatureSelection();
 builder.Services.AddScoped<IOrderTargetSelectionService, LedgerOrderTargetSelectionService>();
 builder.Services.AddScoped<IOrderLifecycleHook, LedgerTargetReleaseLifecycleHook>();
 
+// ── Order sources (ADR-003 D1, XD01-519): the distributor silos this host takes orders on (ServiceOrders:SiloSources, each
+// a tenant domain and its owning organization); an order naming another source is refused. ─────────────────────────────
+builder.Services.AddServiceOrderSiloSources(builder.Configuration);
+
 // ── The NeutralOperator module (always enabled here): order types, descriptors, permissions, occupancy staging and
 // commit, shared-use dispatch, clandestine-notice actions, and its NeutralOperatorDbContext over this host's connection. ─
 await builder.AddGeoAssetsModulesAsync(NeutralOperatorServerModules.BuiltIns()).ConfigureAwait(false);

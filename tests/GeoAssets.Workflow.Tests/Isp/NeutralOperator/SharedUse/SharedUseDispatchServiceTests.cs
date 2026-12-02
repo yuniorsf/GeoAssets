@@ -3,6 +3,7 @@ using FluentAssertions;
 using GeoAssets.NeutralOperator.Domain.Occupancy;
 using GeoAssets.Core.Messaging;
 using GeoAssets.NeutralOperator.Application.SharedUse;
+using GeoAssets.Workflow.Notifications;
 using GeoAssets.Workflow.Orders;
 using GeoAssets.Workflow.Rules;
 using GeoAssets.Workflow.Targets;
@@ -266,6 +267,32 @@ public sealed class SharedUseDispatchServiceTests
     }
 
     [Fact]
+    public async Task DispatchAsync_ASiloOrder_ItsChildrenAndTheirNotificationsNameTheParentsSource()
+    {
+        await SeedAsync(source: "coelba.local");
+
+        var result = await _fixture.Sut.DispatchAsync(Order, [], Admin, CancellationToken.None);
+
+        result.ChildOrdersCreated.Should().Be(2);
+        (await _fixture.Orders.GetChildrenAsync(Order)).Should().HaveCount(2)
+            .And.OnlyContain(child => child.SourceTenantDomain == "coelba.local", "an occupant notice targets the parent's poles (XD01-519)");
+        (await _fixture.Orders.GetByIdAsync(Order))!.SourceTenantDomain.Should().Be("coelba.local", "the dispatched parent keeps its source");
+        _fixture.Outbox.Messages.Should().HaveCount(2).And.OnlyContain(
+            staged => ((OrderStateChangedEvent)staged.Message).SourceTenantDomain == "coelba.local");
+    }
+
+    [Fact]
+    public async Task DispatchAsync_AKernelOrder_ItsNotificationsNameNoSource()
+    {
+        await SeedAsync();
+
+        await _fixture.Sut.DispatchAsync(Order, [], Admin, CancellationToken.None);
+
+        _fixture.Outbox.Messages.Should().HaveCount(2).And.OnlyContain(
+            staged => ((OrderStateChangedEvent)staged.Message).SourceTenantDomain == null);
+    }
+
+    [Fact]
     public async Task DispatchAsync_EveryMissingChildCreatedByAnotherDispatchInBetween_CreatesNothingAndLogsNothing()
     {
         await SeedAsync(OccupantOnly: true);
@@ -418,10 +445,10 @@ public sealed class SharedUseDispatchServiceTests
     };
 
     /// <summary>A draft pole-work order on one pole occupied by <see cref="Occupant"/> and, unless asked otherwise, <see cref="OtherOccupant"/>.</summary>
-    private async Task SeedAsync(bool OccupantOnly = false, byte[]? rowVersion = null)
+    private async Task SeedAsync(bool OccupantOnly = false, byte[]? rowVersion = null, string? source = null)
     {
         SharedUseOrderTypes.RegisterAll(_fixture.OrderTypes);
-        await _fixture.Orders.AddAsync(NewOrder(SharedUseOrderTypes.PoleWorkId, rowVersion));
+        await _fixture.Orders.AddAsync(NewOrder(SharedUseOrderTypes.PoleWorkId, rowVersion).CopyWithSource(source));
         await _fixture.Targets.AddRangeAsync(
             Order,
             [new ServiceOrderTargetBuilder()

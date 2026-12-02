@@ -36,6 +36,13 @@ public sealed class ServiceOrder : IServiceOrder, IScopeableResource
     public Guid OrganizationId { get; init; } = Guid.Empty;
 
     /// <summary>
+    /// The feature source of the order's targets (ADR-003 D1, XD01-519): a distributor silo's tenant domain, or null for the
+    /// kernel. Set at creation (validated by <see cref="ServiceOrderSource.ForCreation"/>) and never changed afterwards by any
+    /// store; fan-out children inherit their parent's.
+    /// </summary>
+    public string? SourceTenantDomain { get; init; }
+
+    /// <summary>
     /// Defaults to <see cref="DateTime.MinValue"/> — a "creation time unknown" sentinel, not the
     /// current clock, matching <c>GeoFeatureProperties.CreatedAt</c>'s convention (a property
     /// initializer has no access to an injected <see cref="TimeProvider"/>). Callers that create
@@ -188,7 +195,16 @@ public sealed class ServiceOrder : IServiceOrder, IScopeableResource
     /// and keeps the stored organization on an update that states none — no store accepts a
     /// changed organization for an order it already holds.
     /// </summary>
-    public ServiceOrder CopyWithOrganization(Guid organizationId) => new()
+    public ServiceOrder CopyWithOrganization(Guid organizationId) => Copy(organizationId, SourceTenantDomain);
+
+    /// <summary>
+    /// A copy of this order that differs only in <see cref="SourceTenantDomain"/>, sharing its collections like
+    /// <see cref="CopyWithOrganization"/>: how <see cref="ServiceOrderSource.ForCreation"/> stores a silo source under the
+    /// spelling the host lists it with.
+    /// </summary>
+    public ServiceOrder CopyWithSource(string? sourceTenantDomain) => Copy(OrganizationId, sourceTenantDomain);
+
+    private ServiceOrder Copy(Guid organizationId, string? sourceTenantDomain) => new()
     {
         Id = Id,
         Title = Title,
@@ -200,6 +216,7 @@ public sealed class ServiceOrder : IServiceOrder, IScopeableResource
         CreatedBy = CreatedBy,
         AssignedTo = AssignedTo,
         OrganizationId = organizationId,
+        SourceTenantDomain = sourceTenantDomain,
         CreatedAt = CreatedAt,
         UpdatedAt = UpdatedAt,
         ScheduledAt = ScheduledAt,

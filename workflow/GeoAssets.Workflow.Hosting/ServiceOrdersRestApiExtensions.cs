@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Microsoft.Extensions.Options;
 using GeoAssets.Core.Services;
 using GeoAssets.Workflow.Orders;
 using GeoAssets.Workflow.Persistence;
@@ -214,7 +215,8 @@ public static class ServiceOrdersRestApiExtensions
     {
         routes.MapPost($"{prefix}/service-orders", async (
             HttpRequest req, IServiceOrderRepository repo, OrderTypeRegistry orderTypeRegistry,
-            ServiceOrderRules rules, ServerWorkflowPrincipalFactory principalFactory) =>
+            ServiceOrderRules rules, ServerWorkflowPrincipalFactory principalFactory,
+            IOptions<ServiceOrderSourceOptions> sources) =>
         {
             var order = await JsonSerializer.DeserializeAsync<ServiceOrder>(req.Body, opts).ConfigureAwait(false);
             if (order is null) return Results.BadRequest("Invalid service order.");
@@ -238,18 +240,42 @@ public static class ServiceOrdersRestApiExtensions
                 // XD01-332: an order is created under its creator's own organization — stamped
                 // with it when the body states none, refused when the body states another.
                 var owned = ServiceOrderOrganization.ForCreation(order, ServiceOrderRouteAccess.OrganizationOf(principal));
-                await repo.AddAsync(owned).ConfigureAwait(false);
+                // ADR-003 D1 (XD01-519): an order on a silo's features only on a host that takes orders on that silo,
+                // and only for the organization that owns it.
+                var sourced = ServiceOrderSource.ForCreation(owned, sources.Value.SiloSources);
+                await repo.AddAsync(sourced).ConfigureAwait(false);
                 return Results.Created(new Uri($"{prefix}/service-orders/{order.Id}", UriKind.Relative), null);
             }
             catch (ServiceOrderOrganizationException ex)
             {
                 return Results.Json(new { reason = ex.Message }, statusCode: StatusCodes.Status403Forbidden);
             }
+            catch (ServiceOrderSourceException ex)
+            {
+                return SourceProblem(ex);
+            }
             catch (ServiceOrderAttributeValidationException ex)
             {
                 return Results.BadRequest(new { orderTypeId = ex.OrderTypeId, errors = ex.Errors });
             }
         });
+    }
+
+    /// <summary>
+    /// The refusal of an order's source (XD01-519): 400 <see cref="ServiceOrderSource.InvalidCode"/>, 422
+    /// <see cref="ServiceOrderSource.UnsupportedCode"/> or 403 <see cref="ServiceOrderSource.NotOwnedCode"/>, naming the
+    /// source under <c>sourceTenantDomain</c>.
+    /// </summary>
+    private static IResult SourceProblem(ServiceOrderSourceException ex)
+    {
+        var (status, title) = ex.Code switch
+        {
+            ServiceOrderSource.InvalidCode => (StatusCodes.Status400BadRequest, "The service order's source is invalid."),
+            ServiceOrderSource.NotOwnedCode => (StatusCodes.Status403Forbidden, "The service order's organization does not own its source."),
+            _ => (StatusCodes.Status422UnprocessableEntity, "This host takes no service orders on that source."),
+        };
+
+        return WorkflowProblemResults.Create(status, ex.Code, title, ex.Message, ("sourceTenantDomain", ex.SourceTenantDomain));
     }
 
     private static void MapServiceOrderUpdate(IEndpointRouteBuilder routes, string prefix, JsonSerializerOptions opts)

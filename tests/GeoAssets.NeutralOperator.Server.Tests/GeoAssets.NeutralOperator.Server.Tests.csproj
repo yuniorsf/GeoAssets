@@ -52,6 +52,8 @@
   <ItemGroup>
     <Compile Include="..\GeoAssets.Server.Tests\Routing\RouteInventory.cs" Link="Routing\RouteInventory.cs" />
     <Compile Include="..\GeoAssets.Server.Tests\Routing\RouteInventoryDiff.cs" Link="Routing\RouteInventoryDiff.cs" />
+    <!-- XD01-519: "ServiceOrders"."SourceTenantDomain" is one contract run against every ServiceOrderDbContext history. -->
+    <Compile Include="..\GeoAssets.FieldService.Server.Tests\ServiceOrderSourceContract.cs" Link="ServiceOrderSourceContract.cs" />
   </ItemGroup>
 
 </Project>

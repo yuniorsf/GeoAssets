@@ -223,7 +223,8 @@ public sealed class SharedUseDispatchService : ISharedUseDispatchService, IShare
             {
                 [ParentOrderMetadataKey] = parent.Id,
                 [PartyOrganizationMetadataKey] = child.OccupantOrganizationId.ToString("D"),
-            });
+            },
+            SourceTenantDomain: child.Order.SourceTenantDomain);
 
         return _outbox.EnqueueAsync(
             notification,
@@ -360,6 +361,7 @@ public sealed class SharedUseDispatchService : ISharedUseDispatchService, IShare
         CreatedBy = parent.CreatedBy,
         AssignedTo = parent.AssignedTo,
         OrganizationId = parent.OrganizationId,
+        SourceTenantDomain = parent.SourceTenantDomain,
         CreatedAt = parent.CreatedAt,
         UpdatedAt = plan.PlannedAt.UtcDateTime,
         ScheduledAt = parent.ScheduledAt,

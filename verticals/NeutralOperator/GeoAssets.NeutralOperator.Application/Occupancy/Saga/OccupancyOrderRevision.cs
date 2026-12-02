@@ -23,6 +23,7 @@ internal static class OccupancyOrderRevision
             CreatedBy = order.CreatedBy,
             AssignedTo = order.AssignedTo,
             OrganizationId = order.OrganizationId,
+            SourceTenantDomain = order.SourceTenantDomain,
             CreatedAt = order.CreatedAt,
             UpdatedAt = now.UtcDateTime,
             ScheduledAt = order.ScheduledAt,

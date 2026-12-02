@@ -99,8 +99,10 @@ public partial class ServiceOrderMigrationChainTests
         var before = await StoredActionNumbersAsync(db);
         before.Select(a => (int)a).Should().Equal(Enumerable.Range(0, 14));
 
-        // After: the same rows, read through the repositories, are the same actions the numbers named.
+        // After: the same rows, read through the repositories, are the same actions the numbers named. The repositories read
+        // with the head's model: the column a later migration adds to "ServiceOrders" (XD01-519) is lent to this schema.
         await migrator.MigrateAsync(migration);
+        await db.Database.ExecuteSqlRawAsync("""ALTER TABLE "ServiceOrders" ADD COLUMN "SourceTenantDomain" character varying(253)""");
         var (log, comments, type) = await ReadThroughTheRepositoriesAsync(db);
 
         log.Should().Equal(before.Select(a => (OrderAction)a), "each stored number reads as the action it always was");

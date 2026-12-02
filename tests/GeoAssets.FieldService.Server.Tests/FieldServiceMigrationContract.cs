@@ -432,8 +432,9 @@ internal static class FieldServiceMigrationContract
         var previous = chain[chain.IndexOf(migration) - 1];
         previous.Should().EndWith("_" + OccupancyMigrationName, "the migration that carries the model change follows XD01-380's");
         chain.Skip(chain.IndexOf(migration) + 1).Should().OnlyContain(
-            later => later.EndsWith("_AddCrossOrganizationSyncMirrors", StringComparison.Ordinal),
-            "nothing in the kernel chain follows it but XD01-328's sync mirrors, which leave these tables alone");
+            later => later.EndsWith("_AddCrossOrganizationSyncMirrors", StringComparison.Ordinal)
+                || later.EndsWith("_AddServiceOrderSourceTenantDomain", StringComparison.Ordinal),
+            "nothing in the kernel chain follows it but XD01-328's sync mirrors and XD01-519's order source, which leave these tables alone");
 
         await migrator.MigrateAsync(previous);
         await SeedAsync(db);

@@ -163,6 +163,8 @@ public static class SharedUseDispatchPlanner
             Priority = parent.Priority,
             CreatedBy = request.DispatchedBy,
             OrganizationId = parent.OrganizationId,
+            // An occupant notice targets the parent's poles, so it names the parent's source (ADR-003 D1).
+            SourceTenantDomain = parent.SourceTenantDomain,
             CreatedAt = now,
             ScheduledAt = parent.ScheduledAt,
             ParentOrderId = parent.Id,

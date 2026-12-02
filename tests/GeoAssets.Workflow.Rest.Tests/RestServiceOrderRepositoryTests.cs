@@ -42,6 +42,23 @@ public class RestServiceOrderRepositoryTests
     }
 
     [Fact]
+    public async Task XD01_519_TheSource_RoundTripsTheRestContract_BothWays()
+    {
+        var sent = Order("a").CopyWithSource("coelba.local");
+        var handler = new FakeHttpMessageHandler(request => request.Method == HttpMethod.Post
+            ? JsonResponse(HttpStatusCode.Created)
+            : JsonResponse(HttpStatusCode.OK, sent));
+        var sut = Sut(handler);
+
+        await sut.AddAsync(sent);
+        var read = await sut.GetByIdAsync("a");
+
+        var body = await handler.Requests[0].Content!.ReadFromJsonAsync<System.Text.Json.JsonElement>();
+        body.GetProperty("sourceTenantDomain").GetString().Should().Be("coelba.local");
+        read!.SourceTenantDomain.Should().Be("coelba.local");
+    }
+
+    [Fact]
     public async Task GetByIdAsync_NotFound_ReturnsNull()
     {
         var handler = new FakeHttpMessageHandler(_ => JsonResponse(HttpStatusCode.NotFound));

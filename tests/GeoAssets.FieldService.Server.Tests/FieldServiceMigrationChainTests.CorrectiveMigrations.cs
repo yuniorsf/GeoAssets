@@ -145,9 +145,13 @@ public partial class FieldServiceMigrationChainTests
         (await QueryAsync(db, RowVersionTriggerSql)).Should().BeEmpty();
         (await QueryAsync(db, RowVersionFunctionExistsSql)).Should().Equal("false");
         var connectionString = db.Database.GetConnectionString()!;
+        // The EF model is the head's: the column a later migration adds to "ServiceOrders" (XD01-519) is lent to this older
+        // schema for the one insert, so what fails is what this correction is about.
+        await db.Database.ExecuteSqlRawAsync("""ALTER TABLE "ServiceOrders" ADD COLUMN "SourceTenantDomain" character varying(253)""");
         var createThroughEF = () => AddOrderThroughEFAsync(connectionString, "ord-ef-before");
         (await createThroughEF.Should().ThrowAsync<DbUpdateException>()).Which.InnerException
             .Should().BeOfType<PostgresException>().Which.SqlState.Should().Be(PostgresErrorCodes.NotNullViolation);
+        await db.Database.ExecuteSqlRawAsync("""ALTER TABLE "ServiceOrders" DROP COLUMN "SourceTenantDomain" """);
 
         // Up, step by step.
         await migrator.MigrateAsync(trigger);
@@ -218,6 +222,20 @@ public partial class FieldServiceMigrationChainTests
         var options = BuildOptions(db.Database.GetConnectionString()!);
 
         await ServiceOrderRowVersionContract.AssertGuardsConcurrentWritersAsync(() => new ServiceOrderDbContext(options));
+    }
+
+    /// <summary>
+    /// XD01-519: the same assertions GeoAssets.Security.Tests and GeoAssets.NeutralOperator.Server.Tests run against their
+    /// histories — see <see cref="ServiceOrderSourceContract"/>.
+    /// </summary>
+    [Fact]
+    public async Task ServiceOrderSource_OnTheFieldServiceChain_RoundTripsAndStaysFixed()
+    {
+        await using var db = await NewContextOnEmptyDatabaseAsync();
+        await db.Database.MigrateAsync();
+        var options = BuildOptions(db.Database.GetConnectionString()!);
+
+        await ServiceOrderSourceContract.AssertRoundTripsAndStaysFixedAsync(() => new ServiceOrderDbContext(options));
     }
 
     private static async Task AddOrderThroughEFAsync(string connectionString, string id)

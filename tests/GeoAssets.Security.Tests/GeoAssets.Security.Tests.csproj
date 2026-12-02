@@ -42,6 +42,8 @@
     <Compile Include="..\GeoAssets.FieldService.Server.Tests\NeutralOperatorMigrationContract.cs" Link="NeutralOperatorMigrationContract.cs" />
     <!-- XD01-381: the FieldService move (kernel XD01-381 migration + the AdoptFieldServiceTables baseline) is likewise one body run against both histories. -->
     <Compile Include="..\GeoAssets.FieldService.Server.Tests\FieldServiceMigrationContract.cs" Link="FieldServiceMigrationContract.cs" />
+    <!-- XD01-519: "ServiceOrders"."SourceTenantDomain" is one contract run against every ServiceOrderDbContext history. -->
+    <Compile Include="..\GeoAssets.FieldService.Server.Tests\ServiceOrderSourceContract.cs" Link="ServiceOrderSourceContract.cs" />
   </ItemGroup>
 
   <ItemGroup>

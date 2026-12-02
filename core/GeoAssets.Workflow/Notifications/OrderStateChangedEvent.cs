@@ -26,6 +26,10 @@ namespace GeoAssets.Workflow.Notifications;
 /// scoped to that organization (row-level security). Null — every publisher before the global target ledger — leaves
 /// the release unscoped, which only finds the order's targets where the database role is not subject to row-level security.
 /// </param>
+/// <param name="SourceTenantDomain">
+/// The order's feature source (ADR-003 D1, XD01-519): the distributor silo's tenant domain whose features its targets are.
+/// Null — the kernel's features, and every publisher before it — means the kernel.
+/// </param>
 public sealed record OrderStateChangedEvent(
     string OrderId,
     string OrderTypeId,
@@ -37,7 +41,8 @@ public sealed record OrderStateChangedEvent(
     IReadOnlyDictionary<string, string>? Metadata = null,
     string? VerticalId = null,
     bool? IsTerminal = null,
-    Guid? OrganizationId = null)
+    Guid? OrganizationId = null,
+    string? SourceTenantDomain = null)
 {
     /// <summary>Creates an event with <see cref="OccurredAt"/> set to now.</summary>
     public static OrderStateChangedEvent Create(
