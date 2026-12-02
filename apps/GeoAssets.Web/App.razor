@@ -7,6 +7,8 @@
 @inject HttpJsonStringLocalizer Localizer
 @inject BlazorThemeService ThemeService
 @inject IProjectAutosaveService AutosaveService
+@inject GeoAssets.Web.Services.OrderTypeCatalogLoader OrderTypeLoader
+@inject Microsoft.AspNetCore.Components.Authorization.AuthenticationStateProvider AuthenticationStateProvider
 
 <CascadingAuthenticationState>
     <Router AppAssembly="@typeof(App).Assembly"
