@@ -29,6 +29,11 @@ public sealed class BlazorProjectSessionService : IProjectSessionService, IDispo
     private Project? _liveRaw;
     private Project? _parent;
 
+    // XD01-515: every open, discard and close takes the next generation; one whose generation is no longer the
+    // latest was superseded (e.g. MainLayout's fire-and-forget default open overtaken by the boot dialog's) and
+    // stops at its next await, so its late reconnects never land in the newer Project's pool.
+    private int _generation;
+
     public BlazorProjectSessionService(
         IProjectClient client, IProviderPool pool, ProviderPluginRegistry registry,
         IServiceProvider services, IMapInterop mapInterop, ICurrentMapContext mapContext,
@@ -56,14 +61,22 @@ public sealed class BlazorProjectSessionService : IProjectSessionService, IDispo
 
     // ── OpenAsync ─────────────────────────────────────────────────────────────
 
+    /// <remarks>
+    /// A later <see cref="OpenAsync"/>, <see cref="DiscardChangesAsync"/> or <see cref="CloseAsync"/> supersedes this
+    /// one (XD01-515): it then returns at its next await without touching the pool, <see cref="Current"/>, the dirty
+    /// flag or the map — so the session ends as the latest call left it, whatever order their reconnects finish in.
+    /// </remarks>
     public async Task OpenAsync(Guid projectId, CancellationToken ct = default)
     {
+        var generation = NextGeneration();
         DetachPoolTracking();
 
         var raw = await _client.GetByIdAsync(projectId, ct)
             ?? throw new KeyNotFoundException($"Project '{projectId}' not found.");
+        if (IsSuperseded(generation)) return;
 
         var (resolved, parent) = await ResolveAsync(raw, ct);
+        if (IsSuperseded(generation)) return;
 
         // _rawBaseline, _liveRaw, and Current must be three independent instances — for a
         // Kind == General Project, "resolved" is otherwise the very same object as "raw",
@@ -75,8 +88,9 @@ public sealed class BlazorProjectSessionService : IProjectSessionService, IDispo
         LayerScopeChanged?.Invoke(this, EventArgs.Empty);
 
         _pool.ClearAll();
-        await ReconnectProvidersAsync(resolved.Providers, ct);
+        if (!await ReconnectProvidersAsync(resolved.Providers, generation, ct)) return;
         await ApplyViewStateAsync(resolved.ViewState, ct);
+        if (IsSuperseded(generation)) return;
 
         AttachPoolTracking();
         SetDirty(false);
@@ -96,7 +110,11 @@ public sealed class BlazorProjectSessionService : IProjectSessionService, IDispo
         return (ProjectResolver.Resolve(raw, parent), parent);
     }
 
-    private async Task ReconnectProvidersAsync(List<ProjectProviderEntry>? providers, CancellationToken ct)
+    /// <summary>
+    /// Restores <paramref name="providers"/> into the pool; <c>false</c> (nothing more restored, no failures reported)
+    /// once <paramref name="generation"/> is superseded — checked after each reconnect, before its entry is restored.
+    /// </summary>
+    private async Task<bool> ReconnectProvidersAsync(List<ProjectProviderEntry>? providers, int generation, CancellationToken ct)
     {
         // Replaced wholesale (not appended) so a failure from a previous Open/Discard never
         // lingers once this pass has its own verdict for the same entries.
@@ -105,7 +123,7 @@ public sealed class BlazorProjectSessionService : IProjectSessionService, IDispo
         if (providers is null)
         {
             LastReconnectFailures = failures;
-            return;
+            return true;
         }
 
         foreach (var entry in providers.OrderBy(p => p.Position))
@@ -125,11 +143,13 @@ public sealed class BlazorProjectSessionService : IProjectSessionService, IDispo
 
                 var config = new ProviderConfig(entry.Values);
                 var provider = await plugin.CreateAsync(config, _services, ct);
+                if (IsSuperseded(generation)) return false;
                 _pool.RestoreEntry(entry.Name, provider, entry.Position, entry.IsOpen, entry.IsEnabled, entry.IsActive,
                     entry.PluginId, entry.Values);
             }
             catch (Exception ex)
             {
+                if (IsSuperseded(generation)) return false;
                 _logger.LogWarning(ex,
                     "Reconnect failed for provider '{Name}' (plugin '{PluginId}') — skipped",
                     entry.Name, entry.PluginId);
@@ -138,6 +158,7 @@ public sealed class BlazorProjectSessionService : IProjectSessionService, IDispo
         }
 
         LastReconnectFailures = failures;
+        return true;
     }
 
     private Task ApplyViewStateAsync(ProjectViewState? view, CancellationToken ct) =>
@@ -236,6 +257,7 @@ public sealed class BlazorProjectSessionService : IProjectSessionService, IDispo
     public async Task DiscardChangesAsync(CancellationToken ct = default)
     {
         EnsureOpen();
+        var generation = NextGeneration();
         DetachPoolTracking();
 
         _liveRaw = CloneRaw(_rawBaseline!);
@@ -246,8 +268,9 @@ public sealed class BlazorProjectSessionService : IProjectSessionService, IDispo
         LayerScopeChanged?.Invoke(this, EventArgs.Empty);
 
         _pool.ClearAll();
-        await ReconnectProvidersAsync(Current.Providers, ct);
+        if (!await ReconnectProvidersAsync(Current.Providers, generation, ct)) return;
         await ApplyViewStateAsync(Current.ViewState, ct);
+        if (IsSuperseded(generation)) return;
 
         AttachPoolTracking();
         SetDirty(false);
@@ -257,6 +280,7 @@ public sealed class BlazorProjectSessionService : IProjectSessionService, IDispo
 
     public Task CloseAsync(CancellationToken ct = default)
     {
+        NextGeneration();
         DetachPoolTracking();
 
         _rawBaseline = null;
@@ -344,8 +368,18 @@ public sealed class BlazorProjectSessionService : IProjectSessionService, IDispo
             throw new InvalidOperationException("No Project is open.");
     }
 
-    private void AttachPoolTracking() => _pool.Changed += OnPoolChanged;
+    /// <summary>Subscribes once: a second attach without a detach in between (XD01-515) must not double the handler.</summary>
+    private void AttachPoolTracking()
+    {
+        _pool.Changed -= OnPoolChanged;
+        _pool.Changed += OnPoolChanged;
+    }
+
     private void DetachPoolTracking() => _pool.Changed -= OnPoolChanged;
+
+    private int NextGeneration() => Interlocked.Increment(ref _generation);
+
+    private bool IsSuperseded(int generation) => Volatile.Read(ref _generation) != generation;
 
     private void OnPoolChanged(object? sender, EventArgs e)
     {
