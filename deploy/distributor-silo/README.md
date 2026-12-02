@@ -129,15 +129,25 @@ A silo has no `depends_on` on Postgres (that service belongs to another project)
 ## Create the company organization
 
 Every silo seeds the well-known organization `GeoAssets Default` (`00000000-0000-0000-0000-000000000001`) and the canonical
-roles and permissions. Create the company's own organization with the kernel's identity API:
+roles and permissions. The company's own organization has **one id in the shared kernel and in its silo** (XD01-518,
+[ADR-003](../../docs/architecture/ADR-003-service-orders-on-distributor-silo-features.md) D4). A service order on the
+silo's features, the silo's target ledger, the occupancy keys and the write-back batch all name that one organization.
+So create it in the kernel first, then in the silo with the kernel's id.
 
-`POST /api/identity/organizations` (`apps/GeoAssets.Server/IdentityRestApiExtensions.cs`, `MapOrganizationsApi`).
+Both calls use `POST /api/identity/organizations` (`apps/GeoAssets.Server/IdentityRestApiExtensions.cs`, `MapOrganizationsApi`):
 
 - **Permission:** `organizations:edit`. A `GeoAssets.ServiceCaller` token satisfies every permission policy
   (`workflow/GeoAssets.Workflow.Hosting/GeoAuthorizationHandler.cs`), so the CLI's own credentials work. So does an
-  Administrator user's token.
-- **Body:** `OrganizationWriteDto`: `name`, `slug` (unique, at most 64 characters), `description`, `isActive`.
-- **Answer:** `201 Created` with no body. `Location: /api/identity/organizations/{id}` carries the new id. The call also
+  Administrator user's token, but only for the first call.
+- **Body:** `OrganizationWriteDto`: `name`, `slug` (unique, at most 64 characters), `description`, `isActive`, and an
+  optional `id`.
+- **The `id`:**
+  - Only a `GeoAssets.ServiceCaller` may send it. A user's token gets `403 organization.id-not-allowed`, even an
+    Administrator's.
+  - The empty GUID is `400 organization.invalid-id`.
+  - An id that already exists is `409 organization.conflict`.
+  - Without it, a new id is minted.
+- **Answer:** `201 Created` with no body. `Location: /api/identity/organizations/{id}` carries the id. The call also
   creates the organization's default project.
 
 ```bash
@@ -148,18 +158,41 @@ TOKEN=$(curl -fsS "${GEOASSETS_SERVICEAUTH_INSTANCE%/}/$GEOASSETS_SERVICEAUTH_TE
   --data-urlencode "client_secret=$GEOASSETS_SERVICEAUTH_CLIENT_SECRET" \
   --data-urlencode "scope=$GEOASSETS_SERVICEAUTH_SCOPE" | jq -r .access_token)
 
-ORG_ID=$(curl -fsS -o /dev/null -D - -X POST http://127.0.0.1:8180/api/identity/organizations \
-  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
-  -d '{"name":"COELBA","slug":"coelba","description":"Neoenergia Coelba — distribution network","isActive":true}' \
+ORG='{"name":"COELBA","slug":"coelba","description":"Neoenergia Coelba — distribution network","isActive":true}'
+
+# 1. In the shared kernel: mints the id.
+ORG_ID=$(curl -fsS -o /dev/null -D - -X POST http://127.0.0.1:8080/api/identity/organizations \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -d "$ORG" \
   | awk 'tolower($1) == "location:" { print $2 }' | tr -d '\r' | sed 's#.*/##')
-echo "$ORG_ID"   # keep it; the CLI's --organization
+echo "$ORG_ID"   # SILO_ORGANIZATION_ID, and the CLI's --organization
+
+# 2. In the silo, with the kernel's id.
+curl -fsS -X POST http://127.0.0.1:8180/api/identity/organizations \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d "$(jq -c --arg id "$ORG_ID" '. + {id: $id}' <<<"$ORG")"
 
 # Later: list the silo's organizations.
 curl -fsS http://127.0.0.1:8180/api/identity/organizations -H "Authorization: Bearer $TOKEN" | jq '.[] | {id, name, slug}'
 ```
 
-Create the organization in the silo, not in the shared kernel. The silo's identity database is its own. Re-running the
-`POST` with the same slug fails on the unique slug index, so look the id up with the `GET` above.
+Re-running a `POST` with the same slug fails on the unique slug index, and with the same id it fails with `409`. Look the
+id up with the `GET` above.
+
+### A silo provisioned before XD01-518
+
+Such a silo minted its organization's id itself, and the kernel doesn't have it. Register it in the kernel under the same id:
+
+```bash
+TOKEN=... deploy/distributor-silo/register-organization-in-kernel.sh coelba
+```
+
+The script reads `SILO_ORGANIZATION_ID` and `SILO_PORT` from `deploy/distributor-silo/<company>.env`. It reads the
+organization from the silo and creates it in the kernel with the silo's id. An organization the kernel already has is
+left as it is, so the script can be re-run.
+
+**Membership.** A user who creates service orders on the silo's features must be a member of the company in the kernel
+too (`PUT /api/identity/users/{id}` with its `organizationId`, on the kernel). An `AppUser` has a single organization, so
+this moves the user out of the kernel organization they belonged to, together with that organization's projects.
 
 ### Feature edits: the owning organization and grants (XD01-493)
 

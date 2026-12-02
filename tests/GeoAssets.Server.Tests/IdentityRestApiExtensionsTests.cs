@@ -8,6 +8,7 @@ using GeoAssets.Identity.Authorization.EFCore;
 using GeoAssets.Identity.Authorization.Models;
 using GeoAssets.Identity.Authorization.Repositories;
 using GeoAssets.Identity.Authorization.Services;
+using GeoAssets.Workflow.Hosting;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
@@ -684,8 +685,12 @@ public class IdentityRestApiExtensionsTests
                     app.Use(async (ctx, next) =>
                     {
                         if (ctx.Request.Headers.ContainsKey("X-Test-Authenticated"))
-                            ctx.User = new ClaimsPrincipal(new ClaimsIdentity(
-                                [new Claim(ClaimTypes.NameIdentifier, "test-user")], "TestScheme"));
+                        {
+                            List<Claim> claims = [new Claim(ClaimTypes.NameIdentifier, "test-user")];
+                            if (ctx.Request.Headers.TryGetValue("X-Test-Role", out var role))
+                                claims.Add(new Claim(ClaimTypes.Role, role.ToString()));
+                            ctx.User = new ClaimsPrincipal(new ClaimsIdentity(claims, "TestScheme"));
+                        }
                         await next();
                     });
                     app.UseRouting();
@@ -702,6 +707,14 @@ public class IdentityRestApiExtensionsTests
     {
         var client = server.CreateClient();
         client.DefaultRequestHeaders.Add("X-Test-Authenticated", "1");
+        return client;
+    }
+
+    /// <summary>An authenticated client holding the <c>GeoAssets.ServiceCaller</c> app role (XD01-518).</summary>
+    private static HttpClient ServiceCallerClient(TestServer server)
+    {
+        var client = AuthenticatedClient(server);
+        client.DefaultRequestHeaders.Add("X-Test-Role", GeoAuthorizationHandler.ServiceCallerAppRole);
         return client;
     }
 
@@ -1359,6 +1372,116 @@ public class IdentityRestApiExtensionsTests
 
         response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
         orgRepo.Added.Should().BeNull();
+    }
+
+    // ── XD01-518: a distributor's silo is provisioned with its kernel organization id ──
+
+    [Fact]
+    public async Task Organizations_Create_ServiceCallerWithAnId_CreatesTheOrganizationAndItsProjectWithThatId()
+    {
+        var kernelId = Guid.Parse("dac0be00-5d01-4bab-b499-8a9f000154d2");
+        var orgRepo = new FakeAdminOrganizationRepository(new Dictionary<Guid, Organization>(), new Dictionary<Guid, List<AppUser>>());
+        var projectRepo = new RecordingProjectRepository();
+        using var server = await BuildOrgServerAsync(orgRepo, new FakePermissionAuthorizationService("organizations:edit"), projectRepo);
+        using var client = ServiceCallerClient(server);
+
+        var response = await client.PostAsJsonAsync("/api/identity/organizations",
+            new OrganizationWriteDto("COELBA", "coelba", null, true, kernelId));
+
+        response.StatusCode.Should().Be(HttpStatusCode.Created);
+        response.Headers.Location!.ToString().Should().Be($"/api/identity/organizations/{kernelId}");
+        orgRepo.Added!.Id.Should().Be(kernelId);
+        projectRepo.Added.Should().ContainSingle().Which.OrganizationId.Should().Be(kernelId);
+    }
+
+    [Fact]
+    public async Task Organizations_Create_WithoutAnId_MintsANewOne_AsBefore()
+    {
+        var orgRepo = new FakeAdminOrganizationRepository(new Dictionary<Guid, Organization>(), new Dictionary<Guid, List<AppUser>>());
+        using var server = await BuildOrgServerAsync(
+            orgRepo, new FakePermissionAuthorizationService("organizations:edit"), new RecordingProjectRepository());
+        using var client = ServiceCallerClient(server);
+
+        var response = await client.PostAsJsonAsync("/api/identity/organizations",
+            new OrganizationWriteDto("COELBA", "coelba", null, true));
+
+        response.StatusCode.Should().Be(HttpStatusCode.Created);
+        orgRepo.Added!.Id.Should().NotBe(Guid.Empty);
+    }
+
+    [Fact]
+    public async Task Organizations_Create_AUserWithAnId_EvenWithOrganizationsEdit_Returns403_AndCreatesNothing()
+    {
+        // Non-leakage: organizations:edit (an administrator's) creates organizations, but never chooses their id.
+        var orgRepo = new FakeAdminOrganizationRepository(new Dictionary<Guid, Organization>(), new Dictionary<Guid, List<AppUser>>());
+        var projectRepo = new RecordingProjectRepository();
+        using var server = await BuildOrgServerAsync(orgRepo, new FakePermissionAuthorizationService("organizations:edit"), projectRepo);
+        using var client = AuthenticatedClient(server);
+
+        var response = await client.PostAsJsonAsync("/api/identity/organizations",
+            new OrganizationWriteDto("COELBA", "coelba", null, true, Guid.NewGuid()));
+
+        response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await ProblemCodeAsync(response)).Should().Be(IdentityRestApiExtensions.OrganizationIdNotAllowedProblemCode);
+        orgRepo.Added.Should().BeNull();
+        projectRepo.Added.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Organizations_Create_ServiceCallerWithTheEmptyId_Returns400()
+    {
+        var orgRepo = new FakeAdminOrganizationRepository(new Dictionary<Guid, Organization>(), new Dictionary<Guid, List<AppUser>>());
+        using var server = await BuildOrgServerAsync(orgRepo, new FakePermissionAuthorizationService("organizations:edit"));
+        using var client = ServiceCallerClient(server);
+
+        var response = await client.PostAsJsonAsync("/api/identity/organizations",
+            new OrganizationWriteDto("COELBA", "coelba", null, true, Guid.Empty));
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await ProblemCodeAsync(response)).Should().Be(IdentityRestApiExtensions.InvalidOrganizationIdProblemCode);
+        orgRepo.Added.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Organizations_Create_ServiceCallerWithAnExistingId_Returns409_AndLeavesItUnchanged()
+    {
+        var existing = NewOrganization();
+        var orgRepo = new FakeAdminOrganizationRepository(
+            new Dictionary<Guid, Organization> { [existing.Id] = existing }, new Dictionary<Guid, List<AppUser>>());
+        var projectRepo = new RecordingProjectRepository();
+        using var server = await BuildOrgServerAsync(orgRepo, new FakePermissionAuthorizationService("organizations:edit"), projectRepo);
+        using var client = ServiceCallerClient(server);
+
+        var response = await client.PostAsJsonAsync("/api/identity/organizations",
+            new OrganizationWriteDto("Other", "other", null, true, existing.Id));
+
+        response.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await ProblemCodeAsync(response)).Should().Be(IdentityRestApiExtensions.OrganizationConflictProblemCode);
+        orgRepo.Added.Should().BeNull();
+        projectRepo.Added.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Organizations_Update_IgnoresAnId_InTheBody()
+    {
+        var org = NewOrganization();
+        var orgRepo = new FakeAdminOrganizationRepository(
+            new Dictionary<Guid, Organization> { [org.Id] = org }, new Dictionary<Guid, List<AppUser>>());
+        using var server = await BuildOrgServerAsync(orgRepo, new FakePermissionAuthorizationService("organizations:edit"));
+        using var client = ServiceCallerClient(server);
+
+        var response = await client.PutAsJsonAsync($"/api/identity/organizations/{org.Id}",
+            new OrganizationWriteDto("Renamed", "renamed", null, true, Guid.NewGuid()));
+
+        response.StatusCode.Should().Be(HttpStatusCode.NoContent);
+        orgRepo.Added.Should().BeNull("an update never creates an organization, whatever id the body names");
+        org.Name.Should().Be("Renamed");
+    }
+
+    private static async Task<string?> ProblemCodeAsync(HttpResponseMessage response)
+    {
+        using var json = System.Text.Json.JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        return json.RootElement.TryGetProperty("code", out var code) ? code.GetString() : null;
     }
 
     [Fact]

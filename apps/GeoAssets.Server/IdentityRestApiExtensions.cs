@@ -1,5 +1,6 @@
 using GeoAssets.Identity.Authorization.EFCore;
 using GeoAssets.Identity.Authorization.Modules;
+using System.Security.Claims;
 using System.Text.Json;
 using GeoAssets.Core.Interfaces;
 using GeoAssets.Identity.Authorization.Models;
@@ -270,11 +271,15 @@ public static class IdentityRestApiExtensions
         }).RequireAuthorization("organizations:read");
 
         routes.MapPost($"{prefix}/organizations", async (
-            OrganizationWriteDto dto, IOrganizationRepository orgRepo, IProjectRepository projects, TimeProvider timeProvider) =>
+            OrganizationWriteDto dto, ClaimsPrincipal caller, IOrganizationRepository orgRepo, IProjectRepository projects,
+            TimeProvider timeProvider) =>
         {
+            if (dto.Id is { } requestedId && await RequestedOrganizationIdProblemAsync(requestedId, caller, orgRepo).ConfigureAwait(false) is { } problem)
+                return problem;
+
             var org = new Organization
             {
-                Id          = Guid.NewGuid(),
+                Id          = dto.Id ?? Guid.NewGuid(),
                 Name        = dto.Name,
                 Slug        = dto.Slug,
                 Description = dto.Description,
@@ -306,6 +311,44 @@ public static class IdentityRestApiExtensions
             return Results.NoContent();
         }).RequireAuthorization("organizations:edit");
     }
+
+    /// <summary>Problem code of an organization id a caller may not choose (<see cref="OrganizationWriteDto.Id"/>, XD01-518).</summary>
+    public const string OrganizationIdNotAllowedProblemCode = "organization.id-not-allowed";
+
+    /// <summary>Problem code of an empty requested organization id.</summary>
+    public const string InvalidOrganizationIdProblemCode = "organization.invalid-id";
+
+    /// <summary>Problem code of a requested organization id that already exists.</summary>
+    public const string OrganizationConflictProblemCode = "organization.conflict";
+
+    /// <summary>
+    /// Why an organization cannot be created with <paramref name="requestedId"/> (XD01-518, ADR-003 D4), or <c>null</c>: only a
+    /// <c>GeoAssets.ServiceCaller</c> chooses the id — provisioning a distributor's silo with its kernel id — never a user, even
+    /// an administrator (403); the empty id is refused (400), and so is an id that exists (409; the well-known
+    /// <c>GeoAssets Default</c> included).
+    /// </summary>
+    private static async Task<IResult?> RequestedOrganizationIdProblemAsync(
+        Guid requestedId, ClaimsPrincipal caller, IOrganizationRepository orgRepo)
+    {
+        if (!caller.IsInRole(GeoAuthorizationHandler.ServiceCallerAppRole))
+            return OrganizationProblem(StatusCodes.Status403Forbidden, OrganizationIdNotAllowedProblemCode,
+                "Only a service caller may choose an organization's id.");
+
+        if (requestedId == Guid.Empty)
+            return OrganizationProblem(StatusCodes.Status400BadRequest, InvalidOrganizationIdProblemCode,
+                "An organization's id cannot be empty.");
+
+        return await orgRepo.GetByIdAsync(requestedId).ConfigureAwait(false) is null
+            ? null
+            : OrganizationProblem(StatusCodes.Status409Conflict, OrganizationConflictProblemCode,
+                "An organization with this id already exists.");
+    }
+
+    private static IResult OrganizationProblem(int status, string code, string title) =>
+        Results.Problem(
+            statusCode: status,
+            title: title,
+            extensions: new Dictionary<string, object?>(StringComparer.Ordinal) { ["code"] = code });
 
     // ── Groups (XD01-128) ────────────────────────────────────────────────────
 
