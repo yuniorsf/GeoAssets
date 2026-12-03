@@ -1,0 +1,299 @@
+[
+  {
+    "SubjectId": "a0000000-0000-4000-8000-000000000526",
+    "Username": "kernel-admin",
+    "Password": "E2e-Passw0rd!",
+    "Claims": [
+      {
+        "Type": "oid",
+        "Value": "a0000000-0000-4000-8000-000000000526",
+        "ValueType": "string"
+      },
+      {
+        "Type": "tid",
+        "Value": "e2e00000-0000-4000-8000-000000000531",
+        "ValueType": "string"
+      },
+      {
+        "Type": "ver",
+        "Value": "2.0",
+        "ValueType": "string"
+      },
+      {
+        "Type": "name",
+        "Value": "Kernel Admin",
+        "ValueType": "string"
+      },
+      {
+        "Type": "preferred_username",
+        "Value": "kernel.admin@geoassets.test",
+        "ValueType": "string"
+      },
+      {
+        "Type": "email",
+        "Value": "kernel.admin@geoassets.test",
+        "ValueType": "string"
+      },
+      {
+        "Type": "scp",
+        "Value": "access_as_user",
+        "ValueType": "string"
+      },
+      {
+        "Type": "roles",
+        "Value": "Administrator",
+        "ValueType": "string"
+      }
+    ]
+  },
+  {
+    "SubjectId": "a1000000-0000-4000-8000-000000000526",
+    "Username": "cemar-operator",
+    "Password": "E2e-Passw0rd!",
+    "Claims": [
+      {
+        "Type": "oid",
+        "Value": "a1000000-0000-4000-8000-000000000526",
+        "ValueType": "string"
+      },
+      {
+        "Type": "tid",
+        "Value": "e2e00000-0000-4000-8000-000000000531",
+        "ValueType": "string"
+      },
+      {
+        "Type": "ver",
+        "Value": "2.0",
+        "ValueType": "string"
+      },
+      {
+        "Type": "name",
+        "Value": "CEMAR Operator",
+        "ValueType": "string"
+      },
+      {
+        "Type": "preferred_username",
+        "Value": "operator@cemar.test",
+        "ValueType": "string"
+      },
+      {
+        "Type": "email",
+        "Value": "operator@cemar.test",
+        "ValueType": "string"
+      },
+      {
+        "Type": "scp",
+        "Value": "access_as_user",
+        "ValueType": "string"
+      },
+      {
+        "Type": "roles",
+        "Value": "Supervisor",
+        "ValueType": "string"
+      },
+      {
+        "Type": "org_id",
+        "Value": "c0000000-0000-4000-8000-000000000526",
+        "ValueType": "string"
+      }
+    ]
+  },
+  {
+    "SubjectId": "a2000000-0000-4000-8000-000000000526",
+    "Username": "coelba-operator",
+    "Password": "E2e-Passw0rd!",
+    "Claims": [
+      {
+        "Type": "oid",
+        "Value": "a2000000-0000-4000-8000-000000000526",
+        "ValueType": "string"
+      },
+      {
+        "Type": "tid",
+        "Value": "e2e00000-0000-4000-8000-000000000531",
+        "ValueType": "string"
+      },
+      {
+        "Type": "ver",
+        "Value": "2.0",
+        "ValueType": "string"
+      },
+      {
+        "Type": "name",
+        "Value": "COELBA Operator",
+        "ValueType": "string"
+      },
+      {
+        "Type": "preferred_username",
+        "Value": "operator@coelba.test",
+        "ValueType": "string"
+      },
+      {
+        "Type": "email",
+        "Value": "operator@coelba.test",
+        "ValueType": "string"
+      },
+      {
+        "Type": "scp",
+        "Value": "access_as_user",
+        "ValueType": "string"
+      },
+      {
+        "Type": "roles",
+        "Value": "Supervisor",
+        "ValueType": "string"
+      },
+      {
+        "Type": "org_id",
+        "Value": "c1000000-0000-4000-8000-000000000526",
+        "ValueType": "string"
+      }
+    ]
+  },
+  {
+    "SubjectId": "a3000000-0000-4000-8000-000000000526",
+    "Username": "neutral-operator-reviewer",
+    "Password": "E2e-Passw0rd!",
+    "Claims": [
+      {
+        "Type": "oid",
+        "Value": "a3000000-0000-4000-8000-000000000526",
+        "ValueType": "string"
+      },
+      {
+        "Type": "tid",
+        "Value": "e2e00000-0000-4000-8000-000000000531",
+        "ValueType": "string"
+      },
+      {
+        "Type": "ver",
+        "Value": "2.0",
+        "ValueType": "string"
+      },
+      {
+        "Type": "name",
+        "Value": "NeutralOperator Reviewer",
+        "ValueType": "string"
+      },
+      {
+        "Type": "preferred_username",
+        "Value": "reviewer@neutral-operator.test",
+        "ValueType": "string"
+      },
+      {
+        "Type": "email",
+        "Value": "reviewer@neutral-operator.test",
+        "ValueType": "string"
+      },
+      {
+        "Type": "scp",
+        "Value": "access_as_user",
+        "ValueType": "string"
+      },
+      {
+        "Type": "roles",
+        "Value": "Supervisor",
+        "ValueType": "string"
+      },
+      {
+        "Type": "org_id",
+        "Value": "c2000000-0000-4000-8000-000000000526",
+        "ValueType": "string"
+      }
+    ]
+  },
+  {
+    "SubjectId": "a4000000-0000-4000-8000-000000000526",
+    "Username": "field-service-contractor",
+    "Password": "E2e-Passw0rd!",
+    "Claims": [
+      {
+        "Type": "oid",
+        "Value": "a4000000-0000-4000-8000-000000000526",
+        "ValueType": "string"
+      },
+      {
+        "Type": "tid",
+        "Value": "e2e00000-0000-4000-8000-000000000531",
+        "ValueType": "string"
+      },
+      {
+        "Type": "ver",
+        "Value": "2.0",
+        "ValueType": "string"
+      },
+      {
+        "Type": "name",
+        "Value": "FieldService Contractor",
+        "ValueType": "string"
+      },
+      {
+        "Type": "preferred_username",
+        "Value": "technician@contractor.test",
+        "ValueType": "string"
+      },
+      {
+        "Type": "email",
+        "Value": "technician@contractor.test",
+        "ValueType": "string"
+      },
+      {
+        "Type": "scp",
+        "Value": "access_as_user",
+        "ValueType": "string"
+      },
+      {
+        "Type": "roles",
+        "Value": "FieldTechnician",
+        "ValueType": "string"
+      },
+      {
+        "Type": "org_id",
+        "Value": "c3000000-0000-4000-8000-000000000526",
+        "ValueType": "string"
+      }
+    ]
+  },
+  {
+    "SubjectId": "a5000000-0000-4000-8000-000000000526",
+    "Username": "unauthorized-caller",
+    "Password": "E2e-Passw0rd!",
+    "Claims": [
+      {
+        "Type": "oid",
+        "Value": "a5000000-0000-4000-8000-000000000526",
+        "ValueType": "string"
+      },
+      {
+        "Type": "tid",
+        "Value": "e2e00000-0000-4000-8000-000000000531",
+        "ValueType": "string"
+      },
+      {
+        "Type": "ver",
+        "Value": "2.0",
+        "ValueType": "string"
+      },
+      {
+        "Type": "name",
+        "Value": "Unauthorized Caller",
+        "ValueType": "string"
+      },
+      {
+        "Type": "preferred_username",
+        "Value": "nobody@geoassets.test",
+        "ValueType": "string"
+      },
+      {
+        "Type": "email",
+        "Value": "nobody@geoassets.test",
+        "ValueType": "string"
+      },
+      {
+        "Type": "scp",
+        "Value": "access_as_user",
+        "ValueType": "string"
+      }
+    ]
+  }
+]

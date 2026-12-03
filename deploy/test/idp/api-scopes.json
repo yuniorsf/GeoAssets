@@ -1,0 +1,114 @@
+[
+  {
+    "Name": "api://11111111-0000-4000-8000-000000000526/access_as_user",
+    "UserClaims": [
+      "oid",
+      "tid",
+      "ver",
+      "name",
+      "preferred_username",
+      "email",
+      "roles",
+      "org_id",
+      "scp"
+    ]
+  },
+  {
+    "Name": "api://11111111-0000-4000-8000-000000000526/.default",
+    "UserClaims": [
+      "oid",
+      "tid",
+      "ver",
+      "name",
+      "preferred_username",
+      "email",
+      "roles",
+      "org_id",
+      "scp"
+    ]
+  },
+  {
+    "Name": "api://22222222-0000-4000-8000-000000000526/access_as_user",
+    "UserClaims": [
+      "oid",
+      "tid",
+      "ver",
+      "name",
+      "preferred_username",
+      "email",
+      "roles",
+      "org_id",
+      "scp"
+    ]
+  },
+  {
+    "Name": "api://22222222-0000-4000-8000-000000000526/.default",
+    "UserClaims": [
+      "oid",
+      "tid",
+      "ver",
+      "name",
+      "preferred_username",
+      "email",
+      "roles",
+      "org_id",
+      "scp"
+    ]
+  },
+  {
+    "Name": "api://33333333-0000-4000-8000-000000000526/access_as_user",
+    "UserClaims": [
+      "oid",
+      "tid",
+      "ver",
+      "name",
+      "preferred_username",
+      "email",
+      "roles",
+      "org_id",
+      "scp"
+    ]
+  },
+  {
+    "Name": "api://33333333-0000-4000-8000-000000000526/.default",
+    "UserClaims": [
+      "oid",
+      "tid",
+      "ver",
+      "name",
+      "preferred_username",
+      "email",
+      "roles",
+      "org_id",
+      "scp"
+    ]
+  },
+  {
+    "Name": "api://44444444-0000-4000-8000-000000000526/access_as_user",
+    "UserClaims": [
+      "oid",
+      "tid",
+      "ver",
+      "name",
+      "preferred_username",
+      "email",
+      "roles",
+      "org_id",
+      "scp"
+    ]
+  },
+  {
+    "Name": "api://44444444-0000-4000-8000-000000000526/.default",
+    "UserClaims": [
+      "oid",
+      "tid",
+      "ver",
+      "name",
+      "preferred_username",
+      "email",
+      "roles",
+      "org_id",
+      "scp"
+    ]
+  }
+]

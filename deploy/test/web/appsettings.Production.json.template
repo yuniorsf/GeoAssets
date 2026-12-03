@@ -1,0 +1,46 @@
+{
+  "AzureAdCiam": {
+    "Authority": "${GEOASSETS_CIAM_AUTHORITY}",
+    "ClientId": "${GEOASSETS_CIAM_CLIENT_ID}",
+    "KnownAuthorities": [ "${GEOASSETS_CIAM_KNOWN_AUTHORITY}" ]
+  },
+
+  "GeoAssetsServer": {
+    "BaseUrl": "${GEOASSETS_GATEWAY_URL}",
+    "ApiScope": "${GEOASSETS_API_SCOPE}",
+    "RouteScopes": [
+      { "PathPrefix": "/api/v/neutral-operator/", "Scope": "${GEOASSETS_NEUTRAL_OPERATOR_API_SCOPE}" }
+    ]
+  },
+
+  "Api": {
+    "BaseUrl": "${GEOASSETS_GATEWAY_URL}/api/geoassets"
+  },
+
+  "GeoAssetsIpBillingServer": {
+    "BaseUrl": "${GEOASSETS_IPBILLING_SERVER_URL}",
+    "ApiScope": "${GEOASSETS_IPBILLING_API_SCOPE}"
+  },
+
+  "ServiceOrders": {
+    "ApiBaseUrl": "${GEOASSETS_GATEWAY_URL}/api/workflow"
+  },
+
+  "Projects": {
+    "ApiBaseUrl": "${GEOASSETS_GATEWAY_URL}/api/projects"
+  },
+
+  "MapInterop": {
+    "RenderMode": "${GEOASSETS_MAP_RENDER_MODE}",
+    "MapLibre": {
+      "IconOrigins": [ "${GEOASSETS_MAP_ICON_ORIGINS}" ]
+    }
+  },
+
+  "Observability": {
+    "ExportEnabled": "${GEOASSETS_TELEMETRY_EXPORT}",
+    "AzureMonitor": {
+      "ConnectionString": "${GEOASSETS_APPINSIGHTS_CONNECTION_STRING}"
+    }
+  }
+}

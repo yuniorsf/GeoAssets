@@ -184,11 +184,13 @@ Create a dedicated test Compose file independent of `deploy/docker-compose.yaml`
 - Exposes non-colliding loopback ports (e.g., Gateway on `18090`, Web on `18081`, IdP on `18085`).
 - Includes `oidc-server-mock`, `postgis`, `redpanda`, `server`, `neutral-operator`, `fieldservice`, `gateway`, `web`, and an optional `observability` profile (`grafana/otel-lgtm`).
 
+**In place (XD01-531):** `deploy/docker-compose.test.yaml` + `deploy/test/` (README there): the kernel and two silos (`cemar.local`, `coelba.local`), NeutralOperator, FieldService, gateway, web, Redpanda and `oidc-server-mock` behind a TLS front with the Entra CIAM paths (personas of `OidcPersonas`, password grant for runners, the ServiceCaller app for the hosts). One-shot `migrate`/`seed` services apply every manual EF chain (rendered to SQL at image build) and deterministic seed data before the hosts start. `scripts/test-e2e.sh [--suite smoke|playwright|orders|all|<name>] [--no-build] [--keep] [--observability]` boots it with `up --wait`, runs the suite (`tests/e2e/suites/<name>.sh` for later tickets), collects logs into `TestResults/e2e/` on failure and always runs `down -v --remove-orphans` (unless `--keep`).
+
 ### Local Entry-Point Scripts
 Provide thin, repeatable scripts under `scripts/`:
 - `scripts/test-integration.sh [postgres|messaging|gateway|providers|serviceorder|observability|all] [dotnet test args...]` (in place, XD01-524; default `all`) — checks `docker info`, then runs Level A `dotnet test GeoAssets.sln` with `--filter "Category=Integration&SubCategory=<Suite>"` (`all`: `Category=Integration`) and `GEOASSETS_TESTCONTAINERS_REUSE=true` (unless already set), writes TRX to `TestResults/integration/` and exits with `dotnet test`'s code (2 = unknown suite, 3 = Docker unreachable). Extra arguments pass through, e.g. `scripts/test-integration.sh postgres -c Release --no-build`.
   With the reused container (XD01-525) a second run skips the container start and every template build; `GEOASSETS_TESTCONTAINERS_REUSE=false scripts/test-integration.sh` reproduces CI's ephemeral, cold behaviour.
-- `scripts/test-e2e.sh` — brings up `deploy/docker-compose.test.yaml`, runs `tests/e2e/` Playwright suite, collects traces on failure, and tears down cleanly (`docker compose down -v`).
+- `scripts/test-e2e.sh` (in place, XD01-531; smoke suite now, `tests/e2e/` Playwright from XD01-532) — brings up `deploy/docker-compose.test.yaml`, runs the suite, collects logs on failure, and tears down cleanly (`docker compose down -v --remove-orphans`). Exit codes: 0 green, 1 suite failed, 2 usage, 3 prerequisite missing, 4 build failed, 5 stack not healthy, 6 suite not present.
 - `scripts/test-perf.sh` — executes `tests/perf/` k6 rate-limit and spatial load scripts against the isolated test stack.
 
 ---

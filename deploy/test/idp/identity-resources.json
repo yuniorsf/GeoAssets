@@ -1,0 +1,27 @@
+[
+  {
+    "Name": "openid",
+    "ClaimTypes": [
+      "sub"
+    ]
+  },
+  {
+    "Name": "profile",
+    "ClaimTypes": [
+      "name",
+      "preferred_username",
+      "email",
+      "oid",
+      "tid",
+      "ver",
+      "roles",
+      "org_id"
+    ]
+  },
+  {
+    "Name": "email",
+    "ClaimTypes": [
+      "email"
+    ]
+  }
+]

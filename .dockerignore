@@ -15,6 +15,7 @@
 **/bin/
 **/obj/
 **/node_modules/
+**/TestResults/
 **/.vs/
 
 # Secrets & local environment files (never bake into image layers)
@@ -45,4 +46,8 @@ scripts/
 deploy/terraform/
 deploy/helm/
 deploy/otel/
+# The isolated test stack (XD01-531): its scripts, seed data and compose file are bind-mounted or read by Compose, never
+# baked into an image, so editing them never invalidates an app image's build.
+deploy/test/
+deploy/docker-compose.test.yaml
 *.md
