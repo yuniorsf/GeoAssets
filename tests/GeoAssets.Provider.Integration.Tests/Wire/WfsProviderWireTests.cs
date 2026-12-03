@@ -167,6 +167,7 @@ public sealed class WfsProviderWireTests : IAsyncDisposable
     public async Task AFaultOnGetCapabilities_FailsTheConnect_WithTheRawException_BeforeAnyGetFeature(string faultName, Type expected)
     {
         var fault = Enum.Parse<WireFault>(faultName);
+        _host.UseClientTimeoutFor(fault);
         Inject(fault, GetCapabilities(), "REQUEST=GetCapabilities", Capabilities, "text/xml; charset=utf-8");
 
         var connect = () => ConnectAsync();
@@ -193,6 +194,7 @@ public sealed class WfsProviderWireTests : IAsyncDisposable
     public async Task AFaultOnTheInitialGetFeature_FailsTheConnect_WithTheRawException(string faultName, Type expected)
     {
         var fault = Enum.Parse<WireFault>(faultName);
+        _host.UseClientTimeoutFor(fault);
         Inject(fault, GetFeature(), "REQUEST=GetFeature", Features, "application/json");
 
         var connect = () => ConnectAsync();
@@ -206,6 +208,7 @@ public sealed class WfsProviderWireTests : IAsyncDisposable
     public async Task AFaultOnAViewportGetFeature_ThrowsTheRawException(string faultName, Type expected)
     {
         var fault = Enum.Parse<WireFault>(faultName);
+        _host.UseClientTimeoutFor(fault);
         Inject(fault, GetFeature().WithParam("BBOX"), "BBOX=", Features, "application/json");
         var provider = await ConnectAsync();
 

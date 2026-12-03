@@ -51,6 +51,7 @@ public sealed class RestConfirmedWriteWireTests : IAsyncDisposable
         string faultName, FeatureWriteOutcome outcome, int? status, string? reason)
     {
         var fault = Enum.Parse<WireFault>(faultName);
+        _host.UseClientTimeoutFor(fault);
         _wire.Inject(fault, RestWireServer.Put("/features/p1"), $"PUT {RestWireServer.ApiPath}/features/p1 ", "{}");
         using var provider = await _host.ConnectRestAsync(_wire.ApiBase, Silo);
         await provider.GetByIdAsync("p1");

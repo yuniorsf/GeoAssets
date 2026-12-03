@@ -140,6 +140,7 @@ public sealed class RestProviderWireTests : IAsyncDisposable
     public async Task AFaultOnTheCatalogRead_FailsTheConnect_WithTheRawException_AndNoRetry(string faultName, Type expected, HttpStatusCode? status)
     {
         var fault = Enum.Parse<WireFault>(faultName);
+        _host.UseClientTimeoutFor(fault);
         _wire.Inject(fault, RestWireServer.Get("/features"), $"GET {RestWireServer.ApiPath}/features ",
             JsonSerializer.Serialize(new[] { RestWireServer.Pole("p1", "Pole 1") }, Core.Services.GeoJsonSerializer.Options));
 
@@ -161,6 +162,7 @@ public sealed class RestProviderWireTests : IAsyncDisposable
     public async Task AFaultOnTheSilosWriteAccess_ConnectsTheEntryReadOnly(string faultName)
     {
         var fault = Enum.Parse<WireFault>(faultName);
+        _host.UseClientTimeoutFor(fault);
         _wire.Inject(fault, RestWireServer.Get("/features/write-access"), $"GET {RestWireServer.ApiPath}/features/write-access ",
             JsonSerializer.Serialize(RestWireServer.FullAccess, Core.Services.GeoJsonSerializer.Options));
 
@@ -177,6 +179,7 @@ public sealed class RestProviderWireTests : IAsyncDisposable
     public async Task AFaultOnAReadById_AnswersTheHeldCopy_OrNull(string faultName)
     {
         var fault = Enum.Parse<WireFault>(faultName);
+        _host.UseClientTimeoutFor(fault);
         _wire.Inject(fault, RestWireServer.Get("/features/p?"), $"GET {RestWireServer.ApiPath}/features/p",
             JsonSerializer.Serialize(RestWireServer.Pole("p9", "Pole 9"), Core.Services.GeoJsonSerializer.Options));
         using var provider = await _host.ConnectRestAsync(_wire.ApiBase);
@@ -205,6 +208,7 @@ public sealed class RestProviderWireTests : IAsyncDisposable
     public async Task AFaultOnAViewportPage_ThrowsTheRawException(string faultName, Type expected)
     {
         var fault = Enum.Parse<WireFault>(faultName);
+        _host.UseClientTimeoutFor(fault);
         _wire.Inject(fault, RestWireServer.Get("/features/bounds"), $"GET {RestWireServer.ApiPath}/features/bounds",
             JsonSerializer.Serialize(new[] { RestWireServer.Pole("p1", "Pole 1") }, Core.Services.GeoJsonSerializer.Options));
         using var provider = await _host.ConnectRestAsync(_wire.ApiBase);
