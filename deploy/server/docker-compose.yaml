@@ -132,7 +132,7 @@ services:
 
   # XD01-536: one-shot — creates the geoassets_ipbilling database in this stack's Postgres when it does not exist yet (the
   # data volume is external and long-lived, so an init script would never run on it). Tables come from the manual
-  # IpBillingDbContext migration, see README.md "IP billing (GeoAssets.IpBilling.Server)".
+  # IpBillingDbContext and ServiceOrderDbContext migrations (XD01-538), see README.md "IP billing (GeoAssets.IpBilling.Server)".
   ipbilling-server-db:
     image: postgis/postgis:16-3.5@sha256:94146ac37bc61e2322f88016056c5920729cb8c64c8542ed590af8fc2abdac07
     environment:

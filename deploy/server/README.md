@@ -124,9 +124,11 @@ these variables the container still starts and stays healthy (`/healthz` 200, `/
 and the gateway starts whatever its state. With model (b), list `IPBILLING_API_CLIENT_ID` in the kernel's
 `AzureAdCiam__AdditionalAudiences__0` too ([Token audiences](#token-audiences-of-the-vertical-hosts-xd01-390)).
 
-It does **not** migrate at startup. After the first `up` (the database exists from then on), apply `IpBillingDbContext`
-by hand, from the repo root — the migrations live in the host's own `Migrations/`, and there is no design-time factory:
-`dotnet ef` builds the host and `--connection` replaces its `ConnectionStrings:IpBilling` (or set
+It does **not** migrate at startup. After the first `up` (the database exists from then on), apply its two migration
+chains by hand, from the repo root, in this order — first `IpBillingDbContext`, then the workflow chassis'
+`ServiceOrderDbContext` (XD01-538: this host's own chain, baseline `InitialIpBillingServiceOrderIsolation`, with the
+service-order tables' triggers and row-level security policies). Both live in the host's own `Migrations/`, and there is
+no design-time factory: `dotnet ef` builds the host and `--connection` replaces its `ConnectionStrings:IpBilling` (or set
 `ConnectionStrings__IpBilling` in the shell instead):
 
 ```bash
@@ -135,12 +137,20 @@ dotnet ef database update \
   --startup-project apps/GeoAssets.IpBilling.Server \
   --context IpBillingDbContext \
   --connection "Host=localhost;Port=5433;Database=geoassets_ipbilling;Username=postgres;Password=<POSTGRES_PASSWORD from .env>"
+
+dotnet ef database update \
+  --project apps/GeoAssets.IpBilling.Server \
+  --startup-project apps/GeoAssets.IpBilling.Server \
+  --context ServiceOrderDbContext \
+  --connection "Host=localhost;Port=5433;Database=geoassets_ipbilling;Username=postgres;Password=<POSTGRES_PASSWORD from .env>"
 ```
 
-Until then município reads and the grant-sync dispatcher log missing-table errors (the dispatcher retries every
-`GrantSync__PollInterval`; the host stays up). The host also registers the workflow chassis' `ServiceOrderDbContext` over
-the same database, but no `ServiceOrderDbContext` migration chain targets it (`apps/GeoAssets.IpBilling.Server/Migrations`
-holds only `IpBillingDbContext`'s), so the IP-billing service-order routes have no tables there yet.
+Neither chain references the other's tables (no foreign key or SQL object crosses them), so the order is a convention —
+the IP-billing chain is the older one, already applied on existing databases — and either can be re-run alone. Both record
+their migrations in the default `public."__EFMigrationsHistory"` under distinct migration ids, as the kernel's contexts do
+on its database. Until they are applied, município reads and the grant-sync dispatcher log missing-table errors (the
+dispatcher retries every `GrantSync__PollInterval`; the host stays up), and the levantamento, fiscalização and ofício
+service-order routes fail.
 
 ## PMTiles and COG tile sources (XD01-459)
 
