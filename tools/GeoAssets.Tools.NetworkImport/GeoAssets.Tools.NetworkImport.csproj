@@ -23,6 +23,8 @@
     <ProjectReference Include="..\..\core\GeoAssets.Ingestion\GeoAssets.Ingestion.csproj" />
     <ProjectReference Include="..\..\providers\GeoAssets.Ingestion.Shapefile\GeoAssets.Ingestion.Shapefile.csproj" />
     <ProjectReference Include="..\..\providers\GeoAssets.Ingestion.Proj\GeoAssets.Ingestion.Proj.csproj" />
+    <!-- XD01-455: the bdgd profile's File Geodatabase inventory and source (GDAL through GeoAssets.Provider.Gdal). -->
+    <ProjectReference Include="..\..\providers\GeoAssets.Ingestion.FileGeodatabase\GeoAssets.Ingestion.FileGeodatabase.csproj" />
     <!-- XD01-466: the plan verb's export option writes the plan as FlatGeobuf/GeoParquet with the GDAL plugin's IVectorFileWriter
          (statically referenced, like Ingestion.Proj's GDAL; this host never reads a plugin directory). -->
     <ProjectReference Include="..\..\providers\GeoAssets.Provider.Gdal\GeoAssets.Provider.Gdal.csproj" />

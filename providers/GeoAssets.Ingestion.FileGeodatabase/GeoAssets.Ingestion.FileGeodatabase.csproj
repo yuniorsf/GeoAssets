@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- XD01-455: File Geodatabase adapter of the network import pipeline (ANEEL's BDGD): delivery inventory (layers by
+       name, join tables, geometry sanity against the service area, the SIRGAS 2000 / UTM working CRS) and a streaming
+       record reader that reprojects to that working CRS and joins the small code/circuit tables. Its GDAL bindings,
+       native runtime and the one GdalBase.ConfigureAll() come from GeoAssets.Provider.Gdal, the single native GDAL
+       boundary (ADR-002 D5): every entry point configures GDAL through GdalNativeInitializer. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>GeoAssets.Ingestion.FileGeodatabase</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="GeoAssets.Ingestion.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\core\GeoAssets.Ingestion\GeoAssets.Ingestion.csproj" />
+    <ProjectReference Include="..\GeoAssets.Provider.Gdal\GeoAssets.Provider.Gdal.csproj" />
+  </ItemGroup>
+
+</Project>

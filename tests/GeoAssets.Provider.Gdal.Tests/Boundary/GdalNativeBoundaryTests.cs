@@ -25,6 +25,7 @@ public sealed partial class GdalNativeBoundaryTests
     [
         "apps/GeoAssets.FieldService.Server/GeoAssets.FieldService.Server.csproj",
         "providers/GeoAssets.Ingestion.Proj/GeoAssets.Ingestion.Proj.csproj",
+        "providers/GeoAssets.Ingestion.FileGeodatabase/GeoAssets.Ingestion.FileGeodatabase.csproj",
         "tools/GeoAssets.Tools.NetworkImport/GeoAssets.Tools.NetworkImport.csproj",
         "tests/GeoAssets.Provider.Gdal.Tests/GeoAssets.Provider.Gdal.Tests.csproj",
     ];

@@ -1,4 +1,5 @@
 using GeoAssets.Ingestion.Model;
+using GeoAssets.Ingestion.Sources;
 
 namespace GeoAssets.Ingestion.Profiles;
 
@@ -18,4 +19,10 @@ public interface ISourceProfile
     IReadOnlyDictionary<string, string> FallbackFieldAliases(string layer);
 
     ILayerMapper MapperFor(string layer);
+
+    /// <summary>XD01-455: the container format of the profile's deliveries.</summary>
+    DeliveryFormat Format => DeliveryFormat.Shapefile;
+
+    /// <summary>XD01-455: the polygon layer whose extent bounds every other layer (a container's sanity check), if any.</summary>
+    string? AreaLayer => null;
 }

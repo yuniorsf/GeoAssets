@@ -279,14 +279,14 @@ public sealed class ImportPipelineGroupAnchorTests
     }
 
     [Fact]
-    public async Task Run_ReferencesByMethod_AlwaysHasKeySnapAndAnchor()
+    public async Task Run_ReferencesByMethod_AlwaysHasKeySnapAnchorAndNode()
     {
         var scenario = NewScenario();
         scenario.AddPole(scenario.AddLayer("POLES"), 100, 0, 0);
 
         var report = await scenario.RunAsync(cancellationToken: CancellationToken.None);
 
-        report.ReferencesByMethod.Keys.Should().BeEquivalentTo(["key", "snap", "anchor"]);
+        report.ReferencesByMethod.Keys.Should().BeEquivalentTo(["key", "snap", "anchor", "node"]);
         report.ReferencesByMethod.Values.Should().OnlyContain(v => v == 0);
     }
 

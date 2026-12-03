@@ -15,6 +15,7 @@ internal static class ImportReportBuilder
             ElementsByAssetClass = new Dictionary<string, long>(statistics.ElementsByAssetClass, StringComparer.Ordinal),
             ReferencesByMethod = new Dictionary<string, long>(statistics.ReferencesByMethod, StringComparer.Ordinal),
             UnresolvedReferences = statistics.UnresolvedReferences,
+            NodeTerminals = statistics.NodeTerminals,
             IssueCounts = new Dictionary<string, long>(issues.Counts, StringComparer.Ordinal),
             IssueSamples = [.. issues.Samples],
             ChunksWritten = chunks.ChunksWritten,

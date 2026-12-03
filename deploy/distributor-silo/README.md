@@ -467,6 +467,44 @@ Import the other regions one `--regions` value at a time, each with its own `--i
 After the last import, calibrate the silo's tiles and apply the result: see **Apply a calibration** and **When to
 calibrate again** under [From the silo's own tiles](#from-the-silos-own-tiles-xd01-482-xd01-483-xd01-484).
 
+### ANEEL's BDGD (`--profile bdgd`, XD01-455)
+
+The BDGD is ANEEL's open, regulated network database: one Esri File Geodatabase (`.gdb` folder) per distributor and
+year, the same layout for every company. `--root` is the `.gdb` itself or a folder holding exactly one; the delivery
+has a single region (no `--regions`). The CLI reads it through GDAL (`GeoAssets.Ingestion.FileGeodatabase`, statically
+linked like the PROJ transformer), so it runs where the MaxRev GDAL runtime exists (macOS, Linux).
+
+```bash
+GDB=~/geoassets-import/bdgd/cepisa-2025/Equatorial_PI_38_2025-12-31_V11_20260821-0952.gdb
+$NI inventory --root "$GDB" --profile bdgd --out "$OUT/inventory"
+$NI plan --root "$GDB" --profile bdgd --scope-prefix cepisa-bdgd --out "$OUT/plan"
+```
+
+- **Layers.** `PONNOT` (structures: `POS` poles, `TOR` towers, the rest geographic points), `SSDBT`/`SSDMT`/`SSDAT`
+  (LV/MV/HV segments), `UNSEMT` (switches; `TIP_UNID` 29, 30, 53 breakers, 32 reclosers), `UNREMT` (regulators),
+  `UNCRMT` (capacitor banks) and `UNTRMT` (transformers). A layer or join table that is missing is a `missing-layer`
+  warning. Consumers, `RAMLIG`, `PIP` and the substation interiors are not imported.
+- **Working CRS.** The `.gdb` is SIRGAS 2000 lon/lat (EPSG:4674); the source reprojects to SIRGAS 2000 / UTM in the zone
+  of the delivery's centre (`inventory.json`'s `crsWkt`; CEPISA: zone 23S, EPSG:31983), so snapping tolerances are in
+  metres. Every layer's extent must lie inside the service area (`ARAT`) plus 0.1°, else it is `corrupt-geometry` and
+  unusable.
+- **Topology is node-branch.** A `PAC` is an electrical node, `PN_CON` the structure. Segment ends resolve to their
+  structure by `PN_CON_1/2` (`resolution=key`); equipment has no `PN_CON`, so each of its terminals (`PAC_1`, `PAC_2`,
+  transformers also `PAC_3`) resolves to the structure that carries that node (`resolution=node`): the one every
+  segment on the node names, else the structure under the equipment's point. Every `connected-to` edge carries the PAC
+  as `node`, so a switch or a transformer is a branch between two nodes on one pole. A node only one element touches is
+  a `dangling-node` warning; one claimed by several structures is `ambiguous-node` and its terminals snap instead. The
+  synthetic PACs of the LV connection branches (`COD_ID` ending in `_C`) are ignored: those segments connect by
+  `PN_CON` only. LV segments snap within 3.5 m (they are drawn 1.5–3 m off their pole), and segment ends are matched to
+  the nearer line end, since some are digitized in reverse. LV segments are fed (`feeds`) by their `UNI_TR_MT`
+  transformer.
+- **Attributes and codes.** Every field is kept but the energy and loss columns (`ENE_*`, `ENES_*`, `ENET_*`,
+  `PERD_*`). The circuit is joined as `CTMT.TEN_NOM`, `CTMT.NOME`, `CTMT.SUB`, `CTMT.PAC_INI` (HV: `CTAT.TEN_NOM`,
+  `CTAT.NOME`) — segments carry no voltage of their own. The code domains are not in the `.gdb`: the profile embeds the
+  manual's Annex II, and each coded field (`TIP_PN`, `ESTR`, `MAT`, `ALT`, `ESF`, `FAS_CON*`, `TIP_UNID`, `P_N_OPE`, the
+  joined `TEN_NOM`) gets a `<field>.label` beside its raw code.
+- **Licence.** ODbL 1.0: credit ANEEL. Internal use is fine; share-alike applies to a public derived database.
+
 ## View the network: WMS (QGIS) and the map
 
 Every imported feature belongs to the company's organization, and a caller sees only its organization's features plus
@@ -599,7 +637,7 @@ docker compose -f deploy/server/docker-compose.yaml up -d --no-deps gateway
 |---|---|---|---|---|
 | COELBA (Neoenergia) | `coelba` | 8180 | `coelba.local` | `neoenergia-gse` |
 | CEMAR (Equatorial Maranhão) | `cemar` | 8181 | `cemar.local` | `equatorial-qgis-municipal` (XD01-450; one region per municipality, e.g. `--regions shapes-Paco-do-Lumiar`) |
-| CEPISA (Equatorial Piauí) | `cepisa` | 8182 | `cepisa.local` | Run `inventory` against an existing profile first. A delivery no profile fits needs a new profile in `plugins/ingestion/GeoAssets.Ingestion.Profiles` (a code change; the silo stays as is). |
+| CEPISA (Equatorial Piauí) | `cepisa` | 8182 | `cepisa.local` | `bdgd` (XD01-455; ANEEL's BDGD `.gdb`, see [ANEEL's BDGD](#aneels-bdgd---profile-bdgd-xd01-455)). A company delivery no profile fits needs a new profile in `plugins/ingestion/GeoAssets.Ingestion.Profiles` (a code change; the silo stays as is). |
 
 `up` without `--build` reuses the image the first silo built (`geoassets-server-silo:local`). Rebuild with `--build`
 after pulling kernel changes, then re-run `provision-database.sh` for every company before restarting the silos.

@@ -3,7 +3,9 @@
   <!-- Built-in source profiles of the network import pipeline. neoenergia-gse: COELBA's GSE (NEOSDE) export —
        geographic points, MV installations, MV/LV/HV segments, keyed topology (PG + local node).
        equatorial-qgis-municipal: CEMAR's municipal QGIS extracts — poles, transformers, MV/LV segments, snapped topology
-       and LV circuits anchored to their transformer. -->
+       and LV circuits anchored to their transformer.
+       bdgd (XD01-455): ANEEL's BDGD File Geodatabase — structures, MV/LV/HV segments and MV equipment, node-branch
+       topology through the PAC electrical nodes, code domains from the manual's Annex II. -->
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
@@ -17,6 +19,7 @@
 
   <ItemGroup>
     <EmbeddedResource Include="NeoenergiaGse\coelba-field-aliases.json" LogicalName="GeoAssets.Ingestion.Profiles.NeoenergiaGse.coelba-field-aliases.json" />
+    <EmbeddedResource Include="Bdgd\bdgd-domains.json" LogicalName="GeoAssets.Ingestion.Profiles.Bdgd.bdgd-domains.json" />
   </ItemGroup>
 
   <ItemGroup>

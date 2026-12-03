@@ -14,6 +14,11 @@ namespace GeoAssets.Ingestion.Model;
 /// within the declaring layer's snap tolerance, on a node of the group — the Start/End snap points (or geometry
 /// endpoints) of every element declaring the same <see cref="GroupKey"/>. <see cref="TargetKey"/> is ignored.
 /// </para>
+/// <para>
+/// XD01-455: a <see cref="NodeKey"/> names the electrical node the reference ends on (a BDGD <c>PAC</c>); the node
+/// resolves to the structure that carries it, and the edge's <c>node</c> metadata is <see cref="NodeKey"/> when set,
+/// else <see cref="LocalNode"/>.
+/// </para>
 /// </summary>
 public sealed record ElementReference(
     ReferenceRole Role,
@@ -22,4 +27,5 @@ public sealed record ElementReference(
     int? LocalNode = null,
     Point? SnapPoint = null,
     string? Qualifier = null,
-    string? GroupKey = null);
+    string? GroupKey = null,
+    string? NodeKey = null);

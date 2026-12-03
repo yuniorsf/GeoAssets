@@ -266,6 +266,7 @@ EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "GeoAssets.Testing.Oidc", "tests\GeoAssets.Testing.Oidc\GeoAssets.Testing.Oidc.csproj", "{8C90A030-742E-4C4F-9AEF-A48B40F8869B}"
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "GeoAssets.Provider.Integration.Tests", "tests\GeoAssets.Provider.Integration.Tests\GeoAssets.Provider.Integration.Tests.csproj", "{6C23C9AF-405C-421C-983A-D821A54A7C52}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "GeoAssets.Ingestion.FileGeodatabase", "providers\GeoAssets.Ingestion.FileGeodatabase\GeoAssets.Ingestion.FileGeodatabase.csproj", "{0920D3C9-DC4B-460F-AD48-E0705E6F60F8}"
 EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
@@ -1693,6 +1694,18 @@ Global
 		{6C23C9AF-405C-421C-983A-D821A54A7C52}.Release|x64.Build.0 = Release|Any CPU
 		{6C23C9AF-405C-421C-983A-D821A54A7C52}.Release|x86.ActiveCfg = Release|Any CPU
 		{6C23C9AF-405C-421C-983A-D821A54A7C52}.Release|x86.Build.0 = Release|Any CPU
+		{0920D3C9-DC4B-460F-AD48-E0705E6F60F8}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{0920D3C9-DC4B-460F-AD48-E0705E6F60F8}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{0920D3C9-DC4B-460F-AD48-E0705E6F60F8}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{0920D3C9-DC4B-460F-AD48-E0705E6F60F8}.Debug|x64.Build.0 = Debug|Any CPU
+		{0920D3C9-DC4B-460F-AD48-E0705E6F60F8}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{0920D3C9-DC4B-460F-AD48-E0705E6F60F8}.Debug|x86.Build.0 = Debug|Any CPU
+		{0920D3C9-DC4B-460F-AD48-E0705E6F60F8}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{0920D3C9-DC4B-460F-AD48-E0705E6F60F8}.Release|Any CPU.Build.0 = Release|Any CPU
+		{0920D3C9-DC4B-460F-AD48-E0705E6F60F8}.Release|x64.ActiveCfg = Release|Any CPU
+		{0920D3C9-DC4B-460F-AD48-E0705E6F60F8}.Release|x64.Build.0 = Release|Any CPU
+		{0920D3C9-DC4B-460F-AD48-E0705E6F60F8}.Release|x86.ActiveCfg = Release|Any CPU
+		{0920D3C9-DC4B-460F-AD48-E0705E6F60F8}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
@@ -1819,5 +1832,6 @@ Global
 		{D9B484DD-D8AC-4A6D-8CE0-BC188DB2C8BD} = {CCD3B5E8-ACE5-4F68-9F12-661D411D8BEB}
 		{8C90A030-742E-4C4F-9AEF-A48B40F8869B} = {CCD3B5E8-ACE5-4F68-9F12-661D411D8BEB}
 		{6C23C9AF-405C-421C-983A-D821A54A7C52} = {CCD3B5E8-ACE5-4F68-9F12-661D411D8BEB}
+		{0920D3C9-DC4B-460F-AD48-E0705E6F60F8} = {D9007A03-FD03-1159-6598-E081D0A1BEBA}
 	EndGlobalSection
 EndGlobal

@@ -7,7 +7,8 @@ namespace GeoAssets.Ingestion.Resolution;
 /// <summary>
 /// Resolves every reference of an element through the resolver chain, counting each by method; a reference no
 /// resolver answers is counted unresolved and reported as <see cref="ImportIssueCodes.DanglingReference"/> (warning),
-/// except group-anchor references, whose outcome <see cref="AnchorReferenceResolver"/> reports once per group.
+/// except group-anchor references, whose outcome <see cref="AnchorReferenceResolver"/> reports once per group. References
+/// carrying a <see cref="ElementReference.NodeKey"/> are counted as node terminals (XD01-455).
 /// </summary>
 internal sealed class ElementReferenceResolver(IReferenceResolver resolver, ImportStatistics statistics, IssueLog issues)
 {
@@ -21,6 +22,11 @@ internal sealed class ElementReferenceResolver(IReferenceResolver resolver, Impo
         var resolved = new List<ResolvedReference>(element.References.Count);
         foreach (var reference in element.References)
         {
+            if (!string.IsNullOrWhiteSpace(reference.NodeKey))
+            {
+                statistics.CountNodeTerminal();
+            }
+
             var result = resolver.Resolve(reference, declaringLayer);
             if (result is null)
             {

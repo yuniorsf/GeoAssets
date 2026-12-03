@@ -4,7 +4,6 @@ using GeoAssets.Core.VectorFiles;
 using GeoAssets.Ingestion.Pipeline;
 using GeoAssets.Ingestion.Profiles;
 using GeoAssets.Ingestion.Proj;
-using GeoAssets.Ingestion.Shapefile;
 using GeoAssets.Ingestion.Sources;
 using GeoAssets.Provider.Gdal.VectorFiles;
 
@@ -16,7 +15,8 @@ namespace GeoAssets.Tools.NetworkImport;
 /// <see cref="FeatureImportLimits.MaxChunkSize"/>. <c>plan --export</c> then streams <c>features.ndjson</c> into
 /// <c>features.fgb</c> or <c>features.parquet</c> through <see cref="NetworkImportDependencies.VectorFileWriter"/>
 /// (XD01-466), or into the PMTiles archive <c>features.pmtiles</c> — one MVT layer per asset class — through
-/// <see cref="NetworkImportDependencies.VectorTileArchiveWriter"/> (XD01-472).
+/// <see cref="NetworkImportDependencies.VectorTileArchiveWriter"/> (XD01-472). The delivery is read with the adapters of
+/// the profile's format (<see cref="DeliveryAdapters"/>, XD01-455).
 /// </summary>
 internal sealed class PipelineCommand(NetworkImportOptions options, NetworkImportDependencies dependencies, TextWriter stdout)
 {
@@ -96,9 +96,10 @@ internal sealed class PipelineCommand(NetworkImportOptions options, NetworkImpor
         var profile = NetworkImportInputs.Profile(options.Profile);
         var root = NetworkImportInputs.Root(options.Root);
         var projData = NetworkImportInputs.ProjDataDirectory(options.ProjDataDirectory);
-        var inventory = await new ShapefileDeliveryInventory().InspectAsync(root, profile, cancellationToken).ConfigureAwait(false);
+        var (deliveryInventory, source) = DeliveryAdapters.For(profile);
+        var inventory = await deliveryInventory.InspectAsync(root, profile, cancellationToken).ConfigureAwait(false);
         Directory.CreateDirectory(options.OutputDirectory);
-        var pipeline = new ImportPipeline(new ShapefileFeatureSource(), new ProjCoordinateTransformerFactory(new ProjOptions(projData)));
+        var pipeline = new ImportPipeline(source, new ProjCoordinateTransformerFactory(new ProjOptions(projData)));
         return (profile, inventory, pipeline);
     }
 

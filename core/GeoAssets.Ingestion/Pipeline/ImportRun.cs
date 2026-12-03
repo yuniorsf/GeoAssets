@@ -61,7 +61,7 @@ internal sealed class ImportRun(IFeatureSource source, ICoordinateTransformerFac
         new(
             registry,
             new ElementShapeValidator(request.Profile.AssetClasses),
-            new ElementReferenceResolver(ReferenceResolverChain.KeySnapAnchor(index, _issues), _statistics, _issues),
+            new ElementReferenceResolver(ReferenceResolverChain.KeyNodeSnapAnchor(index, request.Profile.Id, _issues), _statistics, _issues),
             [new EndpointDistanceRule(index), new SelfLoopRule()],
             topology,
             new GeoFeatureProjector(request.Profile.Id, request.OrganizationId, sink),

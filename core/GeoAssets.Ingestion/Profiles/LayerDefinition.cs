@@ -12,6 +12,12 @@ namespace GeoAssets.Ingestion.Profiles;
 /// namespace, and <see cref="CollectsGroupAnchors"/> makes pass 1 read the layer's group-anchor references to build each
 /// group's nodes (see <see cref="ElementReference.GroupKey"/>). <see cref="ProcessingOrder"/> orders pass 2 (lower
 /// first); duplicates of an element's key across regions keep the first one read.
+/// <para>
+/// XD01-455: <see cref="CollectsNodes"/> makes pass 1 count the layer's <see cref="ElementReference.NodeKey"/>
+/// references as owners of (votes for) their electrical nodes; <see cref="MatchEndpointsByProximity"/> makes the
+/// endpoint-distance check measure a Start/End target from the nearer line end (for segments digitized in reverse);
+/// <see cref="Joins"/> are tables a container source joins onto the layer's records.
+/// </para>
 /// </summary>
 public sealed record LayerDefinition
 {
@@ -28,4 +34,7 @@ public sealed record LayerDefinition
     public double DrawingOffsetY { get; init; }
     public double MaxEndpointDistanceMeters { get; init; } = 5.0;
     public int ProcessingOrder { get; init; }
+    public bool CollectsNodes { get; init; }
+    public bool MatchEndpointsByProximity { get; init; }
+    public IReadOnlyList<TableJoin> Joins { get; init; } = [];
 }

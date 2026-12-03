@@ -9,7 +9,8 @@ namespace GeoAssets.Ingestion.Projection;
 /// Builds the <see cref="TopoEdge"/> of a resolved reference (weight 1, metadata <c>resolution</c> and, for snaps and
 /// anchors, <c>distance</c>): Start/End → <c>connected-to</c> with <c>terminal</c> and <c>node</c>; Location →
 /// <c>mounted-on</c>; Connection → <c>connected-to</c> with <c>node</c>; MemberOf → <c>member-of</c> with
-/// <c>group</c>; FedBy → <c>feeds</c>, owned by the target and pointing back at the declaring element.
+/// <c>group</c>; FedBy → <c>feeds</c>, owned by the target and pointing back at the declaring element. The <c>node</c> is
+/// the reference's electrical node key when it has one, else its local node (XD01-455).
 /// </summary>
 internal static class TopologyEdgeFactory
 {
@@ -32,14 +33,14 @@ internal static class TopologyEdgeFactory
         {
             case ReferenceRole.Start:
                 edge.Metadata["terminal"] = "1";
-                AddNode(edge, reference.LocalNode);
+                AddNode(edge, reference);
                 break;
             case ReferenceRole.End:
                 edge.Metadata["terminal"] = "2";
-                AddNode(edge, reference.LocalNode);
+                AddNode(edge, reference);
                 break;
             case ReferenceRole.Connection:
-                AddNode(edge, reference.LocalNode);
+                AddNode(edge, reference);
                 break;
             case ReferenceRole.MemberOf when reference.Qualifier is not null:
                 edge.Metadata["group"] = reference.Qualifier;
@@ -66,9 +67,13 @@ internal static class TopologyEdgeFactory
         return edge;
     }
 
-    private static void AddNode(TopoEdge edge, int? localNode)
+    private static void AddNode(TopoEdge edge, ElementReference reference)
     {
-        if (localNode is { } node)
+        if (!string.IsNullOrWhiteSpace(reference.NodeKey))
+        {
+            edge.Metadata["node"] = reference.NodeKey.Trim();
+        }
+        else if (reference.LocalNode is { } node)
         {
             edge.Metadata["node"] = node.ToString(CultureInfo.InvariantCulture);
         }
