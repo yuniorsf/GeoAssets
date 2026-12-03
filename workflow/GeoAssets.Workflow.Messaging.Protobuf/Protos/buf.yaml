@@ -1,17 +1,26 @@
-# XD01-528: the cross-host Protobuf contracts (geoassets/messaging/v1) as a buf module, so CI (Stage 2, XD01-535) can refuse a
-# change that breaks a consumer built from an earlier commit. Run from the repository root (buf ≥ 1.32, v2 config):
+# XD01-528: the cross-host Protobuf contracts (geoassets/messaging/v1) as a buf module, so CI can refuse a change that breaks a
+# consumer built from an earlier commit. XD01-559: Stage 1 (.github/workflows/dotnet.yml, job protobuf-contracts) runs
+# `buf lint` and `buf breaking` with a pinned buf on every PR (against develop's tip) and push (against HEAD~1). Run from the
+# repository root (buf ≥ 1.32, v2 config; CI pins 1.75.0 — install it as in docs/testing/integration-testing-strategy.md, Layer 2):
 #
 #   git fetch origin develop
+#   buf lint workflow/GeoAssets.Workflow.Messaging.Protobuf/Protos
 #   buf breaking workflow/GeoAssets.Workflow.Messaging.Protobuf/Protos \
 #     --against '.git#ref=refs/remotes/origin/develop,subdir=workflow/GeoAssets.Workflow.Messaging.Protobuf/Protos'
 #
 # (locally, with a develop branch checked out: --against '.git#branch=develop,subdir=…'). WIRE_JSON: the binary wire and the
 # JSON mapping must stay compatible — no renumbered, retyped or deleted-but-unreserved field, no changed label or enum
-# number; renaming a field is allowed on the wire but not in JSON. buf is not needed for the local suite: the same contracts are
-# pinned without it by tests/GeoAssets.Workflow.Messaging.Protobuf.Tests/Contracts (Category=Contract, SubCategory=Messaging).
+# number; renaming a field is allowed on the wire but not in JSON. The hosts exchange binary only (application/x-protobuf), so
+# WIRE would suffice today; WIRE_JSON additionally refuses renames (json_name changes), keeping the JSON mapping usable by
+# tooling and logs at the cost of reserving a field instead of renaming it. A field deleted with `reserved <number>;` and
+# `reserved "<name>";` passes. buf is not needed for the local suite: the same contracts are pinned without it by
+# tests/GeoAssets.Workflow.Messaging.Protobuf.Tests/Contracts (Category=Contract, SubCategory=Messaging).
 version: v2
 modules:
   - path: .
+lint:
+  use:
+    - STANDARD
 breaking:
   use:
     - WIRE_JSON
