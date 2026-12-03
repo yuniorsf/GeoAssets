@@ -89,7 +89,7 @@ internal sealed class StubKernel : IAsyncDisposable
                     else
                     {
                         services.AddGeoAssetsAuthentication(jwt.Configuration());
-                        LocalJwt.TrustLocalSigning(services);
+                        if (jwt.TrustsLocalSigning) LocalJwt.TrustLocalSigning(services);
                     }
 
                     services.AddScoped(_ => NewContext());

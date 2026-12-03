@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- XD01-526: a local OpenID Connect identity provider for tests — an in-process WireMock.Net server publishing the
+       metadata document and a JWKS of ephemeral RSA keys (with rotation), a fluent RS256 token builder (and its negative
+       tokens), and the shared test personas. Hosts are pointed at it through AzureAdCiam configuration only, so their
+       real bearer validation runs. A support library, not a test project. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>false</IsTestProject>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.IdentityModel.JsonWebTokens" Version="8.23.0" />
+    <PackageReference Include="WireMock.Net" Version="2.35.0" />
+    <!-- WireMock.Net's Handlebars helpers ask for Humanizer [2.14.1, 4.0.0), whose lowest match pins its locale packages to
+         Humanizer.Core 2.14.1, while the hosts' EF Core tooling (JsonPointer.Net) resolves Humanizer.Core 3.0.10 (NU1608).
+         Lifting the metapackage to the same 3.0.10 keeps one Humanizer in every consumer; the harness never runs a template. -->
+    <PackageReference Include="Humanizer" Version="3.0.10" />
+  </ItemGroup>
+
+</Project>
