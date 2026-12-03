@@ -8,10 +8,10 @@
      (a class provided by the Microsoft.Identity.Client Android binding itself — not authored
      here, only declared).
 
-     IMPORTANT: android:scheme below MUST be updated to "msal" + the real AzureAdCiamMaui:ClientId
-     configured in appsettings.json — Android redirect URIs are static (baked into the manifest at
-     build time), unlike the Authority/ClientId values MSAL reads from configuration at runtime.
-     See the AzureAdCiamMaui comment in appsettings.json. -->
+     The scheme is "msauth." + ApplicationId (XD01-573): MauiMsalSettings gives MSAL.NET the redirect URI
+     msauth.com.geoassets.app://auth explicitly, the same as on iOS and Mac Catalyst, instead of MSAL's
+     Android default msal{ClientId}://auth — so no client id is baked into this file, and the CIAM
+     registration lists one URI for every mobile platform. Change it with ApplicationId. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
   <uses-permission android:name="android.permission.INTERNET" />
   <!-- Field-work photo evidence capture (XD01-244): camera for MediaPicker.CapturePhotoAsync,
@@ -26,7 +26,7 @@
         <action android:name="android.intent.action.VIEW" />
         <category android:name="android.intent.category.DEFAULT" />
         <category android:name="android.intent.category.BROWSABLE" />
-        <data android:scheme="msalYOUR_MAUI_NATIVE_CLIENT_ID" android:host="auth" />
+        <data android:scheme="msauth.com.geoassets.app" android:host="auth" />
       </intent-filter>
     </activity>
   </application>

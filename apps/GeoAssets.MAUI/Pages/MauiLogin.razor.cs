@@ -18,6 +18,10 @@ public sealed partial class MauiLogin
         {
             await AuthStateProvider.SignInInteractiveAsync();
         }
+        catch (MauiAuthenticationNotConfiguredException ex)
+        {
+            _errorMessage = $"El inicio de sesión no está configurado en esta instalación: {ex.Message}";
+        }
         catch (Exception ex)
         {
             _errorMessage = $"Error al iniciar sesión: {ex.Message}";
