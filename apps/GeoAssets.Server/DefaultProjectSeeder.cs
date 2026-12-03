@@ -1,6 +1,8 @@
 using GeoAssets.Core.Interfaces;
 using GeoAssets.Core.Models;
 using GeoAssets.Identity.Authorization.Repositories;
+using GeoAssets.Projects.Persistence;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace GeoAssets.Server;
@@ -18,6 +20,9 @@ namespace GeoAssets.Server;
 /// </summary>
 public static class DefaultProjectSeeder
 {
+    // The advisory lock every process seeding the default Projects takes (XD01-539), released with its transaction.
+    private const string SeedLockSql = "SELECT pg_advisory_xact_lock(hashtextextended('geoassets:default-project-seed', 0))";
+
     /// <summary>
     /// Seeds the default Project for every existing organization. Call once after
     /// <c>host.Build()</c>, alongside <c>SeedGeoIdentityAsync</c>:
@@ -38,13 +43,38 @@ public static class DefaultProjectSeeder
             var organizations = scope.ServiceProvider.GetRequiredService<IOrganizationRepository>();
             var timeProvider = scope.ServiceProvider.GetRequiredService<TimeProvider>();
 
-            foreach (var org in await organizations.GetAllAsync(ct).ConfigureAwait(false))
-                await EnsureDefaultProjectAsync(projects, org.Id, timeProvider, ct).ConfigureAwait(false);
+            // XD01-539: kernel replicas starting together would each find an organization without its General Project
+            // and each add one. On PostgreSQL the seeding runs in a transaction of the repository's own context under an
+            // advisory lock every replica takes, so a later replica waits and then finds the earlier one's Projects.
+            var projectsDb = scope.ServiceProvider.GetService<ProjectDbContext>();
+            if (projectsDb is null || !projectsDb.Database.IsNpgsql())
+            {
+                await SeedAllAsync(projects, organizations, timeProvider, ct).ConfigureAwait(false);
+                return;
+            }
+
+            await projectsDb.Database.CreateExecutionStrategy().ExecuteAsync(async ct =>
+            {
+                var transaction = await projectsDb.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
+                await using (transaction.ConfigureAwait(false))
+                {
+                    await projectsDb.Database.ExecuteSqlRawAsync(SeedLockSql, ct).ConfigureAwait(false);
+                    await SeedAllAsync(projects, organizations, timeProvider, ct).ConfigureAwait(false);
+                    await transaction.CommitAsync(ct).ConfigureAwait(false);
+                }
+            }, ct).ConfigureAwait(false);
         }
         finally
         {
             await scope.DisposeAsync().ConfigureAwait(false);
         }
+    }
+
+    private static async Task SeedAllAsync(
+        IProjectRepository projects, IOrganizationRepository organizations, TimeProvider timeProvider, CancellationToken ct)
+    {
+        foreach (var org in await organizations.GetAllAsync(ct).ConfigureAwait(false))
+            await EnsureDefaultProjectAsync(projects, org.Id, timeProvider, ct).ConfigureAwait(false);
     }
 
     /// <summary>

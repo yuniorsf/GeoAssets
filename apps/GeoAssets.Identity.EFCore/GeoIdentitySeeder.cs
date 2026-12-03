@@ -30,6 +30,9 @@ public static class GeoIdentitySeeder
     public static readonly Guid TechnicianRoleId = new("10000000-0000-0000-0000-000000000003");
     public static readonly Guid ReadOnlyRoleId   = new("10000000-0000-0000-0000-000000000004");
 
+    // The advisory lock every process seeding the identity tables takes (XD01-539), released with its transaction.
+    private const string SeedLockSql = "SELECT pg_advisory_xact_lock(hashtextextended('geoassets:identity-seed', 0))";
+
     public static Task SeedAsync(GeoIdentityDbContext db, TimeProvider timeProvider, CancellationToken ct = default) =>
         SeedAsync(db, timeProvider, [], ct);
 
@@ -38,26 +41,30 @@ public static class GeoIdentitySeeder
     /// bundles (<see cref="IModulePermissionContributor"/>, XD01-377) — idempotent: seeding the same contributors again
     /// changes nothing, and a contributor no longer registered deletes nothing.
     /// </summary>
-    public static async Task SeedAsync(
+    public static Task SeedAsync(
         GeoIdentityDbContext db, TimeProvider timeProvider, IEnumerable<IModulePermissionContributor> contributors, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(db);
         ArgumentNullException.ThrowIfNull(timeProvider);
         ArgumentNullException.ThrowIfNull(contributors);
 
-        await SeedOrganizationsAsync(db, timeProvider, ct).ConfigureAwait(false);
-        await SeedPermissionsAsync(db, ct).ConfigureAwait(false);
-        await SeedRolesAsync(db, ct).ConfigureAwait(false);
-        await SeedPoliciesAsync(db, ct).ConfigureAwait(false);
-        foreach (var contributor in contributors)
+        return SerializedAsync(db, async ct =>
         {
-            var set = new ModulePermissionSet { Permissions = [.. contributor.Permissions], RoleBundles = [.. contributor.RoleBundles] };
-            if (set.FindProblem() is { } problem)
-                throw new InvalidOperationException($"Module '{contributor.VerticalId}' contributes an invalid permission set: {problem}");
-            await ApplyAsync(db, set, ct).ConfigureAwait(false);
-        }
+            await SeedOrganizationsAsync(db, timeProvider, ct).ConfigureAwait(false);
+            await SeedPermissionsAsync(db, ct).ConfigureAwait(false);
+            await SeedRolesAsync(db, ct).ConfigureAwait(false);
+            await SeedPoliciesAsync(db, ct).ConfigureAwait(false);
+            foreach (var contributor in contributors)
+            {
+                var set = new ModulePermissionSet { Permissions = [.. contributor.Permissions], RoleBundles = [.. contributor.RoleBundles] };
+                if (set.FindProblem() is { } problem)
+                    throw new InvalidOperationException($"Module '{contributor.VerticalId}' contributes an invalid permission set: {problem}");
+                await ApplyAsync(db, set, ct).ConfigureAwait(false);
+            }
 
-        await db.SaveChangesAsync(ct).ConfigureAwait(false);
+            await db.SaveChangesAsync(ct).ConfigureAwait(false);
+            return true;
+        }, ct);
     }
 
     /// <summary>
@@ -66,17 +73,50 @@ public static class GeoIdentitySeeder
     /// </summary>
     /// <returns><see langword="true"/> when anything was added.</returns>
     /// <exception cref="ArgumentException">The set is invalid (<see cref="ModulePermissionSet.FindProblem"/>).</exception>
-    public static async Task<bool> ApplyModulePermissionsAsync(GeoIdentityDbContext db, ModulePermissionSet set, CancellationToken ct = default)
+    public static Task<bool> ApplyModulePermissionsAsync(GeoIdentityDbContext db, ModulePermissionSet set, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(db);
         ArgumentNullException.ThrowIfNull(set);
         if (set.FindProblem() is { } problem) throw new ArgumentException(problem, nameof(set));
 
-        await ApplyAsync(db, set, ct).ConfigureAwait(false);
-        if (!db.ChangeTracker.HasChanges()) return false;
+        return SerializedAsync(db, async ct =>
+        {
+            await ApplyAsync(db, set, ct).ConfigureAwait(false);
+            if (!db.ChangeTracker.HasChanges()) return false;
 
-        await db.SaveChangesAsync(ct).ConfigureAwait(false);
-        return true;
+            await db.SaveChangesAsync(ct).ConfigureAwait(false);
+            return true;
+        }, ct);
+    }
+
+    /// <summary>
+    /// Runs one seeding step — reads, adds and its save — under a PostgreSQL transaction-scoped advisory lock every seeding
+    /// process takes (XD01-539): kernel replicas starting together, or vertical replicas registering their permissions at
+    /// once, would otherwise all find a row missing and all insert it, the second save failing on its unique key. A later
+    /// process waits for the lock and then finds the earlier one's rows committed. In the caller's transaction when it has
+    /// one (the lock is then held until it ends); on a provider other than PostgreSQL (SQLite in tests) the step just runs.
+    /// </summary>
+    private static async Task<T> SerializedAsync<T>(GeoIdentityDbContext db, Func<CancellationToken, Task<T>> step, CancellationToken ct)
+    {
+        if (!db.Database.IsNpgsql()) return await step(ct).ConfigureAwait(false);
+
+        if (db.Database.CurrentTransaction is not null)
+        {
+            await db.Database.ExecuteSqlRawAsync(SeedLockSql, ct).ConfigureAwait(false);
+            return await step(ct).ConfigureAwait(false);
+        }
+
+        return await db.Database.CreateExecutionStrategy().ExecuteAsync(async ct =>
+        {
+            var transaction = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
+            await using (transaction.ConfigureAwait(false))
+            {
+                await db.Database.ExecuteSqlRawAsync(SeedLockSql, ct).ConfigureAwait(false);
+                var result = await step(ct).ConfigureAwait(false);
+                await transaction.CommitAsync(ct).ConfigureAwait(false);
+                return result;
+            }
+        }, ct).ConfigureAwait(false);
     }
 
     private static async Task ApplyAsync(GeoIdentityDbContext db, ModulePermissionSet set, CancellationToken ct)
