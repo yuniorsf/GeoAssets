@@ -1,6 +1,7 @@
 using GeoAssets.Identity.Authentication;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.Identity.Web;
+using Microsoft.IdentityModel.Tokens;
 
 namespace GeoAssets.NeutralOperator.Server;
 
@@ -12,13 +13,25 @@ namespace GeoAssets.NeutralOperator.Server;
 /// (see <see cref="KernelIdentityServiceExtensions"/>), so the kernel must accept its audience (XD01-390): the
 /// <c>ClientId</c> is this host's own API registration, listed in the kernel's <c>AzureAdCiam:AdditionalAudiences</c> —
 /// or, alternatively, the kernel's API audience. A kernel that rejects the token answers 502 <c>kernel.token-rejected</c>.
+/// <para>
+/// <c>AzureAdCiam:LastKnownGoodLifetime</c> (XD01-544, default 5 minutes, see <see cref="LastKnownGoodLifetime"/>) bounds
+/// how long a signing key retired from the JWKS still validates, as on the kernel.
+/// </para>
 /// </summary>
 internal sealed class EntraCiamServerAuthenticationProvider : IGeoAuthenticationProvider
 {
     public void AddAuthentication(IServiceCollection services, IConfiguration configuration)
     {
+        var section = configuration.GetSection("AzureAdCiam");
         services
             .AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
-            .AddMicrosoftIdentityWebApi(configuration.GetSection("AzureAdCiam"));
+            .AddMicrosoftIdentityWebApi(section);
+
+        var lastKnownGoodLifetime = LastKnownGoodLifetime.Resolve(section);
+        services.PostConfigure<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme, jwtBearer =>
+        {
+            if (jwtBearer.ConfigurationManager is BaseConfigurationManager configurationManager)
+                configurationManager.LastKnownGoodLifetime = lastKnownGoodLifetime;
+        });
     }
 }

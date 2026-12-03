@@ -254,6 +254,18 @@ GeoAssets kernel rejected the caller's token.", the detail carries the kernel's 
 `aud` to the kernel's `AzureAdCiam:AdditionalAudiences` and restart the kernel. (Before XD01-390 IpBilling.Server answered
 this as `503 kernel.unavailable` and NeutralOperator.Server as an unhandled 500.)
 
+**Retired signing keys (XD01-544).** The kernel and the vertical hosts (`GeoAssets.NeutralOperator.Server`,
+`GeoAssets.FieldService.Server`, `GeoAssets.IpBilling.Server`) validate bearer tokens with JwtBearer, whose IdentityModel
+configuration manager keeps *last-known-good* configurations: a metadata/JWKS that validated a token stays usable for
+`AzureAdCiam__LastKnownGoodLifetime` after it was last the current one — default `00:05:00` (IdentityModel's own default is
+one hour), any positive time span; zero, negative or unparsable fails the host's startup. So after the CIAM tenant retires a
+signing key, tokens signed with it are still accepted by a host that had validated with it for up to that lifetime, then
+refused (401). It is per host: set it in each host's environment (here `.env` for `server`; `ipbilling-server` only takes
+its listed variables). Last-known-good only covers a refreshed JWKS that no longer validates a token; while the tenant's
+metadata is unreachable a host keeps the keys it last read whatever this lifetime is. The **gateway differs**: its
+rate-limit token validator (`GatewayTokenValidator`, XD01-398) keeps no last-known-good configuration and stops trusting a
+retired key as soon as it re-reads the JWKS — a token of that key is then keyed by client IP (it is never rejected there).
+
 **What a vertical host answers for a failed kernel call** (`KernelFailureTranslation`, both vertical hosts):
 
 | Kernel answer | Vertical host answers |

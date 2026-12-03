@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using FluentAssertions;
 using GeoAssets.Testing.Oidc;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
@@ -10,6 +11,8 @@ using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Options;
+using Microsoft.IdentityModel.Tokens;
 using Xunit;
 
 namespace GeoAssets.Server.Tests.Oidc;
@@ -197,28 +200,43 @@ public sealed class KernelOidcBearerValidationTests : IDisposable
     }
 
     /// <summary>
-    /// What the kernel does today with a key retired while it runs: JwtBearer hands IdentityModel its configuration manager,
-    /// whose last-known-good configurations (<c>BaseConfigurationManager.UseLastKnownGoodConfiguration</c>, on by default,
-    /// <c>LastKnownGoodLifetime</c> one hour) still validate a token whose key the re-read JWKS no longer has. Pinned so a change
-    /// of that grace (an IdentityModel upgrade, or the kernel turning it off) is noticed — the gateway has none
-    /// (<c>GatewayOidcTokenValidationTests</c>).
+    /// A key retired while the kernel runs (XD01-544): JwtBearer hands IdentityModel its configuration manager, whose
+    /// last-known-good configurations (<c>BaseConfigurationManager.UseLastKnownGoodConfiguration</c>, on by default) still
+    /// validate a token whose key the re-read JWKS no longer has — for <c>AzureAdCiam:LastKnownGoodLifetime</c> (default 5
+    /// minutes instead of IdentityModel's one hour) after that configuration was last the current one, and not after. The
+    /// lifetime is timed by IdentityModel with the wall clock (no public clock seam), so the test configures 5 seconds and
+    /// reads the 5-minute default off the configuration manager of a kernel started without the setting. The gateway keeps
+    /// no last-known-good configuration (<c>GatewayOidcTokenValidationTests</c>).
     /// </summary>
     [Fact]
-    public async Task AfterAKeyIsRetiredWhileTheKernelRuns_ItsTokens_AreStillHonouredFromTheLastKnownGoodConfiguration()
+    public async Task AfterAKeyIsRetiredWhileTheKernelRuns_ItsTokens_AreHonouredFromTheLastKnownGoodConfiguration_OnlyForItsLifetime()
     {
-        using var host = await StartKernelAsync();
+        var lifetime = TimeSpan.FromSeconds(5);
+        using var host = await BearerHosts.StartAsync(_idp, BearerHost.Kernel, lifetime);
         var oldKey = _idp.ActiveKey;
-        (await StatusAsync(host, _idp.Token(OidcPersonas.KernelAdmin).Build())).Should().Be(HttpStatusCode.OK);
+        var oldKeyToken = _idp.Token(OidcPersonas.KernelAdmin).SignedBy(oldKey).Build();
+        var lastValidatedWithOldKeys = TimeProvider.System.GetUtcNow();
+        (await StatusAsync(host, oldKeyToken)).Should().Be(HttpStatusCode.OK);
 
         var newKey = _idp.RotateKey();
         _idp.RetireKey(oldKey.KeyId);
         (await EventuallyAsync(host, _idp.Token(OidcPersonas.KernelAdmin).SignedBy(newKey).Build(), HttpStatusCode.OK))
             .Should().Be(HttpStatusCode.OK, "the kernel re-read the JWKS, which has only the new key");
 
-        (await StatusAsync(host, _idp.Token(OidcPersonas.KernelAdmin).SignedBy(oldKey).Build()))
+        (TimeProvider.System.GetUtcNow() - lastValidatedWithOldKeys).Should().BeLessThan(lifetime, "the checks below run inside the window");
+        (await StatusAsync(host, oldKeyToken))
             .Should().Be(HttpStatusCode.OK, "the configuration that had the old key is still a last-known-good one");
         (await StatusAsync(host, _idp.Token(OidcPersonas.KernelAdmin).SignedByForeignKey().Build()))
             .Should().Be(HttpStatusCode.Unauthorized, "a key no configuration ever had is refused");
+
+        var refusedAt = await BearerHosts.FirstAsync(host, oldKeyToken, HttpStatusCode.Unauthorized, lifetime + TimeSpan.FromSeconds(10));
+        refusedAt.Should().NotBeNull("once the last-known-good lifetime ran out, the retired key is refused");
+        (refusedAt!.Value - lastValidatedWithOldKeys).Should().BeGreaterThanOrEqualTo(lifetime, "not before the lifetime ran out");
+
+        using var defaultKernel = await BearerHosts.StartAsync(_idp, BearerHost.Kernel);
+        defaultKernel.Services.GetRequiredService<IOptionsMonitor<JwtBearerOptions>>().Get(JwtBearerDefaults.AuthenticationScheme)
+            .ConfigurationManager.Should().BeAssignableTo<BaseConfigurationManager>()
+            .Which.LastKnownGoodLifetime.Should().Be(TimeSpan.FromMinutes(5), "without the setting the window is 5 minutes, not IdentityModel's hour");
     }
 
     /// <summary>

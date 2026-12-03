@@ -26,6 +26,10 @@ API's client id) and forwards the same token to the kernel's identity routes (`/
 `AzureAdCiam__AdditionalAudiences__N=<NeutralOperator API client id>` (or its App ID URI, whichever the tokens carry as
 `aud`; `deploy/server/.env` for the local stack). See `deploy/server/README.md` "Token audiences of the vertical hosts".
 
+A signing key the CIAM tenant retires keeps validating here for at most `AzureAdCiam__LastKnownGoodLifetime` (default
+`00:05:00`, positive time span, else the startup fails; XD01-544) — the same setting and default as the kernel's, set on
+each host on its own; the gateway keeps no such grace. See `deploy/server/README.md` "Retired signing keys".
+
 The Web and MAUI clients reach this host through the gateway at `/api/v/neutral-operator/` and request this API's scope for
 exactly those routes (XD01-397) — every other request keeps the kernel's scope. To run CIAM model (b) end to end:
 

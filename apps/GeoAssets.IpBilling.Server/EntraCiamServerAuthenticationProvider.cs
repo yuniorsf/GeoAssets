@@ -1,6 +1,7 @@
 using GeoAssets.Identity.Authentication;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.Identity.Web;
+using Microsoft.IdentityModel.Tokens;
 
 namespace GeoAssets.IpBilling.Server;
 
@@ -14,13 +15,25 @@ namespace GeoAssets.IpBilling.Server;
 /// closes the gap <c>GeoAssets.FieldService.Server</c>'s own copy of this file used to flag —
 /// this host previously registered no authentication at all). Internal: hosts depend on
 /// <see cref="IGeoAuthenticationProvider"/>, not this concrete type.
+/// <para>
+/// <c>AzureAdCiam:LastKnownGoodLifetime</c> (XD01-544, default 5 minutes, see <see cref="LastKnownGoodLifetime"/>) bounds
+/// how long a signing key retired from the JWKS still validates, as on the kernel.
+/// </para>
 /// </summary>
 internal sealed class EntraCiamServerAuthenticationProvider : IGeoAuthenticationProvider
 {
     public void AddAuthentication(IServiceCollection services, IConfiguration configuration)
     {
+        var section = configuration.GetSection("AzureAdCiam");
         services
             .AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
-            .AddMicrosoftIdentityWebApi(configuration.GetSection("AzureAdCiam"));
+            .AddMicrosoftIdentityWebApi(section);
+
+        var lastKnownGoodLifetime = LastKnownGoodLifetime.Resolve(section);
+        services.PostConfigure<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme, jwtBearer =>
+        {
+            if (jwtBearer.ConfigurationManager is BaseConfigurationManager configurationManager)
+                configurationManager.LastKnownGoodLifetime = lastKnownGoodLifetime;
+        });
     }
 }
