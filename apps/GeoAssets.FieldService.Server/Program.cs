@@ -230,9 +230,9 @@ builder.Services.AddScoped<IIntegrationEventPublisher, GeoCoreBridgeEventPublish
 // ── OrganizationGrant sync (XD01-290) — HttpOrganizationGrantSyncClient polls Core's
 // /api/identity/organization-grants/sync; OrganizationGrantSyncWorker applies each batch into
 // this host's now-isolated database. Bound from config, not left at code defaults, since
-// PollInterval is a real security-relevant staleness bound (see OrganizationGrantSyncOptions). ──
-builder.Services.AddHttpClient(HttpOrganizationGrantSyncClient.HttpClientName);
-builder.Services.AddSingleton<IOrganizationGrantSyncClient, HttpOrganizationGrantSyncClient>();
+// PollInterval is a real security-relevant staleness bound (see OrganizationGrantSyncOptions). Both feed clients call the
+// kernel as GeoAssets.ServiceCaller (ServiceAuth's token, XD01-560); a kernel that keeps refusing them makes /readyz 503. ──
+builder.Services.AddKernelIdentitySyncClients();
 builder.Services.AddOrganizationGrantSync();
 builder.Services.Configure<OrganizationGrantSyncOptions>(
     builder.Configuration.GetSection(OrganizationGrantSyncOptions.SectionName));
@@ -242,7 +242,6 @@ builder.Services.Configure<OrganizationGrantSyncOptions>(
 // OrganizationGrantSync options (one PollInterval, one staleness bound for both mirrors). The mobile sync routes decide
 // another organization's order with ServiceOrderRules over a principal built from the token and both mirrors, and read
 // such orders through EFServiceOrderRepository's explicit grant-aware path — the tenant filter and RLS stay on. ──────────
-builder.Services.AddSingleton<IScopedRoleAssignmentSyncClient, HttpScopedRoleAssignmentSyncClient>();
 builder.Services.AddScopedRoleAssignmentSync();
 builder.Services.AddServiceOrderRules();
 builder.Services.AddFieldServiceCrossOrganizationAccess();
@@ -372,6 +371,7 @@ var app = builder.Build();
 
 app.UseGeoAssetsAuthentication();
 app.UseGeoAssetsObservability();
+app.MapKernelIdentitySyncReadiness();
 
 // AllowAnonymous: API documentation discoverability shouldn't itself require a bearer token —
 // deliberate, minor exception to "every endpoint requires an authenticated caller by default".
