@@ -34,6 +34,9 @@
     <ProjectReference Include="..\..\core\GeoAssets.Identity\GeoAssets.Identity.csproj" />
     <ProjectReference Include="..\..\core\GeoAssets.Workflow\GeoAssets.Workflow.csproj" />
     <ProjectReference Include="..\GeoAssets.Workflow.EFCore\GeoAssets.Workflow.EFCore.csproj" />
+    <!-- The tenant session/transaction interceptors a vertical host's own workflow store is stamped with
+         (AddTenantScopedWorkflowPersistence, XD01-561): the shared PostgreSQL plumbing, not the kernel's asset provider. -->
+    <ProjectReference Include="..\..\providers\GeoAssets.Persistence.Postgres\GeoAssets.Persistence.Postgres.csproj" />
     <!-- The kernel's machine-to-machine clients (IVerticalRegistrationClient) a vertical host's bootstrap registration
          publishes through (VerticalRegistrationService, XD01-385). -->
     <ProjectReference Include="..\GeoAssets.Workflow.Rest\GeoAssets.Workflow.Rest.csproj" />

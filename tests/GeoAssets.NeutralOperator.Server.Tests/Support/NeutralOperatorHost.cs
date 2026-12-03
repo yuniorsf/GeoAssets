@@ -12,7 +12,7 @@ namespace GeoAssets.NeutralOperator.Server.Tests.Support;
 
 /// <summary>
 /// The real <c>GeoAssets.NeutralOperator.Server</c> <c>Program</c> (a <see cref="WebApplicationFactory{TEntryPoint}"/> keyed on
-/// <see cref="HttpTenantContext"/>, any type of the host assembly) over a migrated Testcontainers database of its own, with the
+/// <see cref="ServiceOrderDbContextDesignTimeFactory"/>, any type of the host assembly) over a migrated Testcontainers database of its own, with the
 /// kernel replaced by <see cref="Kernel"/> for every outgoing <see cref="HttpClient"/>, the CIAM bearer validation replaced by
 /// <see cref="BearerTokenAuthenticationHandler"/>, and the service-caller token source replaced by
 /// <see cref="FakeServiceAuthTokenProvider"/>. The bootstrap registration retries every few milliseconds, so a test never waits
@@ -25,9 +25,9 @@ internal sealed class NeutralOperatorHost : IAsyncDisposable
     /// <summary>The gateway the host reaches silos through (XD01-520); the same <see cref="FakeKernel"/> answers it.</summary>
     public const string GatewayBaseUrl = "http://gateway.test";
 
-    private readonly WebApplicationFactory<HttpTenantContext> _factory;
+    private readonly WebApplicationFactory<ServiceOrderDbContextDesignTimeFactory> _factory;
 
-    private NeutralOperatorHost(WebApplicationFactory<HttpTenantContext> factory, FakeKernel kernel, string connectionString)
+    private NeutralOperatorHost(WebApplicationFactory<ServiceOrderDbContextDesignTimeFactory> factory, FakeKernel kernel, string connectionString)
     {
         _factory = factory;
         Kernel = kernel;
@@ -50,7 +50,7 @@ internal sealed class NeutralOperatorHost : IAsyncDisposable
         var kernel = new FakeKernel(TestIdentities.ByToken);
         configureKernel?.Invoke(kernel);
 
-        var factory = new WebApplicationFactory<HttpTenantContext>().WithWebHostBuilder(host =>
+        var factory = new WebApplicationFactory<ServiceOrderDbContextDesignTimeFactory>().WithWebHostBuilder(host =>
         {
             host.UseEnvironment("Testing");
             host.UseSetting("ConnectionStrings:NeutralOperator", connectionString);

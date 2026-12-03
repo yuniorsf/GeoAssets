@@ -40,9 +40,9 @@ builder.Services.AddIpBillingPersistence(o => o.UseNpgsql(
     npgsql => npgsql.MigrationsAssembly("GeoAssets.IpBilling.Server")));
 
 builder.Services.AddOrderTypeRegistry(IpBillingOrderTypes.RegisterAll);
-builder.Services.AddWorkflowPersistence(o => o.UseNpgsql(
-    connectionString,
-    npgsql => npgsql.MigrationsAssembly("GeoAssets.IpBilling.Server")));
+// The workflow store's connections and transactions are stamped with the caller's organization for row-level security
+// (XD01-561) — the kernel's answer for the caller's token (KernelTenantContext, resolved by UseKernelCallerOrganization).
+builder.Services.AddTenantScopedWorkflowPersistence(connectionString, "GeoAssets.IpBilling.Server");
 
 builder.Services.AddServiceAuthTokenProvider(builder.Configuration);
 builder.Services.AddGeoCoreRestClient(new Uri(kernelBaseAddress, "api/geoassets").ToString());
@@ -56,6 +56,7 @@ builder.Services.AddKernelServiceCallerClients(kernelBaseAddress.ToString());
 // permission policies of the município grant endpoints decide on (this host has no identity database).
 builder.Services.AddKernelIdentity(kernelBaseAddress);
 builder.Services.AddGeoPermissionPolicies();
+builder.Services.AddKernelTenantContext();
 
 // ── Município grant provisioning (XD01-177, moved here from the kernel by XD01-385) and this vertical's permissions,
 // published to the kernel by the bootstrap registration: retried with backoff; /healthz stays 200 (Degraded) until it is
@@ -91,6 +92,12 @@ var app = builder.Build();
 app.UseCors();
 app.UseKernelFailureTranslation();
 app.UseGeoAssetsAuthentication();
+// The caller's organization for the workflow store (XD01-561) — not on the município routes, which never touch it: a
+// município save must not fail on a kernel outage (XD01-395), and the grant routes ask the kernel only what they decide on.
+app.UseWhen(
+    context => !context.Request.Path.StartsWithSegments("/api/ip-billing/municipios", StringComparison.OrdinalIgnoreCase)
+        && !context.Request.Path.StartsWithSegments("/api/ip-billing/municipio-grants", StringComparison.OrdinalIgnoreCase),
+    tenant => tenant.UseKernelCallerOrganization());
 app.UseGeoAssetsObservability();
 app.MapIpBillingApi();
 app.MapMunicipioGrantsApi();

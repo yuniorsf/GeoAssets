@@ -152,6 +152,24 @@ on its database. Until they are applied, município reads and the grant-sync dis
 dispatcher retries every `GrantSync__PollInterval`; the host stays up), and the levantamento, fiscalização and ofício
 service-order routes fail.
 
+**Organization of its service orders (XD01-561).** The host stamps every connection and transaction of its
+`ServiceOrderDbContext` with the caller's organization — the kernel's answer for the caller's token (`GET /api/identity/me`,
+`UseKernelCallerOrganization`), not a token claim, as on `GeoAssets.NeutralOperator.Server` — and
+`POST /api/ip-billing/orders` stores each order under it. The município routes (`/api/ip-billing/municipios/**`,
+`/api/ip-billing/municipio-grants/**`) never touch that store and skip the lookup, so a município save still never fails
+on a kernel outage; every other authenticated route answers `503 kernel.unavailable` while the kernel is unreachable. The row-level security policies of the chain above only
+*enforce* under a role that neither owns the tables nor is a superuser (or with `FORCE ROW LEVEL SECURITY`): this stack
+connects as `postgres`, like the kernel and NeutralOperator.Server, so here only the application's query filters isolate
+organizations; a production deployment should connect as a non-owner role. Orders created before XD01-561 carry the
+all-zero organization and are invisible to organization callers — backfill them (only `ServiceOrders` and
+`ServiceOrderTargets` have the column; `OrderActionLogs` and `OrderDispatches` follow their order) or delete local test
+rows:
+
+```sql
+UPDATE "ServiceOrders" SET "OrganizationId" = '<org>' WHERE "OrganizationId" = '00000000-0000-0000-0000-000000000000';
+UPDATE "ServiceOrderTargets" SET "OrganizationId" = '<org>' WHERE "OrganizationId" = '00000000-0000-0000-0000-000000000000';
+```
+
 ## PMTiles and COG tile sources (XD01-459)
 
 The kernel image carries the GDAL plugin (`plugins/providers/GeoAssets.Provider.Gdal/`, module `gdal-cloud-native`,

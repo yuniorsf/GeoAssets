@@ -10,7 +10,7 @@ using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Http;
 using Xunit;
-using NeutralOperatorEntryPoint = GeoAssets.NeutralOperator.Server.HttpTenantContext;
+using NeutralOperatorEntryPoint = GeoAssets.NeutralOperator.Server.ServiceOrderDbContextDesignTimeFactory;
 
 namespace GeoAssets.Server.Tests.TokenAudiences;
 
