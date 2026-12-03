@@ -23,7 +23,7 @@ Files:
 
 | File | What |
 |---|---|
-| `docker-compose.yaml` | The silo service, parameterised by the env file (`COMPANY`, `TENANT_DOMAIN`, `SILO_PORT`, `POSTGRES_PASSWORD`, `AzureAdCiam__*`) |
+| `docker-compose.yaml` | The silo service, parameterised by the env file (`COMPANY`, `TENANT_DOMAIN`, `SILO_PORT`, `POSTGRES_PASSWORD`, `AzureAdCiam__*`, `WORKFLOW_OUTBOX_TRANSPORT`); reads the optional `<company>.tiles.env` and `<company>.broker.env` |
 | `.env.example` | Every variable; copy it to `<company>.env` |
 | `provision-database.sh <company>` | Creates `geoassets_<company>` (idempotent) and applies the kernel's migration chains |
 | `gateway-silos.env.example` | The silo routes of the deploy/server gateway, which reads `gateway-silos.env` on every `up` |
@@ -228,6 +228,42 @@ it; for an organization-wide grant the contractor also needs `features:read` at 
   which holds its organization's asset types and the shared ones. The network import writes shared types, so every
   imported feature is drawn. A type owned by the company's organization is not in a contractor's style, and its features
   are reachable only by id and by box.
+
+## Occupancy write-back from NeutralOperator orders (XD01-521)
+
+NeutralOperator.Server takes orders on a silo's poles (ADR-003; its README, "Orders on distributor-silo features"). Approving
+one writes the poles' occupancy (`occupancyClass`, …) back to **the silo**, over the broker: the batch
+(`AssetMutationBatchRequestedV1`) is addressed to the order's tenant domain, and the silo's catalog instance id is its
+tenant domain (`GeoAssets__Catalog__InstanceId: ${TENANT_DOMAIN}` in `docker-compose.yaml`). The silo's consumer applies
+only the batches addressed to it, as the owning organization, and answers `…mutation-batch-applied.v1` or `…-rejected.v1`
+on the shared topic, where NeutralOperator.Server's approval saga reads them. A pole that is not the company's is not
+found and the batch is rejected, exactly as on the shared kernel.
+
+- **The broker.** Set `WORKFLOW_OUTBOX_TRANSPORT=Kafka` (or `ServiceBus`) in `<company>.env`, and the connection in a
+  git-ignored `deploy/distributor-silo/<company>.broker.env` — the same broker NeutralOperator.Server uses:
+
+  ```bash
+  # Kafka: the silo's replies go to the topic NeutralOperator.Server reads, and it reads the topic NeutralOperator.Server
+  # writes to (in practice one shared topic).
+  WorkflowKafka__BootstrapServers=kafka:9092
+  WorkflowKafka__TopicName=geoassets.workflow
+  WorkflowKafkaConsumer__BootstrapServers=kafka:9092
+  WorkflowKafkaConsumer__TopicName=geoassets.workflow
+  # Service Bus instead: WorkflowServiceBus__ConnectionString / __TopicName, WorkflowServiceBusConsumer__ConnectionString /
+  # __TopicName, and subscriptions of this silo's own: WorkflowServiceBusConsumer__SubscriptionName and
+  # WorkflowServiceBusConsumer__Consumers__AssetMutationApply__SubscriptionName.
+  ```
+
+- **Consumer groups of its own.** With Kafka the silo reads the topic in groups based on `geoassets-silo-<company>`
+  (`WorkflowKafkaConsumer__GroupId`, set by `docker-compose.yaml`; override with `WORKFLOW_KAFKA_GROUP_ID`). Never give a
+  silo the shared kernel's group, nor another silo's: they would split the topic's partitions, and each would skip — and
+  commit — the batches addressed to the others. Service Bus likewise needs subscriptions of the silo's own.
+- **Styling.** The written classes are drawn on the silo's tiles by the pole-occupancy rules (`occupancyClass`), which
+  `provision-database.sh` already applies with the `GeoAssetsDbContext` chain (migration `SeedPoleOccupancyThematicLayers`).
+  Check: `docker exec PostgresL psql -U postgres -d geoassets_coelba -tAc "SELECT count(*) FROM layer_rule_condition WHERE \"Attribute\" = 'occupancyClass'"` → `5`.
+- **Without a broker** (`None`, the default) nothing consumes the batches: a silo order's approval stays *awaiting apply*
+  and times out (NeutralOperator.Server's `Saga:ApplyTimeout`); after fixing the broker, retry it
+  (`POST /api/workflow/service-orders/{id}/occupancy-saga/retry`), which sends the same batch to the same silo.
 
 ## Credentials: the `GeoAssets.ServiceCaller` registration
 

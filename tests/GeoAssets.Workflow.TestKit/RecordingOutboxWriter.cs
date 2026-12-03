@@ -35,7 +35,10 @@ public sealed class RecordingOutboxWriter : IOutboxWriter
         ArgumentException.ThrowIfNullOrWhiteSpace(partitionKey);
         ct.ThrowIfCancellationRequested();
 
-        var staged = new StagedOutboxMessage(Guid.NewGuid(), message, messageType, partitionKey, correlationId, causationId);
+        var staged = new StagedOutboxMessage(Guid.NewGuid(), message, messageType, partitionKey, correlationId, causationId)
+        {
+            CatalogInstanceId = catalogInstanceId,
+        };
         if (OnEnqueueAsync is not null)
             await OnEnqueueAsync(staged, ct);
 

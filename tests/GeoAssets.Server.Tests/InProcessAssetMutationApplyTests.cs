@@ -10,6 +10,7 @@ using GeoAssets.Provider.PostgreSQL;
 using GeoAssets.Provider.PostgreSQL.Repositories;
 using GeoAssets.NeutralOperator.Modules;
 using GeoAssets.Workflow.Hosting;
+using GeoAssets.Workflow.Messaging.Kafka;
 using GeoAssets.Workflow.Messaging.Protobuf;
 using GeoAssets.NeutralOperator.Application.Occupancy;
 using GeoAssets.Workflow.Orders;
@@ -363,6 +364,46 @@ public sealed class InProcessAssetMutationApplyTests : IDisposable
         services.Should().NotContain(d => d.ServiceType == typeof(InProcessIntegrationRoute));
         services.Should().Contain(d => d.ServiceType == typeof(IIntegrationEventHandler<AssetMutationBatchRequestedEvent>)
             && d.ImplementationType == typeof(AssetMutationBatchApplyHandler));
+    }
+
+    [Fact]
+    public async Task OnADistributorSilo_TheBrokerConsumer_AppliesOnlyTheBatchesAddressedToItsTenantDomain_AndRepliesToThem()
+    {
+        // ADR-003 D5 (XD01-521): a silo is a kernel whose catalog instance id is its tenant domain, reading the shared topic
+        // in a group of its own — so it sees every batch, and its fence keeps the kernel's and the other silos' batches out.
+        var configuration = Configuration(
+            (WorkflowMessagingHostExtensions.OutboxTransportKey, "Kafka"),
+            (AssetCatalogConfiguration.InstanceIdKey, "coelba.local"),
+            ("WorkflowKafkaConsumer:TopicName", "geoassets.events"),
+            ("WorkflowKafkaConsumer:GroupId", "geoassets-silo-coelba"));
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddSingleton<TimeProvider>(_clock);
+        services.AddSingleton(_tracer);
+        services.AddSingleton(_metrics);
+        services.AddServerWorkflowMessaging(configuration);
+        var doubles = KernelApplyDoubles.Replace(services);
+        var applier = new StubApplier();
+        services.AddSingleton<IAssetMutationBatchApplier>(applier);
+        services.AddServerAssetMutationApply(configuration);
+        await using var provider = services.BuildServiceProvider();
+        var consumer = provider.GetServices<IHostedService>()
+            .OfType<KafkaIntegrationEventConsumer<AssetMutationBatchRequestedEvent>>().Single();
+        var own = Batch("coelba.local");
+
+        (await consumer.ProcessEnvelopeAsync(Envelope(Batch("default")), CancellationToken.None)).Should().BeFalse("the kernel's batch");
+        (await consumer.ProcessEnvelopeAsync(Envelope(Batch("cemar.local")), CancellationToken.None)).Should().BeFalse("another silo's batch");
+        await consumer.ProcessEnvelopeAsync(Envelope(own), CancellationToken.None);
+
+        applier.Received.Should().ContainSingle().Which.BatchId.Should().Be(own.BatchId);
+        var reply = doubles.Outbox.Messages.Should().ContainSingle().Subject;
+        reply.MessageType.Should().Be(IntegrationEventTypes.AssetMutationBatchAppliedV1);
+        reply.CatalogInstanceId.Should().Be("coelba.local", "the reply names the catalog that applied it");
+        var options = (KafkaConsumerOptions)consumer.GetType()
+            .GetField("_options", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(consumer)!;
+        options.GroupId.Should().Be($"geoassets-silo-coelba.{AssetMutationBatchApplyHandler.ConsumerKey}",
+            "a silo sharing the kernel's group would split the topic's partitions with it, and each would fence away the other's batches");
+        options.TargetCatalogInstanceId.Should().Be("coelba.local");
     }
 
     [Fact]
