@@ -27,6 +27,7 @@ public sealed class OccupancyProblemMapperTests
         { new OccupancyEntryNotFoundException("pole-1", 2), StatusCodes.Status404NotFound, OccupancyProblemCodes.EntryNotFound },
         { new KeyNotFoundException(), StatusCodes.Status404NotFound, WorkflowProblemCodes.OrderNotFound },
         { new TargetIsNotAPoleException("target-1", "type-1"), StatusCodes.Status422UnprocessableEntity, OccupancyProblemCodes.NotAPole },
+        { new SourceAssetTypesUnavailableException("down"), StatusCodes.Status503ServiceUnavailable, OccupancyProblemCodes.CatalogUnavailable },
         { new InvalidServiceOrderTransitionException("Draft", "Closed"), StatusCodes.Status409Conflict, WorkflowProblemCodes.OrderInvalidState },
         { new OccupancyTargetReleasedException("order-1", "target-1"), StatusCodes.Status409Conflict, OccupancyProblemCodes.TargetReleased },
         { new InvalidOccupancyChangeException("bad"), StatusCodes.Status400BadRequest, OccupancyProblemCodes.InvalidChange },
