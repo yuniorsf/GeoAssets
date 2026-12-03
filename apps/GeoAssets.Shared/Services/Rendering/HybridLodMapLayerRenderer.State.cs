@@ -51,6 +51,18 @@ public sealed partial class HybridLodMapLayerRenderer
 
         /// <summary>The tile copies hidden on the map.</summary>
         public HashSet<string> Hidden { get; } = new(StringComparer.Ordinal);
+
+        /// <summary>
+        /// Serialises the style's syncs (XD01-574): each plans from the state and applies its calls to the map before the
+        /// next one plans, so the map's overlay and hidden tile copies always end as the latest plan left them — an older
+        /// sync's calls never land after a newer one's. Taken only around a sync (and the overlay's removal), never while
+        /// holding the renderer's lock or another style's.
+        /// </summary>
+        public SemaphoreSlim Sync { get; } = new(1, 1);
+
+        /// <summary>A sync's calls didn't all reach the map (cancelled or failed): the next sync redraws the whole overlay and
+        /// sends the hidden tile copies again instead of only what its plan changed (XD01-574).</summary>
+        public bool Unsettled { get; set; }
     }
 
     /// <summary>A write: when it happened and the <c>{v}</c> the map drew then.</summary>

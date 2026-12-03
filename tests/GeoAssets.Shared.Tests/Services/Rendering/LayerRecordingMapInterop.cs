@@ -40,6 +40,12 @@ internal sealed class LayerRecordingMapInterop : IMapInterop
     /// <summary>Runs inside every raw-JSON chunk render, before it is recorded (e.g. a newer pan cancelling this one).</summary>
     public Func<Task>? WhileRenderingRawJson { get; init; }
 
+    /// <summary>Runs inside every single-feature render, before it is recorded — a render still on its way to the map
+    /// (XD01-574).</summary>
+    public Func<GeoFeature, Task>? WhileRenderingFeature { get; set; }
+
+    private readonly List<(int Count, TaskCompletionSource Reached)> _callWaiters = [];
+
     /// <summary>When set, every feature batch render fails with it.</summary>
     public Exception? FailBatchWith { get; init; }
 
@@ -104,25 +110,54 @@ internal sealed class LayerRecordingMapInterop : IMapInterop
         lock (_gate)
         {
             RemovedFeatures.Add((divId, featureId));
-            Calls.Add("remove:" + featureId);
+            AddCall("remove:" + featureId);
         }
         return Task.CompletedTask;
     }
 
-    public Task RenderFeatureAsync(string divId, GeoFeature feature)
+    public async Task RenderFeatureAsync(string divId, GeoFeature feature)
     {
+        if (WhileRenderingFeature is { } rendering) await rendering(feature);
         lock (_gate)
         {
             RenderedFeatures.Add((divId, feature));
-            Calls.Add("render:" + feature.Id);
+            AddCall("render:" + feature.Id);
         }
-        return Task.CompletedTask;
     }
 
     /// <summary>Appends <paramref name="call"/> to <see cref="Calls"/>.</summary>
     public void Record(string call)
     {
-        lock (_gate) Calls.Add(call);
+        lock (_gate) AddCall(call);
+    }
+
+    /// <summary>Completes once <see cref="Calls"/> holds <paramref name="count"/> calls (XD01-574: syncs that resume on
+    /// their own once the one before them is done).</summary>
+    public Task CallsReached(int count)
+    {
+        lock (_gate)
+        {
+            if (Calls.Count >= count) return Task.CompletedTask;
+            var reached = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            _callWaiters.Add((count, reached));
+            return reached.Task;
+        }
+    }
+
+    /// <summary>A snapshot of <see cref="Calls"/>.</summary>
+    public IReadOnlyList<string> CallsSnapshot()
+    {
+        lock (_gate) return [.. Calls];
+    }
+
+    private void AddCall(string call)
+    {
+        Calls.Add(call);
+        foreach (var waiter in _callWaiters.Where(w => Calls.Count >= w.Count).ToList())
+        {
+            _callWaiters.Remove(waiter);
+            waiter.Reached.TrySetResult();
+        }
     }
 
     public Task FitBoundsAsync(string divId, double[] bbox)

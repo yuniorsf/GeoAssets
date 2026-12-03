@@ -189,26 +189,42 @@ public sealed partial class HybridLodMapLayerRenderer : IProviderMapLayerRendere
         }
         binding?.Unsubscribe();
 
-        // Each tile style on the map (the kernel's, a silo's) goes when no entry drawn from it is left.
-        if (lastEntry) await HideAsync(request.MapDivId, tenantDomain);
-        // An entry this renderer never drew (hidden from the start, or already removed) has nothing else on the map.
-        if (state is null || binding is null) return;
-
-        string[] drawn;
-        bool vectorPath;
-        lock (_gate)
+        if (state is null)
         {
-            vectorPath = !DrawsOverlay(state);
-            drawn = [.. state.Drawn];
-            state.Drawn.Clear();
-        }
-        if (vectorPath)
-        {
-            await _vector.RemoveAsync(request, cancellationToken);
+            if (lastEntry) await HideAsync(request.MapDivId, tenantDomain);
             return;
         }
-        foreach (var id in drawn)
-            await _map.RemoveFeatureAsync(request.MapDivId, id);
+
+        // After any sync of the style still applying its calls (XD01-574), so none of them lands after the removal. Taken
+        // whatever the token says: the tiles and the overlay go as they always did.
+        await state.Sync.WaitAsync(CancellationToken.None);
+        try
+        {
+            // Each tile style on the map (the kernel's, a silo's) goes when no entry drawn from it is left.
+            if (lastEntry) await HideAsync(request.MapDivId, tenantDomain);
+            // An entry this renderer never drew (hidden from the start, or already removed) has nothing else on the map.
+            if (binding is null) return;
+
+            string[] drawn;
+            bool vectorPath;
+            lock (_gate)
+            {
+                vectorPath = !DrawsOverlay(state);
+                drawn = [.. state.Drawn];
+                state.Drawn.Clear();
+            }
+            if (vectorPath)
+            {
+                await _vector.RemoveAsync(request, cancellationToken);
+                return;
+            }
+            foreach (var id in drawn)
+                await _map.RemoveFeatureAsync(request.MapDivId, id);
+        }
+        finally
+        {
+            state.Sync.Release();
+        }
     }
 
     /// <summary>
@@ -459,13 +475,41 @@ public sealed partial class HybridLodMapLayerRenderer : IProviderMapLayerRendere
     /// features it lacks (all of them with <paramref name="redrawAll"/>, plus <paramref name="redraw"/>), then hides their
     /// tile copies (and the deleted ones'), then removes the overlay features no longer wanted — so a feature is never
     /// drawn by neither, and its tile copy shows again before its overlay goes. Answers how many features it drew.
+    /// <para>
+    /// The syncs of a style run one at a time, each planned only once the one before has applied its calls
+    /// (<see cref="MapState.Sync"/>, XD01-574): a write, its rejection and a selection change each start a sync without
+    /// waiting, and a plan diffs against what the plan before it committed — applied out of order, an older sync's
+    /// hidden set could land after a newer one's and no later plan would see the difference.
+    /// </para>
     /// </summary>
     private async Task<int> SyncAsync(
         MapState state, bool redrawAll, CancellationToken cancellationToken, IReadOnlyCollection<string>? redraw = null)
     {
-        var plan = Plan(state, redrawAll, redraw ?? []);
-        if (plan is null) return 0;
+        await state.Sync.WaitAsync(cancellationToken);
+        try
+        {
+            var plan = Plan(state, redrawAll, redraw ?? []);
+            if (plan is null) return 0;
 
+            try
+            {
+                await ApplyAsync(state, plan, cancellationToken);
+            }
+            catch
+            {
+                Unsettle(state, plan);
+                throw;
+            }
+            return plan.Draw.Count;
+        }
+        finally
+        {
+            state.Sync.Release();
+        }
+    }
+
+    private async Task ApplyAsync(MapState state, SyncPlan plan, CancellationToken cancellationToken)
+    {
         foreach (var feature in plan.Draw)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -478,7 +522,17 @@ public sealed partial class HybridLodMapLayerRenderer : IProviderMapLayerRendere
         }
         foreach (var id in plan.Remove)
             await _map.RemoveFeatureAsync(state.DivId, id);
-        return plan.Draw.Count;
+    }
+
+    /// <summary>A plan whose calls didn't all reach the map: what it was to remove may still be drawn, and the next plan
+    /// sends everything again.</summary>
+    private void Unsettle(MapState state, SyncPlan plan)
+    {
+        lock (_gate)
+        {
+            state.Drawn.UnionWith(plan.Remove);
+            state.Unsettled = true;
+        }
     }
 
     private sealed record SyncPlan(IReadOnlyList<GeoFeature> Draw, IReadOnlyCollection<string>? Hidden, IReadOnlyList<string> Remove);
@@ -494,6 +548,8 @@ public sealed partial class HybridLodMapLayerRenderer : IProviderMapLayerRendere
                 state.Drawn.Clear();
                 return null;
             }
+            redrawAll |= state.Unsettled;
+            state.Unsettled = false;
 
             var wanted = new Dictionary<string, GeoFeature>(StringComparer.Ordinal);
             if (_selection?.Selected is { } selected && !_selection.IsNew) Want(state, wanted, selected.Id);
