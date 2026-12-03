@@ -1,7 +1,5 @@
-using GeoAssets.Persistence.Postgres.Interceptors;
-using GeoAssets.Workflow;
+using GeoAssets.Workflow.Hosting;
 using GeoAssets.Workflow.Persistence;
-using Microsoft.EntityFrameworkCore;
 
 namespace GeoAssets.NeutralOperator.Server;
 
@@ -23,14 +21,7 @@ internal static class NeutralOperatorServerPersistence
         ArgumentNullException.ThrowIfNull(services);
         ArgumentException.ThrowIfNullOrWhiteSpace(connectionString);
 
-        services.AddScoped<TenantSessionInterceptor>();
-        services.AddScoped<TenantTransactionInterceptor>();
-
-        services.AddWorkflowPersistence(options => options.UseNpgsql(
-            connectionString, npgsql => npgsql.MigrationsAssembly(MigrationsAssembly)));
-        services.ConfigureDbContext<ServiceOrderDbContext>((sp, options) => options.AddInterceptors(
-            sp.GetRequiredService<TenantSessionInterceptor>(),
-            sp.GetRequiredService<TenantTransactionInterceptor>()));
+        services.AddTenantScopedWorkflowPersistence(connectionString, MigrationsAssembly);
 
         return services;
     }

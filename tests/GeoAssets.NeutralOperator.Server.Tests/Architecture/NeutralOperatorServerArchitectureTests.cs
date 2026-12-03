@@ -21,7 +21,7 @@ public sealed class NeutralOperatorServerArchitectureTests
         "GeoAssets.NeutralOperator", "GeoAssets.FieldService", "GeoAssets.IpBilling", "GeoAssets.Domain", "GeoAssets.Integrations",
     ];
 
-    private static readonly System.Reflection.Assembly Host = typeof(HttpTenantContext).Assembly;
+    private static readonly System.Reflection.Assembly Host = typeof(NeutralOperatorServerPersistence).Assembly;
 
     [Fact]
     public void NeutralOperatorServer_DoesNotReference_TheKernelHost_DirectlyOrThroughAnotherAssembly()

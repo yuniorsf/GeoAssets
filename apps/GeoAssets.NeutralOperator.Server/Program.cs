@@ -1,5 +1,4 @@
 using GeoAssets.Core.Interfaces;
-using GeoAssets.Core.Services;
 using GeoAssets.Hosting.Abstractions;
 using GeoAssets.Identity.Authentication;
 using GeoAssets.Infrastructure.Observability;
@@ -22,12 +21,12 @@ builder.Services.AddSingleton(TimeProvider.System);
 // AzureAdCiam:AdditionalAudiences, XD01-390) — every endpoint requires an authenticated caller by default (XD01-12). ─
 builder.Services.AddGeoAssetsAuthentication(builder.Configuration);
 
-// ── Tenant resolution (XD01-200) — the request's organization claim stamps this host's row-level security. ────────
+// ── Tenant resolution (XD01-200; XD01-561) — the caller's organization as the kernel answers it for the caller's token
+// (UseKernelCallerOrganization) stamps this host's row-level security: CIAM tokens carry no organization claim. ─────
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<ICurrentUserAccessor>(sp =>
     new ClaimsPrincipalCurrentUserAccessor(() => sp.GetRequiredService<IHttpContextAccessor>().HttpContext?.User));
-builder.Services.AddScoped<ITenantOrganizationScope, TenantOrganizationScope>();
-builder.Services.AddScoped<ITenantContext, HttpTenantContext>();
+builder.Services.AddKernelTenantContext();
 
 // ── The kernel (GeoCoreServer:BaseUrl = its root, e.g. http://geoassets-server:8080) — reached only over REST. ──────
 var kernelBaseUrl = builder.Configuration["GeoCoreServer:BaseUrl"]
@@ -126,6 +125,7 @@ app.UseCors();
 // policies' kernel calls are covered.
 app.UseKernelFailureTranslation();
 app.UseGeoAssetsAuthentication();
+app.UseKernelCallerOrganization();
 app.UseGeoAssetsModules();
 app.UseGeoAssetsObservability();
 

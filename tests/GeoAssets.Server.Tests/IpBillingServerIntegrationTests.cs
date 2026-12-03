@@ -24,6 +24,7 @@ using GeoAssets.Provider.Xlsx;
 using GeoAssets.Provider.PostgreSQL.Data;
 using GeoAssets.Provider.Rest;
 using GeoAssets.Workflow;
+using GeoAssets.Workflow.Hosting;
 using GeoAssets.Workflow.Orders;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Builder;
@@ -1182,6 +1183,7 @@ public sealed class IpBillingServerIntegrationTests
                     services.AddRouting();
                     services.AddSingleton(TimeProvider.System);
                     services.AddOrderTypeRegistry(IpBillingOrderTypes.RegisterAll);
+                    services.AddKernelTenantContext();
                     services.AddSingleton<IServiceOrderRepository>(sp =>
                     {
                         IServiceOrderRepository repo = new ValidatingServiceOrderRepository(

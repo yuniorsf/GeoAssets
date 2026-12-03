@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using GeoAssets.Core.Interfaces;
 using GeoAssets.Identity.Authentication;
 using GeoAssets.IpBilling.Calculation;
 using GeoAssets.IpBilling.GrantSync;
@@ -327,10 +328,11 @@ internal static class IpBillingRestApiExtensions
         group.MapPost("/orders", async (
             [FromBody] CreateOrderRequest req,
             [FromServices] IServiceOrderRepository orderRepo,
+            [FromServices] ITenantContext tenantContext,
             [FromServices] TimeProvider timeProvider,
             CancellationToken ct) =>
         {
-            var order = BuildNewOrder(req, timeProvider);
+            var order = ServiceOrderOrganization.ForCreation(BuildNewOrder(req, timeProvider), tenantContext.CurrentOrganizationId);
             await orderRepo.AddAsync(order, ct).ConfigureAwait(false);
             return Results.Created($"/api/ip-billing/orders/{order.Id}", order);
         });
