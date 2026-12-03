@@ -37,8 +37,9 @@ Found and fixed by XD01-461 (so every step below starts from this PR or later):
 2. **`apps/GeoAssets.MAUI/appsettings.json`** (embedded: rebuild after editing):
    - `GeoAssetsServer:BaseUrl` and `ServiceOrders:ApiBaseUrl`: an **https** gateway the device can reach (`localhost` is
      the device itself; Android blocks cleartext and iOS ATS blocks `http`).
-   - `AzureAdCiamMaui:Authority`/`ClientId`: real values (the map page needs a signed-in user). On Android also set the
-     `msal<ClientId>` scheme in `Platforms/Android/AndroidManifest.xml`.
+   - `AzureAdCiamMaui:Authority`/`ClientId`: real values (the map page needs a signed-in user), never committed. The
+     registration needs the redirect URI `msauth.com.geoassets.app://auth`, the one the app uses on every mobile platform
+     (XD01-573); the platform files already declare its scheme, so nothing else changes per environment.
    - For step 8 only: `OfflinePacks:LargePackWarningMegabytes` = `1` (any pack over 1 MB then counts as large).
 3. **Signing.**
    - Android: the debug keystore is created automatically.
@@ -75,8 +76,8 @@ Found and fixed by XD01-461 (so every step below starts from this PR or later):
 
 | # | Step | Expected result |
 |---|---|---|
-| 1 | Fresh install (uninstall first), launch. | The app opens on the sign-in page (`MauiLogin`); no crash, no unhandled exception in the log. iOS/Mac Catalyst: no *UIScene life cycle is required* message. Verified on the iOS Simulator (iPhone 18 Pro, iOS 27.2) on 2026-12-03 by XD01-571, the first build whose `.razor` files are compiled. It needs a GUID in `AzureAdCiamMaui:ClientId`: with the shipped `YOUR_MAUI_NATIVE_CLIENT_ID` placeholder, MSAL's default redirect `msal<ClientId>://auth` isn't a parseable URI and the app stops at start-up (`Invalid RedirectURI`). |
-| 2 | Sign in. | The browser sign-in returns to the app (iOS: through the scene) and the map page opens. |
+| 1 | Fresh install (uninstall first), launch. | The app opens on the sign-in page (`MauiLogin`); no crash, no unhandled exception in the log. iOS/Mac Catalyst: no *UIScene life cycle is required* message. Verified on the iOS Simulator (iPhone 18 Pro, iOS 27.2) on 2026-12-03 by XD01-571, the first build whose `.razor` files are compiled. Since XD01-573 it also opens with the shipped placeholders (or any invalid `AzureAdCiamMaui` value): pressing *Ingresar con Microsoft* then shows *El inicio de sesión no está configurado…* naming the setting. |
+| 2 | Sign in. | The CIAM sign-in opens with no *AADSTS50011* (redirect URI mismatch); after signing in the browser returns to the app (iOS: through the scene, `msauth.com.geoassets.app://auth`) and the map page opens. |
 | 3 | **Map page (XD01-476).** Look at the page. | `Index` under `MainLayout`: sidebar with its nav (*Offline maps* after Collections), top bar, the Leaflet map with OpenStreetMap; panels open and close. Shared panels show their localization keys (MAUI's `NoOpJsonStringLocalizer`) — expected. |
 | 4 | **Path-only pick + import (XD01-423/438).** Collections → connect → *Offline map pack (PMTiles)* → pick the vector pack. | The picker lists `.pmtiles` files (Android: `application/vnd.pmtiles`/`octet-stream`; Apple: `public.data`). It connects; the map fits to the pack and draws its points, lines and polygons. `offline-packs/<16 hex>.pmtiles` has the pack's exact size and `pack-info/<id>.json` its file name; no `.partial` left. Memory doesn't grow by the pack's size. Database: encrypted (setup 7). Note in *Notes*: Android's picker copies a content URI into `cache/` first (`adb exec-out run-as com.geoassets.app du -sh cache`) — record that size. |
 | 5 | **Offline draw.** Airplane mode on, kill the app, cold-start it, connect the same pack again (MAUI keeps no pool across starts). | Starts with the cached sign-in; the pack connects without a second copy (`offline-packs` unchanged) and draws with no network. Pan and zoom: tiles keep drawing. |

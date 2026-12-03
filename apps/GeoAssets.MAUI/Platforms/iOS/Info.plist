@@ -4,11 +4,9 @@
      CFBundleShortVersionString etc.) from GeoAssets.MAUI.csproj's ApplicationId/ApplicationTitle/
      ApplicationDisplayVersion when this file is absent, and still injects those same values onto
      whatever Info.plist is provided here — so only the delta this app actually needs belongs in
-     this file (XD01-52): CFBundleURLTypes registers the "msauth.com.geoassets.app" scheme that
-     MSAL.NET's WithDefaultRedirectUri() computes for iOS/MacCatalyst (bundle ID from
-     ApplicationId, matches the AzureAdCiamMaui comment in appsettings.json — no placeholder
-     needed here, unlike Android's manifest, since a bundle ID is already fixed at build time),
-     so the OS routes the system-browser sign-in callback back into the app via
+     this file (XD01-52): CFBundleURLTypes registers the "msauth.com.geoassets.app" scheme of the
+     redirect URI MauiMsalSettings gives MSAL.NET explicitly, msauth.{ApplicationId}://auth (XD01-573;
+     MSAL's own default here would be msal{ClientId}://auth), so the OS routes the system-browser sign-in callback back into the app via
      AppDelegate.OpenUrl. The baseline UIDeviceFamily/orientation keys below are the same ones
      `dotnet new maui` scaffolds by default. -->
 <plist version="1.0">

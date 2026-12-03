@@ -18,9 +18,10 @@ namespace GeoAssets.MAUI.Services.Identity;
 ///
 /// The token's one scope is <see cref="ApiScopeRoutes.ScopeFor"/>'s for the request (XD01-397): a
 /// <c>GeoAssetsServer:RouteScopes</c> entry's under that route on the gateway, else <c>GeoAssetsServer:ApiScope</c>.
+/// Without valid <c>AzureAdCiamMaui</c> settings (XD01-573) requests go out without one.
 /// </summary>
 internal sealed partial class MsalAuthorizationHandler(
-    IPublicClientApplication app,
+    MauiMsalClient msal,
     ApiScopeRoutes routes,
     ILogger<MsalAuthorizationHandler> logger) : DelegatingHandler
 {
@@ -29,7 +30,7 @@ internal sealed partial class MsalAuthorizationHandler(
     {
         ArgumentNullException.ThrowIfNull(request);
         var scope = request.RequestUri is { IsAbsoluteUri: true } uri ? routes.ScopeFor(uri) : routes.DefaultScope;
-        if (!string.IsNullOrWhiteSpace(scope))
+        if (msal.Application is { } app && !string.IsNullOrWhiteSpace(scope))
         {
             var account = (await app.GetAccountsAsync()).FirstOrDefault();
             if (account is not null)

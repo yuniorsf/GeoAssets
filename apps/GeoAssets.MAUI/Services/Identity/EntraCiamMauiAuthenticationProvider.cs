@@ -1,11 +1,7 @@
 using GeoAssets.Identity.Authentication;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Identity.Client;
-
-#if ANDROID
 using Microsoft.Maui.ApplicationModel;
-#endif
 
 namespace GeoAssets.MAUI.Services.Identity;
 
@@ -15,9 +11,9 @@ namespace GeoAssets.MAUI.Services.Identity;
 /// Web and Server hosts, reading the <c>"AzureAdCiamMaui"</c> section in appsettings.json. Unlike
 /// <c>EntraCiamWasmAuthenticationProvider</c> (browser redirect) or
 /// <c>EntraCiamServerAuthenticationProvider</c> (bearer-token validation), a native app performs
-/// authentication itself via <see cref="IPublicClientApplication"/> rather than delegating to
-/// ASP.NET Core/Blazor WASM authentication middleware — so this registers an
-/// <see cref="IPublicClientApplication"/> singleton instead of calling an <c>AddXyz</c> auth
+/// authentication itself via <see cref="Microsoft.Identity.Client.IPublicClientApplication"/> rather than delegating to
+/// ASP.NET Core/Blazor WASM authentication middleware — so this registers a <see cref="MauiMsalClient"/> singleton
+/// (XD01-573: the public client, or why the settings don't make one) instead of calling an <c>AddXyz</c> auth
 /// extension. <see cref="MauiMsalAuthenticationStateProvider"/> drives the actual sign-in/out
 /// calls against it.
 /// </summary>
@@ -25,27 +21,20 @@ internal sealed class EntraCiamMauiAuthenticationProvider : IGeoAuthenticationPr
 {
     public void AddAuthentication(IServiceCollection services, IConfiguration configuration)
     {
-        services.AddSingleton<IPublicClientApplication>(_ =>
+        services.AddSingleton(_ =>
         {
-            var clientId  = configuration["AzureAdCiamMaui:ClientId"]  ?? string.Empty;
-            var authority = configuration["AzureAdCiamMaui:Authority"] ?? string.Empty;
-
-            var builder = PublicClientApplicationBuilder
-                .Create(clientId)
-                .WithAuthority(new Uri(authority, UriKind.Absolute))
-                // Computes the platform-correct redirect URI at runtime (Android:
-                // "msal{ClientId}://auth", iOS/MacCatalyst: "msauth.{BundleId}://auth") instead
-                // of hardcoding one scheme here — see the AzureAdCiamMaui comment in
-                // appsettings.json for what must be registered in Azure to match it.
-                .WithDefaultRedirectUri();
-
-#if ANDROID
+            // msauth.{ApplicationId}://auth on Android, iOS and Mac Catalyst (XD01-573), the scheme their platform
+            // files declare; MSAL's own default there would be msal{ClientId}://auth.
+            var settings = MauiMsalSettings.Read(configuration, AppInfo.Current.PackageName);
+#if WINDOWS
+            return MauiMsalClient.Create(settings, useDefaultRedirectUri: true);
+#elif ANDROID
             // Required on Android: AcquireTokenInteractive needs a parent Activity to launch the
             // system-browser sign-in intent from.
-            builder = builder.WithParentActivityOrWindow(() => Platform.CurrentActivity);
+            return MauiMsalClient.Create(settings, configurePlatform: builder => builder.WithParentActivityOrWindow(() => Platform.CurrentActivity));
+#else
+            return MauiMsalClient.Create(settings);
 #endif
-
-            return builder.Build();
         });
     }
 }

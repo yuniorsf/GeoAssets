@@ -8,7 +8,7 @@ namespace GeoAssets.MAUI.Services.Identity;
 
 /// <summary>
 /// <see cref="AuthenticationStateProvider"/> for GeoAssets.MAUI (XD01-52), backed by MSAL.NET's
-/// <see cref="IPublicClientApplication"/> instead of Blazor WebAssembly's browser-redirect flow —
+/// <see cref="IPublicClientApplication"/> (through <see cref="MauiMsalClient"/>) instead of Blazor WebAssembly's browser-redirect flow —
 /// there's no URL to redirect to in a native app, so sign-in/out are direct method calls
 /// (<see cref="SignInInteractiveAsync"/>/<see cref="SignOutAsync"/>) rather than navigation.
 /// <see cref="MauiAuthNavigationService"/> exposes those as the shared <c>IAuthNavigationService</c>
@@ -18,14 +18,19 @@ namespace GeoAssets.MAUI.Services.Identity;
 ///
 /// <see cref="AuthenticationResult.ClaimsPrincipal"/> already builds a <see cref="ClaimsPrincipal"/>
 /// from the ID token's claims, so no manual JWT parsing is needed here.
+///
+/// Without valid <c>AzureAdCiamMaui</c> settings (XD01-573) the user is signed out and
+/// <see cref="SignInInteractiveAsync"/> throws <see cref="MauiAuthenticationNotConfiguredException"/>.
 /// </summary>
 internal sealed class MauiMsalAuthenticationStateProvider(
-    IPublicClientApplication app, IConfiguration configuration, ApiScopeRoutes routes) : AuthenticationStateProvider
+    MauiMsalClient msal, IConfiguration configuration, ApiScopeRoutes routes) : AuthenticationStateProvider
 {
     private static readonly AuthenticationState Anonymous = new(new ClaimsPrincipal(new ClaimsIdentity()));
 
     public override async Task<AuthenticationState> GetAuthenticationStateAsync()
     {
+        if (msal.Application is not { } app) return Anonymous;
+
         var account = (await app.GetAccountsAsync()).FirstOrDefault();
         if (account is null) return Anonymous;
 
@@ -50,7 +55,7 @@ internal sealed class MauiMsalAuthenticationStateProvider(
     /// </summary>
     public async Task SignInInteractiveAsync(CancellationToken ct = default)
     {
-        var request = app.AcquireTokenInteractive(RequestedScopes);
+        var request = msal.GetRequiredApplication().AcquireTokenInteractive(RequestedScopes);
         if (routes.AdditionalScopes.Count > 0)
             request = request.WithExtraScopesToConsent(routes.AdditionalScopes);
         var result = await request.ExecuteAsync(ct);
@@ -60,8 +65,11 @@ internal sealed class MauiMsalAuthenticationStateProvider(
     /// <summary>Removes all cached MSAL accounts and notifies subscribers of the anonymous state.</summary>
     public async Task SignOutAsync(CancellationToken ct = default)
     {
-        foreach (var account in await app.GetAccountsAsync())
-            await app.RemoveAsync(account);
+        if (msal.Application is { } app)
+        {
+            foreach (var account in await app.GetAccountsAsync())
+                await app.RemoveAsync(account);
+        }
 
         NotifyAuthenticationStateChanged(Task.FromResult(Anonymous));
     }

@@ -12,6 +12,7 @@
     XD01-461: the SQLCipher provider and plaintext-to-encrypted upgrade of the app's local database, over the same
     SQLCipher package the app ships (every test that opens SQLite selects it first, as the app does), and the
     pre-XD01-438 tile table's additive migration on an existing database with data.
+    XD01-573: the MSAL settings, redirect URI and unconfigured behaviour.
   -->
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
@@ -27,6 +28,7 @@
       <PrivateAssets>all</PrivateAssets>
     </PackageReference>
     <PackageReference Include="FluentAssertions" Version="7.0.0" />
+    <PackageReference Include="Microsoft.Identity.Client" Version="4.87.0" />
     <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" Version="10.9.0" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.12.0" />
     <PackageReference Include="sqlite-net-pcl" Version="1.11.285" />
@@ -64,6 +66,13 @@
     <Compile Include="..\..\apps\GeoAssets.MAUI\Services\Map\HostPageFileProvider.cs" Link="Linked\HostPageFileProvider.cs" />
     <Compile Include="..\..\apps\GeoAssets.MAUI\Services\Map\MauiHostPage.cs" Link="Linked\MauiHostPage.cs" />
     <Compile Include="..\..\apps\GeoAssets.MAUI\Extensions\MauiMapLibreServiceCollectionExtensions.cs" Link="Linked\MauiMapLibreServiceCollectionExtensions.cs" />
+    <Compile Include="..\..\apps\GeoAssets.MAUI\Services\Identity\MauiMsalSettings.cs" Link="Linked\MauiMsalSettings.cs" />
+    <Compile Include="..\..\apps\GeoAssets.MAUI\Services\Identity\MauiMsalSettingsResult.cs" Link="Linked\MauiMsalSettingsResult.cs" />
+    <Compile Include="..\..\apps\GeoAssets.MAUI\Services\Identity\MauiMsalClient.cs" Link="Linked\MauiMsalClient.cs" />
+    <Compile Include="..\..\apps\GeoAssets.MAUI\Services\Identity\MauiAuthenticationNotConfiguredException.cs" Link="Linked\MauiAuthenticationNotConfiguredException.cs" />
+    <Compile Include="..\..\apps\GeoAssets.MAUI\Services\Identity\MauiMsalAuthenticationStateProvider.cs" Link="Linked\MauiMsalAuthenticationStateProvider.cs" />
+    <Compile Include="..\..\apps\GeoAssets.MAUI\Services\Identity\MsalAuthorizationHandler.cs" Link="Linked\MsalAuthorizationHandler.cs" />
+    <Compile Include="..\..\apps\GeoAssets.MAUI\Services\Identity\MsalMapTileAccessProvider.cs" Link="Linked\MsalMapTileAccessProvider.cs" />
     <Compile Include="..\GeoAssets.Provider.PMTiles.Tests\PMTilesTestArchive.cs" Link="Linked\PMTilesTestArchive.cs" />
     <Compile Include="..\GeoAssets.Provider.PMTiles.Tests\TestMvt.cs" Link="Linked\TestMvt.cs" />
     <Compile Include="..\GeoAssets.Provider.PMTiles.Tests\TestPacks.cs" Link="Linked\TestPacks.cs" />
