@@ -244,6 +244,13 @@ dotnet_diagnostic.CA1861.severity = none
 # methods would only make the test harder to read top-to-bottom for no complexity benefit.
 dotnet_diagnostic.MA0051.severity = none
 
+[tests/GeoAssets.Testing.Postgres/{PostgisServer.cs,DatabaseReset.cs}]
+# CA2100 ("review SQL for user input") flags the test-infrastructure DDL these two files compose: CREATE/DROP/ALTER DATABASE,
+# CREATE ROLE and Respawn's table probe name databases, roles and tables, which PostgreSQL never accepts as bound parameters.
+# Every such identifier is generated here or by a test (owner-tagged database names, template keys checked against
+# [A-Za-z0-9_-], table names read from information_schema) — no user input reaches them; values are parameterized.
+dotnet_diagnostic.CA2100.severity = none
+
 [tests/GeoAssets.Server.Tests/{EndpointAuthorizationTests.cs,GeoAuthorizationPolicyBridgeEndToEndTests.cs,FakeWorkflowInMemoryRepositories.cs}]
 # MA0048 flags small internal test-double/no-op classes (NeverCalledDbContextFactory,
 # NeverCalledOrganizationGrantRepository, NoOpAuthenticationHandler, FakeServiceOrderRepository,
