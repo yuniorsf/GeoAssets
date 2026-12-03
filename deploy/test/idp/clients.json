@@ -109,5 +109,28 @@
         "ValueType": "string"
       }
     ]
+  },
+  {
+    "ClientId": "geoassets-e2e-short-lived",
+    "ClientName": "GeoAssets k6 (password grant, 5 s tokens: an expired yet validly signed token, XD01-534; test only)",
+    "ClientSecrets": [
+      "geoassets-e2e-short-lived-secret"
+    ],
+    "AllowedGrantTypes": [
+      "password"
+    ],
+    "AllowedScopes": [
+      "api://11111111-0000-4000-8000-000000000526/access_as_user"
+    ],
+    "AccessTokenLifetime": 5,
+    "ClientClaimsPrefix": "",
+    "AlwaysSendClientClaims": true,
+    "Claims": [
+      {
+        "Type": "azp",
+        "Value": "55555555-0000-4000-8000-000000000526",
+        "ValueType": "string"
+      }
+    ]
   }
 ]
