@@ -68,9 +68,9 @@ public sealed class TileVersionSharingTests(ITestOutputHelper output)
     [Fact]
     public async Task AWriteThroughOneInstance_EvictsTheOthersCachedTile_AndAdvancesItsVersion_WithinABoundedDelay()
     {
-        var database = await DatabaseAsync();
-        await using var one = await HostAsync(database);
-        await using var two = await HostAsync(database);
+        await using var database = await DatabaseAsync();
+        await using var one = await HostAsync(database.ConnectionString);
+        await using var two = await HostAsync(database.ConnectionString);
         await one.WaitSubscribedAsync();
         await two.WaitSubscribedAsync();
         await one.WaitSubscribedAsync(); // Heard after instance 2's startup flush, which it announced first.
@@ -106,10 +106,10 @@ public sealed class TileVersionSharingTests(ITestOutputHelper output)
     [Fact]
     public async Task ARestartedInstance_StartsAtTheSharedVersions_NeverBelowWhatItPublished()
     {
-        var database = await DatabaseAsync();
+        await using var database = await DatabaseAsync();
         string before;
         string written;
-        await using (var first = await HostAsync(database))
+        await using (var first = await HostAsync(database.ConnectionString))
         {
             await first.WaitSubscribedAsync();
             using var client = first.ClientFor(OrganizationA);
@@ -119,7 +119,7 @@ public sealed class TileVersionSharingTests(ITestOutputHelper output)
             written = await VersionAsync(client);
         }
 
-        await using var restarted = await HostAsync(database);
+        await using var restarted = await HostAsync(database.ConnectionString);
         using var again = restarted.ClientFor(OrganizationA);
         var after = await VersionAsync(again);
 
@@ -194,9 +194,12 @@ public sealed class TileVersionSharingTests(ITestOutputHelper output)
     }
 
     /// <summary>A fresh database migrated with the production chain, holding organization A's pole and organization B's.</summary>
-    private static async Task<string> DatabaseAsync()
+    private static Task<SecurityDatabase> DatabaseAsync() =>
+        SecurityTestContainerFixture.CreateDatabaseAsync("tile_versions", SecurityTestContainerFixture.GeoAssetsSchema, SeedAsync);
+
+    private static async Task<SecurityDatabase> SeedAsync(SecurityDatabase database)
     {
-        var connectionString = await SecurityTestContainerFixture.CreateDatabaseAsync("tile_versions", SecurityTestContainerFixture.GeoAssetsSchema);
+        var connectionString = database.ConnectionString;
 
         await using (var geoAssets = new GeoAssetsDbContext(SecurityTestContainerFixture.BuildGeoAssetsOptions(connectionString)))
         {
@@ -214,7 +217,7 @@ public sealed class TileVersionSharingTests(ITestOutputHelper output)
             ]);
         }
 
-        return connectionString;
+        return database;
     }
 
     /// <summary>A kernel instance over <paramref name="connectionString"/>: the production tile wiring, sharing its versions.</summary>

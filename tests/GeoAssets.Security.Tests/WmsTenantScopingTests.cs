@@ -168,7 +168,7 @@ public sealed class WmsTenantScopingTests
 
     private sealed record Pole(string Id, Guid OrganizationId, double Lon, double Lat);
 
-    private sealed class Host(WebApplication web) : IAsyncDisposable
+    private sealed class Host(WebApplication web, SecurityDatabase database) : IAsyncDisposable
     {
         public HttpClient ClientFor(string? organization)
         {
@@ -185,13 +185,17 @@ public sealed class WmsTenantScopingTests
         {
             await web.StopAsync();
             await web.DisposeAsync();
+            await database.DisposeAsync();
         }
     }
 
     /// <summary>A fresh database migrated with the production chain and the three poles; then the production WMS wiring.</summary>
-    private static async Task<Host> HostAsync()
+    private static Task<Host> HostAsync() =>
+        SecurityTestContainerFixture.CreateDatabaseAsync("wms_scoping", SecurityTestContainerFixture.GeoAssetsSchema, HostAsync);
+
+    private static async Task<Host> HostAsync(SecurityDatabase database)
     {
-        var connectionString = await SecurityTestContainerFixture.CreateDatabaseAsync("wms_scoping", SecurityTestContainerFixture.GeoAssetsSchema);
+        var connectionString = database.ConnectionString;
 
         await using (var geoAssets = new GeoAssetsDbContext(SecurityTestContainerFixture.BuildGeoAssetsOptions(connectionString)))
         {
@@ -237,7 +241,7 @@ public sealed class WmsTenantScopingTests
         web.UseOrganizationAssetCatalogs();
         web.MapWmsApi();
         await web.StartAsync();
-        return new Host(web);
+        return new Host(web, database);
     }
 
     private static GeoFeature Feature(Pole pole) => new()

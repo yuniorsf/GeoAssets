@@ -85,11 +85,13 @@ public sealed class TargetLedgerEndToEndTests
     private sealed class LedgerHost : IAsyncDisposable
     {
         private readonly IHost _host;
+        private readonly SecurityDatabase _database;
 
-        private LedgerHost(IHost host, string ownerConnectionString)
+        private LedgerHost(IHost host, SecurityDatabase database)
         {
             _host = host;
-            OwnerConnectionString = ownerConnectionString;
+            _database = database;
+            OwnerConnectionString = database.ConnectionString;
             Client = host.GetTestServer().CreateClient();
         }
 
@@ -99,9 +101,13 @@ public sealed class TargetLedgerEndToEndTests
 
         public InMemoryOrderTypeDescriptorRegistry Descriptors => _host.Services.GetRequiredService<InMemoryOrderTypeDescriptorRegistry>();
 
-        public static async Task<LedgerHost> StartAsync(bool connectAsRole = true)
+        public static Task<LedgerHost> StartAsync(bool connectAsRole = true) =>
+            SecurityTestContainerFixture.CreateDatabaseAsync(
+                "target_ledger_e2e", SecurityTestContainerFixture.ServiceOrderSchema, database => StartAsync(database, connectAsRole));
+
+        private static async Task<LedgerHost> StartAsync(SecurityDatabase database, bool connectAsRole)
         {
-            var ownerConnectionString = await SecurityTestContainerFixture.CreateDatabaseAsync("target_ledger_e2e", SecurityTestContainerFixture.ServiceOrderSchema);
+            var ownerConnectionString = database.ConnectionString;
 
             await using (var identity = new GeoIdentityDbContext(SecurityTestContainerFixture.BuildGeoIdentityOptions(ownerConnectionString)))
                 await identity.Database.MigrateAsync();
@@ -178,7 +184,7 @@ public sealed class TargetLedgerEndToEndTests
                 })
                 .StartAsync();
 
-            return new LedgerHost(host, ownerConnectionString);
+            return new LedgerHost(host, database);
         }
 
         public AsyncServiceScope NewScope() => _host.Services.CreateAsyncScope();
@@ -194,7 +200,7 @@ public sealed class TargetLedgerEndToEndTests
             Client.Dispose();
             await _host.StopAsync();
             _host.Dispose();
-            NpgsqlConnection.ClearAllPools();
+            await _database.DisposeAsync();
         }
     }
 

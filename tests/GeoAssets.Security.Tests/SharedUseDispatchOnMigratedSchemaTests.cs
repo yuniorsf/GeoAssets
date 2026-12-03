@@ -49,7 +49,8 @@ public sealed class SharedUseDispatchOnMigratedSchemaTests
     [Fact]
     public async Task Dispatch_ThroughTheHostsRegistrations_OnTheMigratedSchema_WritesChildrenTargetsDispatchesAndOutboxTogether_AndAReplayWritesNothing()
     {
-        await using var provider = await HostAsync();
+        await using var database = await DatabaseAsync();
+        await using var provider = await HostAsync(database);
         await SeedAsync(provider);
 
         var result = await DispatchAsync(provider, await RowVersionAsync(provider));
@@ -67,7 +68,8 @@ public sealed class SharedUseDispatchOnMigratedSchemaTests
     [Fact]
     public async Task Dispatch_ResolvesAsTheDecoratedService_BesideThePlanReaderAndTheEfUnitOfWork()
     {
-        await using var provider = await HostAsync();
+        await using var database = await DatabaseAsync();
+        await using var provider = await HostAsync(database);
         await using var scope = provider.CreateAsyncScope();
 
         scope.ServiceProvider.GetRequiredService<ISharedUseDispatchService>().Should().BeOfType<ObservableSharedUseDispatchService>();
@@ -79,7 +81,8 @@ public sealed class SharedUseDispatchOnMigratedSchemaTests
     [Fact]
     public async Task Dispatch_WithTheRowVersionOfAnEarlierRead_IsRefusedAsAConcurrencyConflict_AndWritesNothing()
     {
-        await using var provider = await HostAsync();
+        await using var database = await DatabaseAsync();
+        await using var provider = await HostAsync(database);
         await SeedAsync(provider);
         var stale = await RowVersionAsync(provider);
         await using (var scope = provider.CreateAsyncScope())
@@ -100,7 +103,8 @@ public sealed class SharedUseDispatchOnMigratedSchemaTests
     public async Task Dispatch_SeveralCallersAtOnceWithTheSameRowVersion_CreateEachChildOnce_AndEveryOtherCallerLosesAsAConcurrencyConflict()
     {
         const int Callers = 5;
-        await using var provider = await HostAsync();
+        await using var database = await DatabaseAsync();
+        await using var provider = await HostAsync(database);
         await SeedAsync(provider);
         var rowVersion = await RowVersionAsync(provider);
         var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -129,13 +133,17 @@ public sealed class SharedUseDispatchOnMigratedSchemaTests
 
     // ── Host ──────────────────────────────────────────────────────────────────
 
+    /// <summary>A fresh database of the test's own; disposed after the test's provider, it is dropped.</summary>
+    private static Task<SecurityDatabase> DatabaseAsync() =>
+        SecurityTestContainerFixture.CreateDatabaseAsync("shared_use_dispatch", SecurityTestContainerFixture.ServiceOrderWithNeutralOperatorSchema);
+
     /// <summary>
     /// The registrations of <c>Program.cs</c> that the dispatch needs, on a fresh database
     /// migrated with the production chains, with the request's tenant fixed to the pole owner.
     /// </summary>
-    private static async Task<ServiceProvider> HostAsync()
+    private static async Task<ServiceProvider> HostAsync(SecurityDatabase database)
     {
-        var connectionString = await SecurityTestContainerFixture.CreateDatabaseAsync("shared_use_dispatch", SecurityTestContainerFixture.ServiceOrderWithNeutralOperatorSchema);
+        var connectionString = database.ConnectionString;
 
         await using (var identity = new GeoIdentityDbContext(SecurityTestContainerFixture.BuildGeoIdentityOptions(connectionString)))
             await identity.Database.MigrateAsync();

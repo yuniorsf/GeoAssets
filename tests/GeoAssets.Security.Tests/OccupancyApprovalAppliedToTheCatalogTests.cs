@@ -165,13 +165,15 @@ public sealed class OccupancyApprovalAppliedToTheCatalogTests
 
     // ── Host ──────────────────────────────────────────────────────────────────
 
-    private sealed record Host(ServiceProvider Services, string ConnectionString) : IAsyncDisposable
+    private sealed record Host(ServiceProvider Services, SecurityDatabase Database) : IAsyncDisposable
     {
+        public string ConnectionString => Database.ConnectionString;
+
         public async ValueTask DisposeAsync()
         {
             await Services.DisposeAsync();
-            // The catalog was written as the suite's scoped role; drop its pooled connections to this database.
-            NpgsqlConnection.ClearAllPools();
+            // The catalog was written as the suite's scoped role; the database's disposal drops its pooled connections too.
+            await Database.DisposeAsync();
         }
     }
 
@@ -180,9 +182,13 @@ public sealed class OccupancyApprovalAppliedToTheCatalogTests
     /// configured, on a fresh database migrated with the production chains; the catalog is
     /// written as the suite's non-owner role, the workflow side as the owner.
     /// </summary>
-    private static async Task<Host> HostAsync(int? maxAttempts = null)
+    private static Task<Host> HostAsync(int? maxAttempts = null) =>
+        SecurityTestContainerFixture.CreateDatabaseAsync(
+            "occupancy_apply", SecurityTestContainerFixture.KernelWithNeutralOperatorSchema, database => HostAsync(database, maxAttempts));
+
+    private static async Task<Host> HostAsync(SecurityDatabase database, int? maxAttempts)
     {
-        var connectionString = await SecurityTestContainerFixture.CreateDatabaseAsync("occupancy_apply", SecurityTestContainerFixture.KernelWithNeutralOperatorSchema);
+        var connectionString = database.ConnectionString;
 
         await using (var geoAssets = new GeoAssetsDbContext(SecurityTestContainerFixture.BuildGeoAssetsOptions(connectionString)))
         {
@@ -226,7 +232,7 @@ public sealed class OccupancyApprovalAppliedToTheCatalogTests
         if (maxAttempts is { } attempts)
             services.Configure<OutboxRelayOptions>(o => o.MaxAttempts = attempts);
 
-        return new Host(services.BuildServiceProvider(validateScopes: true), connectionString);
+        return new Host(services.BuildServiceProvider(validateScopes: true), database);
     }
 
     private static OutboxRelayProcessor Relay(Host host) =>

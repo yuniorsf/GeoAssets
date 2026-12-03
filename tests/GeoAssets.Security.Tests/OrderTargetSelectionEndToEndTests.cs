@@ -222,14 +222,17 @@ public sealed class OrderTargetSelectionEndToEndTests
     }
 
     /// <summary>The host under test over a freshly migrated database.</summary>
-    private sealed class TestApp(IHost host, string connectionString) : IAsyncDisposable
+    private sealed class TestApp(IHost host, SecurityDatabase database) : IAsyncDisposable
     {
         /// <summary>The cross-organization grants the principal factory resolves; empty unless a test adds one.</summary>
         public List<OrganizationGrant> Grants => host.Services.GetRequiredService<NoGrantsRepository>().Active;
 
-        public static async Task<TestApp> StartAsync()
+        public static Task<TestApp> StartAsync() =>
+            SecurityTestContainerFixture.CreateDatabaseAsync("target_selection_e2e", SecurityTestContainerFixture.KernelSchema, StartAsync);
+
+        private static async Task<TestApp> StartAsync(SecurityDatabase database)
         {
-            var connectionString = await SecurityTestContainerFixture.CreateDatabaseAsync("target_selection_e2e", SecurityTestContainerFixture.KernelSchema);
+            var connectionString = database.ConnectionString;
 
             await using (var geoAssets = new GeoAssetsDbContext(SecurityTestContainerFixture.BuildGeoAssetsOptions(connectionString)))
                 await geoAssets.Database.MigrateAsync();
@@ -262,7 +265,7 @@ public sealed class OrderTargetSelectionEndToEndTests
                 })
                 .StartAsync();
 
-            return new TestApp(host, connectionString);
+            return new TestApp(host, database);
         }
 
         /// <summary>The registrations of <c>GeoAssets.Server/Program.cs</c> that this feature runs on.</summary>
@@ -319,7 +322,7 @@ public sealed class OrderTargetSelectionEndToEndTests
         /// </summary>
         public async Task SeedAssetsAsync()
         {
-            var options = SecurityTestContainerFixture.BuildGeoAssetsOptions(connectionString);
+            var options = SecurityTestContainerFixture.BuildGeoAssetsOptions(database.ConnectionString);
             await using var provider = new PostgresAssetProvider(
                 new GeoAssetsDbContext(options), options, NullLogger<PostgresAssetProvider>.Instance, TimeProvider.System);
             provider.AddRange(
@@ -381,7 +384,7 @@ public sealed class OrderTargetSelectionEndToEndTests
         /// <summary>Every stored target, read with raw SQL so no tenant filter stands between the test and the table.</summary>
         public async Task<List<(string OrderId, string FeatureId, Guid OrganizationId)>> StoredTargetsAsync()
         {
-            await using var connection = new NpgsqlConnection(connectionString);
+            await using var connection = new NpgsqlConnection(database.ConnectionString);
             await connection.OpenAsync();
             await using var command = connection.CreateCommand();
             command.CommandText = """SELECT "ServiceOrderId", "FeatureId", "OrganizationId" FROM "ServiceOrderTargets" ORDER BY "ServiceOrderId", "FeatureId" """;
@@ -397,7 +400,7 @@ public sealed class OrderTargetSelectionEndToEndTests
         {
             await host.StopAsync();
             host.Dispose();
-            NpgsqlConnection.ClearAllPools();
+            await database.DisposeAsync();
         }
     }
 

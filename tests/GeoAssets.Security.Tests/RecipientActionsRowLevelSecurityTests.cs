@@ -20,7 +20,7 @@ namespace GeoAssets.Security.Tests;
 /// </summary>
 [Trait("Category", "Integration")]
 [Trait("SubCategory", "Postgres")]
-public sealed class RecipientActionsRowLevelSecurityTests
+public sealed class RecipientActionsRowLevelSecurityTests : IClassFixture<ClassDatabase<RecipientActionsRowLevelSecurityTests>>
 {
     private static readonly Guid Owner = Guid.Parse("e1e1e1e1-0000-0000-0000-000000000336");
     private static readonly Guid Occupant = Guid.Parse("e2e2e2e2-0000-0000-0000-000000000336");
@@ -337,43 +337,32 @@ public sealed class RecipientActionsRowLevelSecurityTests
         VALUES (@order, @action, 'tester', now(), 'a comment', 0)
         """;
 
-    private static readonly SemaphoreSlim DatabaseLock = new(1, 1);
-    private static string? _databaseConnectionString;
-
     /// <summary>
     /// A database of this class's own in the suite's container, migrated with the real chains, so
     /// no other class empties its tables mid-fact; the suite's non-owner role is granted the tables
     /// these tests touch.
     /// </summary>
-    private static async Task<string> EnsureDatabaseAsync()
+    private static Task<string> EnsureDatabaseAsync() =>
+        ClassDatabase<RecipientActionsRowLevelSecurityTests>.GetAsync(() => SecurityTestContainerFixture.CreateDatabaseAsync("recipient_actions_rls", SecurityTestContainerFixture.ServiceOrderSchema, PrepareDatabaseAsync));
+
+    private static async Task<SecurityDatabase> PrepareDatabaseAsync(SecurityDatabase database)
     {
-        await DatabaseLock.WaitAsync();
-        try
+        var connectionString = database.ConnectionString;
+
+        await using (var identity = new GeoIdentityDbContext(SecurityTestContainerFixture.BuildGeoIdentityOptions(connectionString)))
+            await identity.Database.MigrateAsync();
+        await using (var serviceOrders = new ServiceOrderDbContext(SecurityTestContainerFixture.BuildServiceOrderOptions(connectionString)))
         {
-            if (_databaseConnectionString is not null) return _databaseConnectionString;
-
-            var connectionString = await SecurityTestContainerFixture.CreateDatabaseAsync("recipient_actions_rls", SecurityTestContainerFixture.ServiceOrderSchema);
-
-            await using (var identity = new GeoIdentityDbContext(SecurityTestContainerFixture.BuildGeoIdentityOptions(connectionString)))
-                await identity.Database.MigrateAsync();
-            await using (var serviceOrders = new ServiceOrderDbContext(SecurityTestContainerFixture.BuildServiceOrderOptions(connectionString)))
-            {
-                await serviceOrders.Database.MigrateAsync();
-                await serviceOrders.Database.ExecuteSqlRawAsync($"""
-                    GRANT SELECT, INSERT, UPDATE, DELETE ON "ServiceOrders" TO {SecurityTestContainerFixture.TenantScopedRole};
-                    GRANT SELECT, INSERT, UPDATE, DELETE ON "OrderActionLogs" TO {SecurityTestContainerFixture.TenantScopedRole};
-                    GRANT SELECT, INSERT, UPDATE, DELETE ON "OrderDispatches" TO {SecurityTestContainerFixture.TenantScopedRole};
-                    GRANT SELECT ON "OrganizationGrants" TO {SecurityTestContainerFixture.TenantScopedRole};
-                    """);
-            }
-
-            _databaseConnectionString = connectionString;
-            return connectionString;
+            await serviceOrders.Database.MigrateAsync();
+            await serviceOrders.Database.ExecuteSqlRawAsync($"""
+                GRANT SELECT, INSERT, UPDATE, DELETE ON "ServiceOrders" TO {SecurityTestContainerFixture.TenantScopedRole};
+                GRANT SELECT, INSERT, UPDATE, DELETE ON "OrderActionLogs" TO {SecurityTestContainerFixture.TenantScopedRole};
+                GRANT SELECT, INSERT, UPDATE, DELETE ON "OrderDispatches" TO {SecurityTestContainerFixture.TenantScopedRole};
+                GRANT SELECT ON "OrganizationGrants" TO {SecurityTestContainerFixture.TenantScopedRole};
+                """);
         }
-        finally
-        {
-            DatabaseLock.Release();
-        }
+
+        return database;
     }
 
     private static async Task<NpgsqlConnection> OpenOwnerAsync()

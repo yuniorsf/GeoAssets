@@ -25,7 +25,8 @@ public sealed class ServiceOrderRowVersionParityTests
     [Fact]
     public async Task ServiceOrderRowVersion_OnTheSharedDatabaseChain_GuardsConcurrentWriters()
     {
-        var connectionString = await SecurityTestContainerFixture.NewDatabaseAsync("service_order_row_version");
+        await using var database = await SecurityTestContainerFixture.NewDatabaseAsync("service_order_row_version");
+        var connectionString = database.ConnectionString;
         // "ServiceOrders"' policy in this history reads "OrganizationGrants", which GeoIdentityDbContext's chain creates.
         await using (var identity = new GeoIdentityDbContext(SecurityTestContainerFixture.BuildGeoIdentityOptions(connectionString)))
         {
@@ -45,7 +46,8 @@ public sealed class ServiceOrderRowVersionParityTests
     [Fact]
     public async Task ServiceOrderSource_OnTheSharedDatabaseChain_RoundTripsAndStaysFixed()
     {
-        var connectionString = await SecurityTestContainerFixture.NewDatabaseAsync("service_order_source");
+        await using var database = await SecurityTestContainerFixture.NewDatabaseAsync("service_order_source");
+        var connectionString = database.ConnectionString;
         await using (var identity = new GeoIdentityDbContext(SecurityTestContainerFixture.BuildGeoIdentityOptions(connectionString)))
         {
             await identity.Database.MigrateAsync();

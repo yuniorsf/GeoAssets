@@ -74,13 +74,15 @@ internal sealed class ApprovalSagaHost : IAsyncDisposable
     private const double Lat = -12.9;
 
     private readonly WebApplication _web;
+    private readonly SecurityDatabase _database;
     private readonly bool _withSecondPole;
 
-    private ApprovalSagaHost(WebApplication web, string connectionString, FaultInjectingApplier fault, bool withSecondPole)
+    private ApprovalSagaHost(WebApplication web, SecurityDatabase database, FaultInjectingApplier fault, bool withSecondPole)
     {
         _web = web;
+        _database = database;
         _withSecondPole = withSecondPole;
-        ConnectionString = connectionString;
+        ConnectionString = database.ConnectionString;
         Fault = fault;
     }
 
@@ -99,10 +101,17 @@ internal sealed class ApprovalSagaHost : IAsyncDisposable
     /// <param name="staleCatalogInstanceId">The catalog instance the approval addresses when it is not this host's (a misaddressed batch).</param>
     /// <param name="maxAttempts">The relay's delivery attempts per message before it leaves one failed.</param>
     /// <param name="withSecondPole">Whether the order also targets <see cref="SecondPole"/> (in the owner's catalog when <paramref name="poleInCatalog"/>).</param>
-    public static async Task<ApprovalSagaHost> StartAsync(
-        bool poleInCatalog = true, string? staleCatalogInstanceId = null, int? maxAttempts = null, bool withSecondPole = false)
+    public static Task<ApprovalSagaHost> StartAsync(
+        bool poleInCatalog = true, string? staleCatalogInstanceId = null, int? maxAttempts = null, bool withSecondPole = false) =>
+        SecurityTestContainerFixture.CreateDatabaseAsync(
+            "approval_saga",
+            SecurityTestContainerFixture.KernelWithNeutralOperatorSchema,
+            database => StartAsync(database, poleInCatalog, staleCatalogInstanceId, maxAttempts, withSecondPole));
+
+    private static async Task<ApprovalSagaHost> StartAsync(
+        SecurityDatabase database, bool poleInCatalog, string? staleCatalogInstanceId, int? maxAttempts, bool withSecondPole)
     {
-        var connectionString = await SecurityTestContainerFixture.CreateDatabaseAsync("approval_saga", SecurityTestContainerFixture.KernelWithNeutralOperatorSchema);
+        var connectionString = database.ConnectionString;
 
         await using (var geoAssets = new GeoAssetsDbContext(SecurityTestContainerFixture.BuildGeoAssetsOptions(connectionString)))
         {
@@ -191,7 +200,7 @@ internal sealed class ApprovalSagaHost : IAsyncDisposable
         web.MapGeoAssetsApi();
         await web.StartAsync();
 
-        var host = new ApprovalSagaHost(web, connectionString, web.Services.GetRequiredService<FaultInjectingApplier>(), withSecondPole);
+        var host = new ApprovalSagaHost(web, database, web.Services.GetRequiredService<FaultInjectingApplier>(), withSecondPole);
         await host.SeedOrderAsync();
         return host;
     }
@@ -376,7 +385,7 @@ internal sealed class ApprovalSagaHost : IAsyncDisposable
     {
         await _web.StopAsync();
         await _web.DisposeAsync();
-        NpgsqlConnection.ClearAllPools();
+        await _database.DisposeAsync();
     }
 
     // ── Arrange ───────────────────────────────────────────────────────────────

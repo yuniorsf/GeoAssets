@@ -21,7 +21,10 @@ namespace GeoAssets.Security.Tests;
 /// and manhole audits, in schema <c>field_service</c> — the kernel chain no longer holds them, so the vertical's own baseline
 /// creates them, row-level security included, after the kernel chain). Every other class takes databases of its own:
 /// copies of a migrated template (<see cref="CreateDatabaseAsync"/>) or, for a migration-chain test, a name nothing has
-/// created yet (<see cref="NewDatabaseAsync"/>).
+/// created yet (<see cref="NewDatabaseAsync"/>). Every one of them is dropped when the test or class that made it is done
+/// (XD01-540, <see cref="SecurityDatabase"/>): the shared one after each class of its collection
+/// (<see cref="SharedDatabaseRelease"/>), a class's own after its last test (<see cref="ClassDatabase{TTests}"/>), a
+/// test's own by the test.
 ///
 /// Deliberately uses <see cref="DbContext.Database"/>'s <c>MigrateAsync</c> rather than
 /// <c>EnsureCreatedAsync</c> plus hand-copied RLS SQL (the pattern every single-table RLS test
@@ -127,19 +130,22 @@ internal static class SecurityTestContainerFixture
 
     private static readonly SemaphoreSlim StartLock = new(1, 1);
     private static PostgisServer? _server;
-    private static string? _connectionString;
+    private static SecurityDatabase? _shared;
 
-    /// <summary>The shared database of <see cref="SharedDatabaseCollection"/>'s classes; <see cref="TenantScopedRole"/> exists once it returns.</summary>
+    /// <summary>
+    /// The shared database of <see cref="SharedDatabaseCollection"/>'s classes, created on first use after the last
+    /// <see cref="ReleaseSharedDatabaseAsync"/>; <see cref="TenantScopedRole"/> exists once it returns.
+    /// </summary>
     public static async Task<string> EnsureStartedAsync()
     {
         await StartLock.WaitAsync();
         try
         {
-            if (_connectionString is not null) return _connectionString;
+            if (_shared is not null) return _shared.ConnectionString;
 
             var server = await ServerAsync();
-            _connectionString = (await server.CreateDatabaseAsync("security_shared", SharedSchema)).ConnectionString;
-            return _connectionString;
+            _shared = new SecurityDatabase(server, (await server.CreateDatabaseAsync("security_shared", SharedSchema)).Name);
+            return _shared.ConnectionString;
         }
         finally
         {
@@ -147,13 +153,67 @@ internal static class SecurityTestContainerFixture
         }
     }
 
-    /// <summary>A new database of its own copied from <paramref name="template"/>; returns its connection string.</summary>
-    public static async Task<string> CreateDatabaseAsync(string prefix, DatabaseTemplate template) =>
-        (await (await ServerAsync()).CreateDatabaseAsync(prefix, template)).ConnectionString;
+    /// <summary>Drops the shared database, if any: the next <see cref="EnsureStartedAsync"/> copies a fresh one from its template.</summary>
+    public static async Task ReleaseSharedDatabaseAsync()
+    {
+        await StartLock.WaitAsync();
+        try
+        {
+            if (_shared is null) return;
 
-    /// <summary>The connection string of a database nothing has created yet — the migrator creates it, as on a brand-new environment.</summary>
-    public static async Task<string> NewDatabaseAsync(string prefix) =>
-        (await ServerAsync()).ConnectionStringFor(PostgisServer.NewDatabaseName(prefix));
+            await _shared.DisposeAsync();
+            _shared = null;
+        }
+        finally
+        {
+            StartLock.Release();
+        }
+    }
+
+    /// <summary>Makes sure <see cref="TenantScopedRole"/> exists on the server — roles belong to the server, not to a database.</summary>
+    public static Task EnsureScopedRoleAsync() => ServerAsync();
+
+    /// <summary>A new database of its own copied from <paramref name="template"/>; disposing it drops it.</summary>
+    public static async Task<SecurityDatabase> CreateDatabaseAsync(string prefix, DatabaseTemplate template)
+    {
+        var server = await ServerAsync();
+        return new SecurityDatabase(server, (await server.CreateDatabaseAsync(prefix, template)).Name);
+    }
+
+    /// <summary>
+    /// <paramref name="start"/> over a new database of its own copied from <paramref name="template"/> — what it returns
+    /// owns the database from then on; if it throws, the database is dropped.
+    /// </summary>
+    public static async Task<T> CreateDatabaseAsync<T>(string prefix, DatabaseTemplate template, Func<SecurityDatabase, Task<T>> start)
+    {
+        ArgumentNullException.ThrowIfNull(start);
+
+        var database = await CreateDatabaseAsync(prefix, template);
+        try
+        {
+            return await start(database);
+        }
+        catch
+        {
+            await database.DisposeAsync();
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// A database nothing has created yet — the migrator creates it, as on a brand-new environment; disposing it drops it
+    /// if it was created.
+    /// </summary>
+    public static async Task<SecurityDatabase> NewDatabaseAsync(string prefix) =>
+        new(await ServerAsync(), PostgisServer.NewDatabaseName(prefix));
+
+    /// <summary><paramref name="connectionString"/> signed in as <see cref="TenantScopedRole"/>, pooled like it.</summary>
+    public static string AsScopedRole(string connectionString) =>
+        new NpgsqlConnectionStringBuilder(connectionString)
+        {
+            Username = TenantScopedRole,
+            Password = TenantScopedRolePassword,
+        }.ConnectionString;
 
     /// <summary>The shared server, with <see cref="TenantScopedRole"/> created on it.</summary>
     private static async Task<PostgisServer> ServerAsync()
