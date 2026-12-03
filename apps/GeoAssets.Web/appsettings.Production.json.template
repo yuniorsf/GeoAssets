@@ -6,7 +6,10 @@
 
   "GeoAssetsServer": {
     "BaseUrl": "${GEOASSETS_GATEWAY_URL}",
-    "ApiScope": "${GEOASSETS_API_SCOPE}"
+    "ApiScope": "${GEOASSETS_API_SCOPE}",
+    "RouteScopes": [
+      { "PathPrefix": "/api/v/neutral-operator/", "Scope": "${GEOASSETS_NEUTRAL_OPERATOR_API_SCOPE}" }
+    ]
   },
 
   "Api": {

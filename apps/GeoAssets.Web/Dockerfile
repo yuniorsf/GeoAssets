@@ -29,6 +29,8 @@ FROM nginxinc/nginx-unprivileged:1.31.7-alpine@sha256:b5047b9b76845eac124358373c
 # GeoAssetsIpBillingServer:ApiScope) come from the environment too, since the image never contains the git-ignored
 # appsettings.Local.json (and Production doesn't read it); they default to appsettings.json's placeholders (the
 # IP-billing scope to blank, i.e. the kernel's scope), so an unconfigured container fails sign-in visibly.
+# GEOASSETS_NEUTRAL_OPERATOR_API_SCOPE is the GeoAssetsServer:RouteScopes scope of /api/v/neutral-operator/ (XD01-537,
+# CIAM model (b)); blank (the default) = those routes keep the kernel's scope.
 # GEOASSETS_MAP_RENDER_MODE is MapInterop:RenderMode — MapLibre by default in the container (the kernel's tiles, and its
 # WMS in EPSG:3857); Leaflet, Canvas or WebGL to draw with Leaflet instead. GEOASSETS_MAP_ICON_ORIGINS is
 # MapInterop:MapLibre:IconOrigins (XD01-509) — the origins point marker icons may come from besides the app's and the
@@ -45,6 +47,7 @@ ENV NGINX_ENVSUBST_OUTPUT_DIR=/usr/share/nginx/html \
     GEOASSETS_CIAM_CLIENT_ID=YOUR_WEB_CLIENT_ID \
     GEOASSETS_API_SCOPE=api://YOUR_SERVER_API_CLIENT_ID/access_as_user \
     GEOASSETS_IPBILLING_API_SCOPE= \
+    GEOASSETS_NEUTRAL_OPERATOR_API_SCOPE= \
     GEOASSETS_MAP_RENDER_MODE=MapLibre \
     GEOASSETS_MAP_ICON_ORIGINS=
 EXPOSE 8080

@@ -37,7 +37,9 @@ exactly those routes (XD01-397) — every other request keeps the kernel's scope
    blank `Scope` (blank = ignored, so the request keeps the kernel's scope): in `apps/GeoAssets.Web/wwwroot/appsettings.json`
    (baked in at build time, like `GeoAssetsServer:ApiScope`) and `apps/GeoAssets.MAUI/appsettings.json`,
    `{ "PathPrefix": "/api/v/neutral-operator/", "Scope": "api://<NeutralOperator API client id>/access_as_user" }`. The
-   clients ask consent for it at sign-in and acquire its token separately, one resource per token request.
+   clients ask consent for it at sign-in and acquire its token separately, one resource per token request. The web
+   container (`deploy/web`) renders it from `GEOASSETS_NEUTRAL_OPERATOR_API_SCOPE` in its `.env` instead (XD01-537), so
+   the image keeps no client id.
 4. Give the NeutralOperator API the kernel API's app roles (same `value`s) and the same user assignments, and add its
    client id to role sync's `RoleSync:TargetApplicationClientIds` (Role Sync service principal as an owner of the
    registration). The kernel reads the caller's roles from the forwarded token, so without them every permission check of
