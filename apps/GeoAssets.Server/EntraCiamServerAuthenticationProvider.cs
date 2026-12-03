@@ -1,6 +1,7 @@
 using GeoAssets.Identity.Authentication;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.Identity.Web;
+using Microsoft.IdentityModel.Tokens;
 
 namespace GeoAssets.Server;
 
@@ -19,6 +20,11 @@ namespace GeoAssets.Server;
 /// the JwtBearer-options delegate, which Microsoft.Identity.Web runs before its own configuration of the same options —
 /// that one registers its audience validator only while no <c>ValidAudiences</c> is set, so the list takes effect (a
 /// later <c>Configure</c> would be too late: the validator, once registered, ignores <c>ValidAudiences</c>).
+/// </para>
+/// <para>
+/// <c>AzureAdCiam:LastKnownGoodLifetime</c> (XD01-544, default 5 minutes, see <see cref="LastKnownGoodLifetime"/>) bounds
+/// how long a signing key retired from the JWKS still validates: it is set on the configuration manager JwtBearer builds
+/// (IdentityModel's default would be one hour).
 /// </para>
 /// </summary>
 internal sealed class EntraCiamServerAuthenticationProvider : IGeoAuthenticationProvider
@@ -40,5 +46,12 @@ internal sealed class EntraCiamServerAuthenticationProvider : IGeoAuthentication
                         jwtBearer.TokenValidationParameters.ValidAudiences = KernelAudiences.Resolve(section["ClientId"], additional);
                 },
                 identity => section.Bind(identity));
+
+        var lastKnownGoodLifetime = LastKnownGoodLifetime.Resolve(section);
+        services.PostConfigure<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme, jwtBearer =>
+        {
+            if (jwtBearer.ConfigurationManager is BaseConfigurationManager configurationManager)
+                configurationManager.LastKnownGoodLifetime = lastKnownGoodLifetime;
+        });
     }
 }
