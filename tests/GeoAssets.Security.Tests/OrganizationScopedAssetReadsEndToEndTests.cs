@@ -176,7 +176,7 @@ public sealed class OrganizationScopedAssetReadsEndToEndTests
 
     // ── Host ──────────────────────────────────────────────────────────────────
 
-    private sealed class Host(WebApplication web) : IAsyncDisposable
+    private sealed class Host(WebApplication web, SecurityDatabase database) : IAsyncDisposable
     {
         public IServiceProvider Services => web.Services;
 
@@ -210,7 +210,7 @@ public sealed class OrganizationScopedAssetReadsEndToEndTests
         {
             await web.StopAsync();
             await web.DisposeAsync();
-            NpgsqlConnection.ClearAllPools();
+            await database.DisposeAsync();
         }
     }
 
@@ -221,9 +221,12 @@ public sealed class OrganizationScopedAssetReadsEndToEndTests
     /// and its in-process apply (the relay driven by the test instead of running as a hosted
     /// service), and the asset endpoints.
     /// </summary>
-    private static async Task<Host> HostAsync()
+    private static Task<Host> HostAsync() =>
+        SecurityTestContainerFixture.CreateDatabaseAsync("org_scoped_reads", SecurityTestContainerFixture.KernelWithNeutralOperatorSchema, HostAsync);
+
+    private static async Task<Host> HostAsync(SecurityDatabase database)
     {
-        var connectionString = await SecurityTestContainerFixture.CreateDatabaseAsync("org_scoped_reads", SecurityTestContainerFixture.KernelWithNeutralOperatorSchema);
+        var connectionString = database.ConnectionString;
 
         await using (var geoAssets = new GeoAssetsDbContext(SecurityTestContainerFixture.BuildGeoAssetsOptions(connectionString)))
         {
@@ -305,7 +308,7 @@ public sealed class OrganizationScopedAssetReadsEndToEndTests
         web.MapGeoAssetsApi();
         await web.StartAsync();
 
-        var host = new Host(web);
+        var host = new Host(web, database);
         await SeedOrderAsync(host);
         return host;
     }

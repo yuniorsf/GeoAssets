@@ -298,7 +298,7 @@ public sealed class OrganizationScopedAssetWritesEndToEndTests
 
     private sealed record Row(string Name, Guid OrganizationId);
 
-    private sealed class Host(WebApplication web, string connectionString) : IAsyncDisposable
+    private sealed class Host(WebApplication web, SecurityDatabase database) : IAsyncDisposable
     {
         /// <summary>A client authenticated as a user of <paramref name="organizationId"/>, or of none.</summary>
         public HttpClient ClientFor(Guid? organizationId)
@@ -311,7 +311,7 @@ public sealed class OrganizationScopedAssetWritesEndToEndTests
         /// <summary>The feature's row as stored, whatever its organization.</summary>
         public async Task<Row?> RowAsync(string id)
         {
-            await using var db = new GeoAssetsDbContext(SecurityTestContainerFixture.BuildGeoAssetsOptions(connectionString));
+            await using var db = new GeoAssetsDbContext(SecurityTestContainerFixture.BuildGeoAssetsOptions(database.ConnectionString));
             return await db.GeoEntities.IgnoreQueryFilters()
                 .Where(row => row.Id == id)
                 .Select(row => new Row(row.Name, row.OrganizationId))
@@ -320,7 +320,7 @@ public sealed class OrganizationScopedAssetWritesEndToEndTests
 
         public async Task<List<string>> AttributesAsync(string id)
         {
-            await using var db = new GeoAssetsDbContext(SecurityTestContainerFixture.BuildGeoAssetsOptions(connectionString));
+            await using var db = new GeoAssetsDbContext(SecurityTestContainerFixture.BuildGeoAssetsOptions(database.ConnectionString));
             return await db.GeoEntityAttributes
                 .Where(a => a.EntityId == id)
                 .OrderBy(a => a.Key)
@@ -332,7 +332,7 @@ public sealed class OrganizationScopedAssetWritesEndToEndTests
         {
             await web.StopAsync();
             await web.DisposeAsync();
-            NpgsqlConnection.ClearAllPools();
+            await database.DisposeAsync();
         }
     }
 
@@ -341,9 +341,12 @@ public sealed class OrganizationScopedAssetWritesEndToEndTests
     /// then a test server with the registrations and middleware <c>Program.cs</c> uses for the
     /// catalog, and the asset endpoints.
     /// </summary>
-    private static async Task<Host> HostAsync()
+    private static Task<Host> HostAsync() =>
+        SecurityTestContainerFixture.CreateDatabaseAsync("org_scoped_writes", SecurityTestContainerFixture.GeoAssetsSchema, HostAsync);
+
+    private static async Task<Host> HostAsync(SecurityDatabase database)
     {
-        var connectionString = await SecurityTestContainerFixture.CreateDatabaseAsync("org_scoped_writes", SecurityTestContainerFixture.GeoAssetsSchema);
+        var connectionString = database.ConnectionString;
 
         await using (var geoAssets = new GeoAssetsDbContext(SecurityTestContainerFixture.BuildGeoAssetsOptions(connectionString)))
             await geoAssets.Database.MigrateAsync();
@@ -384,7 +387,7 @@ public sealed class OrganizationScopedAssetWritesEndToEndTests
         web.MapGeoAssetsApi();
         await web.StartAsync();
 
-        return new Host(web, connectionString);
+        return new Host(web, database);
     }
 
     /// <summary>One pole for each organization and one shared pole, before the host warms its shared catalog.</summary>

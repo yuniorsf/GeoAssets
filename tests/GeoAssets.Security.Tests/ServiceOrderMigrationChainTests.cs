@@ -25,8 +25,11 @@ namespace GeoAssets.Security.Tests;
 /// </summary>
 [Trait("Category", "Integration")]
 [Trait("SubCategory", "Postgres")]
-public partial class ServiceOrderMigrationChainTests
+public partial class ServiceOrderMigrationChainTests : IAsyncLifetime
 {
+    /// <summary>The databases this test's chains migrate; dropped when the test is done (XD01-540).</summary>
+    private readonly TestDatabases _databases = new();
+
     private const string MigrationName = "AddOrderTypeTargetPolicyAndAttributesSchema";
 
     // SqlQueryRaw<string> maps a scalar result set through a column named "Value".
@@ -276,9 +279,9 @@ public partial class ServiceOrderMigrationChainTests
     /// the ServiceOrders RLS migrations reference "OrganizationGrants", which
     /// <see cref="GeoIdentityDbContext"/>'s own chain creates.
     /// </summary>
-    private static async Task<ServiceOrderDbContext> NewContextOnEmptyDatabaseAsync()
+    private async Task<ServiceOrderDbContext> NewContextOnEmptyDatabaseAsync()
     {
-        var connectionString = await SecurityTestContainerFixture.NewDatabaseAsync("service_order_chain");
+        var connectionString = (await _databases.NewAsync("service_order_chain")).ConnectionString;
 
         await using (var identity = new GeoIdentityDbContext(SecurityTestContainerFixture.BuildGeoIdentityOptions(connectionString)))
         {
@@ -287,4 +290,8 @@ public partial class ServiceOrderMigrationChainTests
 
         return new ServiceOrderDbContext(SecurityTestContainerFixture.BuildServiceOrderOptions(connectionString));
     }
+
+    public Task InitializeAsync() => Task.CompletedTask;
+
+    public Task DisposeAsync() => _databases.DropAllAsync();
 }

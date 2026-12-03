@@ -20,8 +20,11 @@ namespace GeoAssets.Security.Tests;
 /// </summary>
 [Trait("Category", "Integration")]
 [Trait("SubCategory", "Postgres")]
-public class OrganizationGrantSourceMigrationTests
+public class OrganizationGrantSourceMigrationTests : IAsyncLifetime
 {
+    /// <summary>The databases this test's chains migrate; dropped when the test is done (XD01-540).</summary>
+    private readonly TestDatabases _databases = new();
+
     private const string MigrationName = "AddOrganizationGrantSource";
 
     private static readonly Guid Bimbo = new("b1b00000-0000-4000-8000-000000000411");
@@ -97,10 +100,14 @@ public class OrganizationGrantSourceMigrationTests
     private static Task<List<string>> QueryAsync(GeoIdentityDbContext db, string sql) =>
         db.Database.SqlQueryRaw<string>(sql).ToListAsync();
 
-    private static async Task<GeoIdentityDbContext> NewContextOnEmptyDatabaseAsync()
+    private async Task<GeoIdentityDbContext> NewContextOnEmptyDatabaseAsync()
     {
-        var connectionString = await SecurityTestContainerFixture.NewDatabaseAsync("identity_chain");
+        var connectionString = (await _databases.NewAsync("identity_chain")).ConnectionString;
 
         return new GeoIdentityDbContext(SecurityTestContainerFixture.BuildGeoIdentityOptions(connectionString));
     }
+
+    public Task InitializeAsync() => Task.CompletedTask;
+
+    public Task DisposeAsync() => _databases.DropAllAsync();
 }

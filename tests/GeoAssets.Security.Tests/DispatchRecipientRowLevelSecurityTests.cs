@@ -22,7 +22,7 @@ namespace GeoAssets.Security.Tests;
 /// </summary>
 [Trait("Category", "Integration")]
 [Trait("SubCategory", "Postgres")]
-public sealed class DispatchRecipientRowLevelSecurityTests
+public sealed class DispatchRecipientRowLevelSecurityTests : IClassFixture<ClassDatabase<DispatchRecipientRowLevelSecurityTests>>
 {
     private static readonly Guid Owner = Guid.Parse("d1d1d1d1-0000-0000-0000-000000000001");
     private static readonly Guid OccupantA = Guid.Parse("d2d2d2d2-0000-0000-0000-000000000002");
@@ -320,9 +320,6 @@ public sealed class DispatchRecipientRowLevelSecurityTests
 
     // ── Helpers ───────────────────────────────────────────────────────────────
 
-    private static readonly SemaphoreSlim DatabaseLock = new(1, 1);
-    private static string? _databaseConnectionString;
-
     /// <summary>
     /// A database of this class's own in the suite's container, migrated with the real chains.
     /// The other row-level-security classes share one database and empty <c>"ServiceOrders"</c>
@@ -330,39 +327,31 @@ public sealed class DispatchRecipientRowLevelSecurityTests
     /// this class could vanish mid-fact. The non-owner role is the suite's own (roles belong to
     /// the server, not to a database), granted here the tables these tests touch.
     /// </summary>
-    private static async Task<string> EnsureDatabaseAsync()
+    private static Task<string> EnsureDatabaseAsync() =>
+        ClassDatabase<DispatchRecipientRowLevelSecurityTests>.GetAsync(() => SecurityTestContainerFixture.CreateDatabaseAsync("dispatch_recipient_rls", SecurityTestContainerFixture.ServiceOrderSchema, PrepareDatabaseAsync));
+
+    private static async Task<SecurityDatabase> PrepareDatabaseAsync(SecurityDatabase database)
     {
-        await DatabaseLock.WaitAsync();
-        try
+        var connectionString = database.ConnectionString;
+
+        await using (var identity = new GeoIdentityDbContext(SecurityTestContainerFixture.BuildGeoIdentityOptions(connectionString)))
+            await identity.Database.MigrateAsync();
+        await using (var serviceOrders = new ServiceOrderDbContext(SecurityTestContainerFixture.BuildServiceOrderOptions(connectionString)))
         {
-            if (_databaseConnectionString is not null) return _databaseConnectionString;
-
-            var connectionString = await SecurityTestContainerFixture.CreateDatabaseAsync("dispatch_recipient_rls", SecurityTestContainerFixture.ServiceOrderSchema);
-
-            await using (var identity = new GeoIdentityDbContext(SecurityTestContainerFixture.BuildGeoIdentityOptions(connectionString)))
-                await identity.Database.MigrateAsync();
-            await using (var serviceOrders = new ServiceOrderDbContext(SecurityTestContainerFixture.BuildServiceOrderOptions(connectionString)))
-            {
-                await serviceOrders.Database.MigrateAsync();
-                await serviceOrders.Database.ExecuteSqlRawAsync($"""
-                    GRANT SELECT, INSERT, UPDATE, DELETE ON "ServiceOrders" TO {SecurityTestContainerFixture.TenantScopedRole};
-                    GRANT SELECT, INSERT, UPDATE, DELETE ON "ServiceOrderTargets" TO {SecurityTestContainerFixture.TenantScopedRole};
-                    GRANT SELECT, INSERT, UPDATE, DELETE ON "OrderDispatches" TO {SecurityTestContainerFixture.TenantScopedRole};
-                    GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO {SecurityTestContainerFixture.TenantScopedRole};
-                    GRANT SELECT, INSERT, UPDATE, DELETE ON field_pole_occupancies TO {SecurityTestContainerFixture.TenantScopedRole};
-                    GRANT SELECT, INSERT, UPDATE, DELETE ON field_pole_occupancy_entries TO {SecurityTestContainerFixture.TenantScopedRole};
-                    GRANT SELECT, INSERT, UPDATE, DELETE ON "ServiceOrderOccupancyChangeSets" TO {SecurityTestContainerFixture.TenantScopedRole};
-                    GRANT SELECT ON "OrganizationGrants" TO {SecurityTestContainerFixture.TenantScopedRole};
-                    """);
-            }
-
-            _databaseConnectionString = connectionString;
-            return connectionString;
+            await serviceOrders.Database.MigrateAsync();
+            await serviceOrders.Database.ExecuteSqlRawAsync($"""
+                GRANT SELECT, INSERT, UPDATE, DELETE ON "ServiceOrders" TO {SecurityTestContainerFixture.TenantScopedRole};
+                GRANT SELECT, INSERT, UPDATE, DELETE ON "ServiceOrderTargets" TO {SecurityTestContainerFixture.TenantScopedRole};
+                GRANT SELECT, INSERT, UPDATE, DELETE ON "OrderDispatches" TO {SecurityTestContainerFixture.TenantScopedRole};
+                GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO {SecurityTestContainerFixture.TenantScopedRole};
+                GRANT SELECT, INSERT, UPDATE, DELETE ON field_pole_occupancies TO {SecurityTestContainerFixture.TenantScopedRole};
+                GRANT SELECT, INSERT, UPDATE, DELETE ON field_pole_occupancy_entries TO {SecurityTestContainerFixture.TenantScopedRole};
+                GRANT SELECT, INSERT, UPDATE, DELETE ON "ServiceOrderOccupancyChangeSets" TO {SecurityTestContainerFixture.TenantScopedRole};
+                GRANT SELECT ON "OrganizationGrants" TO {SecurityTestContainerFixture.TenantScopedRole};
+                """);
         }
-        finally
-        {
-            DatabaseLock.Release();
-        }
+
+        return database;
     }
 
     private static async Task<NpgsqlConnection> OpenOwnerAsync()

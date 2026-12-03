@@ -43,7 +43,7 @@ public partial class ServiceOrderMigrationChainTests
             await grant.ExecuteNonQueryAsync();
         }
 
-        await SecurityTestContainerFixture.EnsureStartedAsync();
+        await SecurityTestContainerFixture.EnsureScopedRoleAsync();
         var connection = new NpgsqlConnection(new NpgsqlConnectionStringBuilder(db.Database.GetConnectionString())
         {
             Username = SecurityTestContainerFixture.TenantScopedRole,

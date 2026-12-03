@@ -228,7 +228,7 @@ public sealed class TileEndpointTenantScopingTests
 
     private sealed record Pole(string Id, Guid OrganizationId, double Lon, double Lat);
 
-    private sealed class Host(WebApplication web, RecordingLoggerProvider logs) : IAsyncDisposable
+    private sealed class Host(WebApplication web, RecordingLoggerProvider logs, SecurityDatabase database) : IAsyncDisposable
     {
         public IServiceProvider Services => web.Services;
 
@@ -247,13 +247,17 @@ public sealed class TileEndpointTenantScopingTests
         {
             await web.StopAsync();
             await web.DisposeAsync();
+            await database.DisposeAsync();
         }
     }
 
     /// <summary>A fresh database migrated with the production chain and the three poles; then the production tile wiring.</summary>
-    private static async Task<Host> HostAsync(bool rasterTier = false)
+    private static Task<Host> HostAsync(bool rasterTier = false) =>
+        SecurityTestContainerFixture.CreateDatabaseAsync("tile_scoping", SecurityTestContainerFixture.GeoAssetsSchema, database => HostAsync(database, rasterTier));
+
+    private static async Task<Host> HostAsync(SecurityDatabase database, bool rasterTier)
     {
-        var connectionString = await SecurityTestContainerFixture.CreateDatabaseAsync("tile_scoping", SecurityTestContainerFixture.GeoAssetsSchema);
+        var connectionString = database.ConnectionString;
 
         await using (var geoAssets = new GeoAssetsDbContext(SecurityTestContainerFixture.BuildGeoAssetsOptions(connectionString)))
         {
@@ -314,7 +318,7 @@ public sealed class TileEndpointTenantScopingTests
         web.UseOrganizationAssetCatalogs();
         web.MapTileApi();
         await web.StartAsync();
-        return new Host(web, logs);
+        return new Host(web, logs, database);
     }
 
     private static GeoFeature Feature(Pole pole) => new()
