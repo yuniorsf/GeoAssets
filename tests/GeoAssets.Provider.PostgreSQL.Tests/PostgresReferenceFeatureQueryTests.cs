@@ -22,6 +22,8 @@ namespace GeoAssets.Provider.PostgreSQL.Tests;
 /// untouched by the temporary tenant.
 /// </summary>
 [Collection(PostgresCollection.Name)]
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "Postgres")]
 public sealed class PostgresReferenceFeatureQueryTests(PostgresContainerFixture fixture) : IAsyncLifetime
 {
     private const string AppRole = "geoassets_app";

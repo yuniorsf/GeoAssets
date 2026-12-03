@@ -29,6 +29,8 @@ namespace GeoAssets.Server.Tests.FeatureCatalogs;
 /// is bounded too — exact for a catalog within <see cref="WfsEndpointExtensions.MaxNumberMatched"/>, <c>"unknown"</c> for
 /// one above it, counted over <c>LIMIT</c> limit + 1.
 /// </summary>
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "Postgres")]
 public sealed class WfsGetFeatureBboxPostgresTests : IAsyncLifetime
 {
     private const int Seeded = 25_000;

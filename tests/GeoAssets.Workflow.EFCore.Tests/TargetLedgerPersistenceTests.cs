@@ -18,6 +18,8 @@ namespace GeoAssets.Workflow.EFCore.Tests;
 /// unit of work, outbox and inbox — cross-vertical exclusivity (AC1), the terminal-release consumer applied exactly once
 /// (AC2) and the events staged in the same transaction as the change (AC6).
 /// </summary>
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "Postgres")]
 public sealed class TargetLedgerPersistenceTests
 {
     private const string Database = "target_ledger_service";

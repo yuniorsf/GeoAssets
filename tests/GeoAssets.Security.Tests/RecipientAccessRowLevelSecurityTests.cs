@@ -19,6 +19,8 @@ namespace GeoAssets.Security.Tests;
 /// <c>ServiceOrderRecipientAccessEndpointTests</c>); here every level is crossed with the owner,
 /// the recipient, a grantee and a stranger.
 /// </summary>
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "Postgres")]
 public sealed class RecipientAccessRowLevelSecurityTests
 {
     private static readonly Guid Owner = Guid.Parse("e1e1e1e1-0000-0000-0000-000000000333");

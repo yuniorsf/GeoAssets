@@ -16,6 +16,8 @@ namespace GeoAssets.Server.Tests.OrganizationGrants;
 /// value), the repository turns that refusal into <see cref="OrganizationGrantKeyConflictException"/> and leaves its context usable.
 /// </summary>
 [Collection("OrganizationGrantsPostgres")]
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "Postgres")]
 public sealed class OrganizationGrantsPostgresRepositoryTests
 {
     private static readonly Guid Grantee = new("a0a0a0a0-0000-4000-8000-000000000394");

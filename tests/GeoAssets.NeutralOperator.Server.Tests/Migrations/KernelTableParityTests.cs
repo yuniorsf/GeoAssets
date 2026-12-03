@@ -12,6 +12,8 @@ namespace GeoAssets.NeutralOperator.Server.Tests.Migrations;
 /// of this host's model: columns, indexes, constraints, row-level-security flags and policies, triggers, and the SQL functions the
 /// policies and triggers call. The FieldService chain also carries vertical tables this host does not have; they are left out.
 /// </summary>
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "Postgres")]
 public sealed class KernelTableParityTests
 {
     private const string TablesSql =

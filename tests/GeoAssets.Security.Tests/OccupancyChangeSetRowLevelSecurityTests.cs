@@ -17,6 +17,8 @@ namespace GeoAssets.Security.Tests;
 /// targets they hang from: an <c>"OrganizationGrants"</c> row that shows a grantee the order and
 /// its targets shows it none of the staged changes, which name the pole owner's occupants.
 /// </summary>
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "Postgres")]
 public sealed class OccupancyChangeSetRowLevelSecurityTests
 {
     private static readonly Guid Owner = Guid.Parse("e1e1e1e1-0000-0000-0000-000000000001");

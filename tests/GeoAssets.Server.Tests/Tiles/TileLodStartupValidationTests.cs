@@ -14,6 +14,8 @@ namespace GeoAssets.Server.Tests.Tiles;
 /// PostGIS: an invalid <c>GeoAssets:Tiles</c> LOD configuration stops the host while its services are registered — the
 /// host is never built, so it never serves a request — and a valid one is the policy the tiles are cut by.
 /// </summary>
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "Postgres")]
 public sealed class TileLodStartupValidationTests
 {
     private const string Feeders = "42000000-0000-0000-0000-000000000003";

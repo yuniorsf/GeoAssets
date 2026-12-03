@@ -44,6 +44,8 @@ namespace GeoAssets.Security.Tests;
 /// deployed stack does, so row-level security is not in play and the tenant-stamped transaction plus
 /// <see cref="GeoAssetsDbContext"/>'s query filter is the only scoping.
 /// </summary>
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "Postgres")]
 public sealed class WmsTenantScopingTests
 {
     private const string OrganizationClaim = "test_org";

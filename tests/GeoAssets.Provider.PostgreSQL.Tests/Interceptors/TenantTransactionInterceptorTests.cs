@@ -19,6 +19,8 @@ namespace GeoAssets.Provider.PostgreSQL.Tests.Interceptors;
 /// tenant's <see cref="FakeTenantContext"/> is wired into the interceptor per transaction.
 /// </summary>
 [Collection(PostgresCollection.Name)]
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "Postgres")]
 public sealed class TenantTransactionInterceptorTests(PostgresContainerFixture fixture)
 {
     private static readonly Guid OrgA = Guid.Parse("55555555-5555-5555-5555-555555555555");

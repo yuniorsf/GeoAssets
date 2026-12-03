@@ -20,6 +20,8 @@ namespace GeoAssets.Provider.PostgreSQL.Tests;
 /// drops exactly the two columns (no default, no table rewrite), and the model has no pending change.
 /// </summary>
 [Collection(PostgresCollection.Name)]
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "Postgres")]
 public sealed class IconTintPersistenceTests(PostgresContainerFixture fixture)
 {
     private const string TintMigration = "20261201174906_AddIconTint";

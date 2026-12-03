@@ -128,6 +128,8 @@ public sealed class TargetLedgerHostWiringTests
     }
 
     [Fact]
+    [Trait("Category", "Integration")]
+    [Trait("SubCategory", "Postgres")]
     public async Task KernelOnlyHost_WithNoModules_ResolvesTheLedger_RegistersNoConsumer_AndServesTheRoutesToServiceCallersOnly()
     {
         var factory = await ServerHostFixture.GetKernelOnlyFactoryAsync();

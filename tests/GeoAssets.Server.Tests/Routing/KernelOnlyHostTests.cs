@@ -15,6 +15,8 @@ namespace GeoAssets.Server.Tests.Routing;
 /// inventory since the XD01-384 cut-over).
 /// </summary>
 [Trait("Category", "RouteInventory")]
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "Postgres")]
 public sealed class KernelOnlyHostTests
 {
     private static readonly string[] ExpectedRemoved =

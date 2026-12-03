@@ -18,6 +18,8 @@ namespace GeoAssets.Provider.PostgreSQL.Tests;
 /// query; an organization this process never used gets no catalog; and a reconcile re-reads exactly the caches loaded.
 /// </summary>
 [Collection(PostgresCollection.Name)]
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "Postgres")]
 public sealed class PostgresFeatureCacheRefreshTests(PostgresContainerFixture fixture)
 {
     private static readonly TimeSpan Bound = TimeSpan.FromSeconds(10);

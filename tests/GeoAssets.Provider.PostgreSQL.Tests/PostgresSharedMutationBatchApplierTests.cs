@@ -21,6 +21,8 @@ namespace GeoAssets.Provider.PostgreSQL.Tests;
 /// organization. Each test uses features, asset types and batches of its own, so nothing is truncated.
 /// </summary>
 [Collection(PostgresCollection.Name)]
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "Postgres")]
 public sealed class PostgresSharedMutationBatchApplierTests(PostgresContainerFixture fixture)
 {
     private static readonly DateTimeOffset FirstDelivery = new(2026, 12, 1, 9, 0, 0, TimeSpan.Zero);

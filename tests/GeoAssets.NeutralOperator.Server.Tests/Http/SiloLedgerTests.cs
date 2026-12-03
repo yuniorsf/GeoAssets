@@ -13,6 +13,8 @@ namespace GeoAssets.NeutralOperator.Server.Tests.Http;
 /// <c>X-Tenant-Domain</c> — while a kernel order keeps calling the kernel's root with none. The mirrored targets are served
 /// from this host's own store either way.
 /// </summary>
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "ServiceOrder")]
 public sealed class SiloLedgerTests
 {
     private const string Silo = "coelba.local";

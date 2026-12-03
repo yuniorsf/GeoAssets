@@ -15,6 +15,8 @@ namespace GeoAssets.Server.Tests.MembershipOrganization;
 /// nothing changes when it is off or the record names no active membership.
 /// </summary>
 [Collection(MembershipOrganizationHost.CollectionName)]
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "Postgres")]
 public sealed class MembershipOrganizationEndpointTests
 {
     private const double Lon = -38.476;

@@ -17,6 +17,8 @@ namespace GeoAssets.Provider.PostgreSQL.Tests;
 /// what the grants add, and an organization-less caller reads the shared features plus the granted ones.
 /// </summary>
 [Collection(PostgresCollection.Name)]
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "Postgres")]
 public sealed class PostgresVectorTileSourceGrantTests(PostgresContainerFixture fixture)
 {
     private PostgresVectorTileSource NewSut(Guid? organization, IFeatureReadGrants? grants, ILodPolicy? policy = null) =>

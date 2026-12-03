@@ -16,6 +16,8 @@ namespace GeoAssets.IpBilling.EFCore.Tests;
 /// after <c>VACUUM ANALYZE</c>, so the planner works from production-like statistics. Only the plan shape is asserted, never a time; the plans and timings are recorded in
 /// <c>docs/perf/XD01-405-grant-sync-prune-plan.md</c>.
 /// </summary>
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "Postgres")]
 public sealed class EFMunicipioGrantSyncOutboxPrunePlanTests(ITestOutputHelper output)
 {
     /// <summary>The <c>GrantSync:PruneBatchSize</c> default.</summary>

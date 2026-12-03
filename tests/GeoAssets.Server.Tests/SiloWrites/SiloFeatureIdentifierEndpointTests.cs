@@ -17,6 +17,8 @@ namespace GeoAssets.Server.Tests.SiloWrites;
 /// nothing is written to the silo organization.
 /// </summary>
 [Collection(SiloWritesHost.CollectionName)]
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "Postgres")]
 public sealed class SiloFeatureIdentifierEndpointTests
 {
     private const string Features = "/api/geoassets/features";

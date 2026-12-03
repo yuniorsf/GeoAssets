@@ -9,6 +9,8 @@ namespace GeoAssets.Tools.NeutralOperatorDataMove.Tests;
 /// <c>verify</c> and <c>remove</c> then see the saga as differing. These tests pin that interplay so the runbook's ordering
 /// (verify and remove before NeutralOperator.Server is started over the copy, or after its sweeper has been given time to settle) stays deliberate.
 /// </summary>
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "Postgres")]
 public sealed class SagaSweeperInterplayTests
 {
     [Fact]

@@ -15,6 +15,8 @@ namespace GeoAssets.Server.Tests.OrganizationGrants;
 /// re-recorded after them with its rule fields, so a consumer's next poll brings each grant up to date; and it reverts.
 /// </summary>
 [Collection("OrganizationGrantsPostgres")]
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "Postgres")]
 public sealed class OrganizationGrantSyncRuleFieldsMigrationTests
 {
     private const string MigrationName = "AddOrganizationGrantSyncRuleFields";

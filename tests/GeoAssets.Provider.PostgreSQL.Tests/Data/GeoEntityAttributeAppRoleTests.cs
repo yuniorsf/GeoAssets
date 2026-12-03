@@ -21,6 +21,8 @@ namespace GeoAssets.Provider.PostgreSQL.Tests.Data;
 /// its tenant can see. Before the migration every statement here was refused with 42501.
 /// </summary>
 [Collection(PostgresCollection.Name)]
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "Postgres")]
 public sealed class GeoEntityAttributeAppRoleTests(PostgresContainerFixture fixture) : IAsyncLifetime
 {
     private const string AppRole = "geoassets_app";

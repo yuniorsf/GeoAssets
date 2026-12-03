@@ -47,6 +47,8 @@ namespace GeoAssets.Security.Tests;
 /// evicts the tile and changes <c>{v}</c>; a mutation batch that rolls back evicts nothing; and no tile request loads the
 /// caller's organization catalog (<c>WarmCacheAsync</c>).
 /// </summary>
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "Postgres")]
 public sealed class TileEndpointTenantScopingTests
 {
     private const string OrganizationClaim = "test_org";

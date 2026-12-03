@@ -13,6 +13,8 @@ namespace GeoAssets.Security.Tests;
 /// and <c>"ServiceOrderTargets"</c>, no <c>"OrganizationGrants"</c> row opens it to a grantee,
 /// and an occupant organization does not see even the entry that names it.
 /// </summary>
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "Postgres")]
 public sealed class PoleOccupancyRowLevelSecurityTests
 {
     private static readonly Guid Owner = Guid.Parse("d1d1d1d1-0000-0000-0000-000000000001");

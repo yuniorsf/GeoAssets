@@ -14,6 +14,8 @@ namespace GeoAssets.Tools.NeutralOperatorDataMove.Tests;
 /// The gateway's <c>/api/v/neutral-operator/**</c> to <c>/api/**</c> rewrite in front of that host is covered by the gateway's own tests;
 /// the orders are read here on the host's own <c>/api/workflow/service-orders</c> routes.
 /// </summary>
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "Postgres")]
 public sealed class MoveEndToEndTests : IAsyncLifetime
 {
     private MoveEndToEndRun run = null!;

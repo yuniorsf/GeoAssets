@@ -18,6 +18,8 @@ namespace GeoAssets.Provider.PostgreSQL.Tests;
 /// <see cref="DisposeAsync"/> removes exactly those ids.
 /// </summary>
 [Collection(PostgresCollection.Name)]
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "Postgres")]
 public sealed class PostgresAssetProviderAssetTypeTests(PostgresContainerFixture fixture) : IAsyncLifetime
 {
     private readonly List<Guid> _assetTypeIds = [];

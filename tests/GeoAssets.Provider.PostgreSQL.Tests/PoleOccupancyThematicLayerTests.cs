@@ -21,6 +21,8 @@ namespace GeoAssets.Provider.PostgreSQL.Tests;
 /// instance the collection fixture migrates, through the provider and <see cref="LayerResolver"/>.
 /// </summary>
 [Collection(PostgresCollection.Name)]
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "Postgres")]
 public sealed class PoleOccupancyThematicLayerTests(PostgresContainerFixture fixture)
 {
     private const string ThematicMigration = "SeedPoleOccupancyThematicLayers";

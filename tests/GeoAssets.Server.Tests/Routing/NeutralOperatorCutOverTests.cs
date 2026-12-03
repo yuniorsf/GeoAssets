@@ -53,6 +53,8 @@ public sealed class NeutralOperatorCutOverTests
     public void TheCutOverRemovesElevenRoutes() => NeutralOperatorRoutes.Should().HaveCount(11).And.OnlyHaveUniqueItems();
 
     [Fact]
+    [Trait("Category", "Integration")]
+    [Trait("SubCategory", "Postgres")]
     public async Task TheDefaultHost_HostsNoneOfTheNeutralOperatorRoutes()
     {
         var actual = Routes(await ServerHostFixture.GetServicesAsync());
@@ -73,6 +75,8 @@ public sealed class NeutralOperatorCutOverTests
     }
 
     [Fact]
+    [Trait("Category", "Integration")]
+    [Trait("SubCategory", "Postgres")]
     public async Task TheDefaultHost_MatchesTheCheckedInSnapshot()
     {
         var snapshot = (await File.ReadAllLinesAsync(Path.Combine(AppContext.BaseDirectory, "Snapshots", "route-inventory.txt"))).Where(line => line.Length > 0).ToArray();
@@ -84,6 +88,8 @@ public sealed class NeutralOperatorCutOverTests
     }
 
     [Fact]
+    [Trait("Category", "Integration")]
+    [Trait("SubCategory", "Postgres")]
     public async Task TheHostThatListsTheModule_RestoresExactlyTheElevenRoutes_AndNothingElse()
     {
         var withoutModule = Routes(await ServerHostFixture.GetServicesAsync());
@@ -96,6 +102,8 @@ public sealed class NeutralOperatorCutOverTests
     }
 
     [Fact]
+    [Trait("Category", "Integration")]
+    [Trait("SubCategory", "Postgres")]
     public async Task TheDefaultHost_ListsOnlyPostgresSpatial_AndRegistersNothingOfTheVertical()
     {
         var services = await ServerHostFixture.GetServicesAsync();
@@ -109,6 +117,8 @@ public sealed class NeutralOperatorCutOverTests
     }
 
     [Fact]
+    [Trait("Category", "Integration")]
+    [Trait("SubCategory", "Postgres")]
     public async Task TheHostThatListsTheModule_RegistersTheVerticalsContext_AndPublishesItsDescriptorsOnTheGatewayRoute()
     {
         var services = await ServerHostFixture.GetNeutralOperatorEnabledServicesAsync();

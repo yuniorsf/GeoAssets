@@ -23,6 +23,8 @@ namespace GeoAssets.Server.Tests.SiloWrites;
 /// own members read as before. Each test writes its features at a random spot of its own.
 /// </summary>
 [Collection(SiloWritesHost.CollectionName)]
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "Postgres")]
 public sealed class SiloFeatureReadsEndpointTests
 {
     private const string Features = "/api/geoassets/features";

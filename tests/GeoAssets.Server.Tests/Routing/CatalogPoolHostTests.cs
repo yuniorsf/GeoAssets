@@ -14,6 +14,8 @@ namespace GeoAssets.Server.Tests.Routing;
 /// <c>primary</c> catalog is the Postgres store, and a second catalog from another plugin is addressable by id.
 /// </summary>
 [Trait("Category", "RouteInventory")]
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "Postgres")]
 public sealed class CatalogPoolHostTests
 {
     [Fact]

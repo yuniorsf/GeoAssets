@@ -7,6 +7,8 @@ namespace GeoAssets.Tools.NeutralOperatorDataMove.Tests;
 /// XD01-391 AC: <c>remove</c> deletes from the kernel only what the target provably holds, identically, and refuses — changing nothing —
 /// the moment a row was altered, lost or added after the copy.
 /// </summary>
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "Postgres")]
 public sealed class RemoveGuardTests
 {
     private const string ServiceOrder = """

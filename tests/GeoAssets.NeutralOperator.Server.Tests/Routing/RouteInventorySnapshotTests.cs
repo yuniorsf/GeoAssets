@@ -28,6 +28,8 @@ public sealed class RouteInventorySnapshotTests
     }
 
     [Fact]
+    [Trait("Category", "Integration")]
+    [Trait("SubCategory", "ServiceOrder")]
     public async Task NeutralOperatorServerRouteInventory_MatchesCheckedInSnapshot()
     {
         var actual = await ActualAsync();
@@ -44,6 +46,8 @@ public sealed class RouteInventorySnapshotTests
     }
 
     [Fact]
+    [Trait("Category", "Integration")]
+    [Trait("SubCategory", "ServiceOrder")]
     public async Task NeutralOperatorServerRoutes_AreTheChassisAndTheVerticalsOnly_NeverTheKernels()
     {
         var actual = await ActualAsync();

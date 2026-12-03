@@ -14,6 +14,8 @@ namespace GeoAssets.NeutralOperator.Server.Tests.Http;
 /// roles and its organization's grants from the kernel's <c>/api/identity/me/cross-org-entitlements</c> — and nothing
 /// without that role. An entitlements route that fails opens nothing and refuses nobody else.
 /// </summary>
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "ServiceOrder")]
 public sealed class CrossOrganizationAccessTests
 {
     private const string Order = "no-xorg-1";

@@ -41,6 +41,8 @@ public sealed class FieldServicePersistenceWiringTests
         ["ContractorUsLedgerEntries", "UsCatalogItems", "field_contractor_us_postings", "field_icerp_paving_measurements", "field_manhole_audits"];
 
     [Fact]
+    [Trait("Category", "Integration")]
+    [Trait("SubCategory", "Postgres")]
     public async Task Server_WithEveryModule_RegistersNeitherTheFieldServiceContextNorAnyOfItsStores()
     {
         var services = await ServerHostFixture.GetNeutralOperatorEnabledServicesAsync();
@@ -50,6 +52,8 @@ public sealed class FieldServicePersistenceWiringTests
     }
 
     [Fact]
+    [Trait("Category", "Integration")]
+    [Trait("SubCategory", "Postgres")]
     public async Task Server_WithEveryModuleDisabled_RegistersNeitherTheFieldServiceContextNorAnyOfItsStores()
     {
         var factory = await ServerHostFixture.GetKernelOnlyFactoryAsync();

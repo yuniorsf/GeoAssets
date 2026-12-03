@@ -14,6 +14,8 @@ namespace GeoAssets.Provider.PostgreSQL.Tests;
 /// mutations after it, and an organization with many features is applied to as before.
 /// </summary>
 [Collection(PostgresCollection.Name)]
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "Postgres")]
 public sealed class PostgresAssetMutationBatchApplierStoreReadsTests(PostgresContainerFixture fixture)
 {
     private static readonly DateTimeOffset Delivery = new(2026, 11, 17, 9, 0, 0, TimeSpan.Zero);

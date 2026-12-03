@@ -27,6 +27,8 @@ namespace GeoAssets.Server.Tests.FeatureCatalogs;
 /// <c>422 catalog.enumeration-limit</c> (<see cref="CatalogEnumerationLimitTranslationExtensions"/>) instead of reading the
 /// box whole; cached whole, the tile renders as before.
 /// </summary>
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "Postgres")]
 public sealed class WmsGenericRenderBoundedPostgresTests : IAsyncLifetime
 {
     private const int Limit = 1_000;

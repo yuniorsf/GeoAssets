@@ -22,6 +22,8 @@ namespace GeoAssets.Server.Tests.FeatureCaches;
 /// announces anything; and two such compositions keep each other current through the hosted <see cref="FeatureCacheListener"/>.
 /// </summary>
 [Collection(FeatureCacheCollection.Name)]
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "Postgres")]
 public sealed class FeatureCacheSharingCompositionTests
 {
     private static readonly Lazy<Task<string>> Database = new(CreateAsync);

@@ -22,6 +22,8 @@ namespace GeoAssets.Server.Tests.MutationBatches;
 /// every organization member's reads serve it right away.
 /// </summary>
 [Collection(MembershipOrganizationHost.CollectionName)]
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "Postgres")]
 public sealed class SharedMutationBatchEndpointTests
 {
     private const string MutationBatches = "/api/geoassets/mutation-batches";

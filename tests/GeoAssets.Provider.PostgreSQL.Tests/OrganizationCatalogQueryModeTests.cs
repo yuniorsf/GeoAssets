@@ -13,6 +13,8 @@ namespace GeoAssets.Provider.PostgreSQL.Tests;
 /// writes and the by-id cache. Each test uses its own organizations, ids, asset type and map area.
 /// </summary>
 [Collection(PostgresCollection.Name)]
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "Postgres")]
 public sealed class OrganizationCatalogQueryModeTests(PostgresContainerFixture fixture)
 {
     private const int FullCache = 1_000_000;

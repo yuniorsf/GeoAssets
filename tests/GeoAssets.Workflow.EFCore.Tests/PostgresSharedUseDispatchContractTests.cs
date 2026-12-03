@@ -13,6 +13,8 @@ namespace GeoAssets.Workflow.EFCore.Tests;
 /// <see cref="SharedUseDispatchService"/> on the EF Core stores over PostgreSQL 16
 /// (Testcontainers) — and adds what needs real connections: two dispatches of one order at once.
 /// </summary>
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "Postgres")]
 public sealed class PostgresSharedUseDispatchContractTests : SharedUseDispatchContractTests
 {
     private const string DatabaseName = "shared_use_dispatch_contract";

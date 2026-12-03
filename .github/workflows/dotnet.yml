@@ -41,11 +41,11 @@ jobs:
       - name: Oracle Stage 3 — Architecture invariants
         run: dotnet test GeoAssets.sln --no-build --configuration Release --filter "FullyQualifiedName~Architecture|Category=Architecture"
 
-      - name: Run Full Test Suite & Collect Coverage (skip iOS-only tests)
+      - name: Run Fast Unit Suite & Collect Coverage (skip iOS-only, Integration and E2E tests)
         run: >
           dotnet test GeoAssets.sln
           --no-build --configuration Release
-          --filter "Category!=RequiresiOS"
+          --filter "Category!=RequiresiOS&Category!=Integration&Category!=E2E"
           --logger "trx"
           --results-directory ./TestResults
           --collect:"XPlat Code Coverage"

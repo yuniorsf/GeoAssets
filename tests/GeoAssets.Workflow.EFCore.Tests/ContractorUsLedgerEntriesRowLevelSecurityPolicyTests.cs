@@ -20,6 +20,8 @@ namespace GeoAssets.Workflow.EFCore.Tests;
 /// restrict owners without FORCE (deliberately not set yet — see the migration), so a second,
 /// non-owner role is required to actually observe the policy applying.
 /// </summary>
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "Postgres")]
 public sealed class ContractorUsLedgerEntriesRowLevelSecurityPolicyTests : IAsyncLifetime
 {
     private const string ScopedRole = "contractor_us_ledger_scoped_role";

@@ -17,6 +17,8 @@ namespace GeoAssets.Server.Tests.FeatureCaches;
 /// announced and changes nothing on B.
 /// </summary>
 [Collection(FeatureCacheCollection.Name)]
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "Postgres")]
 public sealed class FeatureCacheReplicaBatchTests
 {
     private static readonly Lazy<Task<string>> Database = new(CreateAsync);

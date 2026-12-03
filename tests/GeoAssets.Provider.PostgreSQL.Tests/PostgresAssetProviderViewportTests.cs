@@ -17,6 +17,8 @@ namespace GeoAssets.Provider.PostgreSQL.Tests;
 /// holds, and the answer is the one <see cref="IAssetProvider"/>'s in-memory default gives over the same catalog.
 /// </summary>
 [Collection(PostgresCollection.Name)]
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "Postgres")]
 public sealed class PostgresAssetProviderViewportTests(PostgresContainerFixture fixture)
 {
     private static async Task<string[]> ViewportIdsAsync(IAssetProvider catalog, BoundingBox bounds, int? zoom, int maxCount = 100) =>

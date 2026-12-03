@@ -12,6 +12,8 @@ namespace GeoAssets.Provider.PostgreSQL.Tests;
 /// very features seeded. Each test uses its own organizations, ids, asset types and map area.
 /// </summary>
 [Collection(PostgresCollection.Name)]
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "Postgres")]
 public sealed class OrganizationCatalogQueryModeTopologyTests(PostgresContainerFixture fixture)
 {
     private const string Feeds = "feeds";

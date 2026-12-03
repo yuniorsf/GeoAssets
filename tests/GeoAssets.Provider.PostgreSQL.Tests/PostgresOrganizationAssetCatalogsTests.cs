@@ -25,6 +25,8 @@ namespace GeoAssets.Provider.PostgreSQL.Tests;
 /// and map area, so nothing is truncated.
 /// </summary>
 [Collection(PostgresCollection.Name)]
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "Postgres")]
 public sealed class PostgresOrganizationAssetCatalogsTests(PostgresContainerFixture fixture)
 {
     private static readonly DateTime SeedTime = new(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);

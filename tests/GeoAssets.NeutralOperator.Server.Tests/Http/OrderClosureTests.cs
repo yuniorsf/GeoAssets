@@ -10,6 +10,8 @@ namespace GeoAssets.NeutralOperator.Server.Tests.Http;
 /// transaction. This host has no broker, so the ledger call is the only release — a kernel that cannot be reached rolls the
 /// whole transition back, and the caller retries.
 /// </summary>
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "ServiceOrder")]
 public sealed class OrderClosureTests
 {
     private const string Order = "no-closure-1";

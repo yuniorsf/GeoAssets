@@ -85,6 +85,8 @@ public sealed class OccupancyChangeSetPersistenceTests : IDisposable
     }
 
     [Fact]
+    [Trait("Category", "Integration")]
+    [Trait("SubCategory", "Postgres")]
     public async Task Table_OnTheMigratedSchema_CascadesFromTheKernelsTargets_ThroughADatabaseOnlyForeignKey()
     {
         var connectionString = await PostgresTargetStoreDatabase.EnsureCreatedAsync("order_occupancy_change_set_fk");

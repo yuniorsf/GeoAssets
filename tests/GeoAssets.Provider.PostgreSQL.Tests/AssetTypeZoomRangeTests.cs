@@ -18,6 +18,8 @@ namespace GeoAssets.Provider.PostgreSQL.Tests;
 /// against the real PostGIS instance the collection fixture migrates.
 /// </summary>
 [Collection(PostgresCollection.Name)]
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "Postgres")]
 public sealed class AssetTypeZoomRangeTests(PostgresContainerFixture fixture)
 {
     private const string ZoomMigration = "20261116230000_AddAssetTypeZoomRange";

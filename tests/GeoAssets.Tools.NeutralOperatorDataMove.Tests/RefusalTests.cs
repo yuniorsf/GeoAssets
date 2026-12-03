@@ -4,6 +4,8 @@ using GeoAssets.Tools.NeutralOperatorDataMove.Tests.Support;
 namespace GeoAssets.Tools.NeutralOperatorDataMove.Tests;
 
 /// <summary>What the tool refuses or reports as a conflict — and that, when it does, it has written nothing.</summary>
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "Postgres")]
 public sealed class RefusalTests
 {
     private const string Org = "a0a0a0a0-0000-4000-8000-000000000382";

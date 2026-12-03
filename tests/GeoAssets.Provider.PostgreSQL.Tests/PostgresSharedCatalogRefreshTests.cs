@@ -18,6 +18,8 @@ namespace GeoAssets.Provider.PostgreSQL.Tests;
 /// directly in the database, as the shared-scope batch applier's own transaction would.
 /// </summary>
 [Collection(PostgresCollection.Name)]
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "Postgres")]
 public sealed class PostgresSharedCatalogRefreshTests(PostgresContainerFixture fixture)
 {
     private readonly QueryModeHarness _harness = new(fixture);

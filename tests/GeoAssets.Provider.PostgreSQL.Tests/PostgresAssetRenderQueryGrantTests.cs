@@ -18,6 +18,8 @@ namespace GeoAssets.Provider.PostgreSQL.Tests;
 /// <see cref="IAssetRenderQuery.GetFeatureInfoAsync"/>.
 /// </summary>
 [Collection(PostgresCollection.Name)]
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "Postgres")]
 public sealed class PostgresAssetRenderQueryGrantTests(PostgresContainerFixture fixture)
 {
     private PostgresAssetRenderQuery NewSut(GrantReadWorld world, Guid? organization, IFeatureReadGrants? grants) =>

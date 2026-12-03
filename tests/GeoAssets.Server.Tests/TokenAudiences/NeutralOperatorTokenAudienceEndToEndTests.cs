@@ -23,6 +23,8 @@ namespace GeoAssets.Server.Tests.TokenAudiences;
 /// kernel lists that audience in <c>AzureAdCiam:AdditionalAudiences</c>; without it the host answers 502
 /// <c>kernel.token-rejected</c>. The host's HTTP clients are routed into the kernel's TestServer.
 /// </summary>
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "Gateway")]
 public sealed class NeutralOperatorTokenAudienceEndToEndTests
 {
     private const string KernelBaseUrl = "http://kernel.test";

@@ -18,6 +18,8 @@ namespace GeoAssets.Workflow.EFCore.Tests;
 /// state — a saga begins once, ends once, and a set that is no longer staged refuses it — its reads are scoped to the
 /// organization, and the timeout monitor sees every organization's pending sagas at once.
 /// </summary>
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "Postgres")]
 public sealed class PostgresOccupancyApplySagaStoreTests : IAsyncDisposable
 {
     private const string DatabaseName = "occupancy_apply_saga_store";

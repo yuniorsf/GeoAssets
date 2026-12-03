@@ -10,6 +10,8 @@ namespace GeoAssets.NeutralOperator.Server.Tests.Http;
 /// (reporting <c>degraded</c>, so no orchestrator restarts the host for a kernel outage) and <c>/readyz</c> is 503; once the
 /// registration succeeds both report healthy. Neither needs a token.
 /// </summary>
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "ServiceOrder")]
 public sealed class HostHealthTests
 {
     private static async Task<(HttpStatusCode Status, string Body)> GetAsync(HttpClient client, string path)

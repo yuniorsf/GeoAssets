@@ -19,6 +19,8 @@ namespace GeoAssets.Provider.PostgreSQL.Tests;
 /// port per request with the request's tenant and grants.
 /// </summary>
 [Collection(PostgresCollection.Name)]
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "Postgres")]
 public sealed class PostgresAttributeClassificationQueryScopeTests(PostgresContainerFixture fixture)
 {
     private const string Owner = "owner";

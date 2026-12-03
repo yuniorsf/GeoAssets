@@ -21,6 +21,8 @@ namespace GeoAssets.Security.Tests;
 /// were ever dropped or misconfigured, these tests fail — that's the whole point of this suite
 /// existing as its own project, decoupled from any single table's own feature tests.
 /// </summary>
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "Postgres")]
 public sealed class CrossTenantRowLevelSecurityTests
 {
     private static readonly Guid TenantA = Guid.Parse("aaaaaaaa-0000-0000-0000-000000000001");

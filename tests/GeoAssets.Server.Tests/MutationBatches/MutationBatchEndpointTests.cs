@@ -20,6 +20,8 @@ namespace GeoAssets.Server.Tests.MutationBatches;
 /// without one: the batch's), and refuses a business failure as <c>mutation-batch.rejected</c> with its reason code.
 /// </summary>
 [Collection(MembershipOrganizationHost.CollectionName)]
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "Postgres")]
 public sealed class MutationBatchEndpointTests
 {
     private const string MutationBatches = "/api/geoassets/mutation-batches";

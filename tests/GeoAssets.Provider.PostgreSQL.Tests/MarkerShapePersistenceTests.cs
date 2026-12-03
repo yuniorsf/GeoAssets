@@ -20,6 +20,8 @@ namespace GeoAssets.Provider.PostgreSQL.Tests;
 /// seeded rows set none, and the migration adds and drops exactly the two columns.
 /// </summary>
 [Collection(PostgresCollection.Name)]
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "Postgres")]
 public sealed class MarkerShapePersistenceTests(PostgresContainerFixture fixture)
 {
     private const string ShapesMigration = "20261201162154_AddMarkerShapes";

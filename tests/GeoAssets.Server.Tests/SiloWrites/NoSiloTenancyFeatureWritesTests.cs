@@ -17,6 +17,8 @@ namespace GeoAssets.Server.Tests.SiloWrites;
 /// and there is no <c>write-access</c> route.
 /// </summary>
 [Collection(MembershipOrganizationHost.CollectionName)]
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "Postgres")]
 public sealed class NoSiloTenancyFeatureWritesTests
 {
     private const string Features = "/api/geoassets/features";

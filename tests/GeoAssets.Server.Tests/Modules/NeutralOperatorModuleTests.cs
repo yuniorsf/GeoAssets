@@ -150,6 +150,8 @@ public sealed class NeutralOperatorModuleTests
     }
 
     [Fact]
+    [Trait("Category", "Integration")]
+    [Trait("SubCategory", "Postgres")]
     public async Task Host_AfterStartup_SeededTheIspTenantRoleWithItsTwoGrants()
     {
         var services = await ServerHostFixture.GetNeutralOperatorEnabledServicesAsync();

@@ -27,6 +27,8 @@ namespace GeoAssets.Workflow.EFCore.Tests;
 /// the outbox message are one atomic write. The schema is the kernel's (<c>EnsureCreated</c>) plus the FieldService chain's
 /// migrations, foreign keys to the kernel's orders included (<see cref="PostgresTargetStoreDatabase"/>).
 /// </summary>
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "Postgres")]
 public sealed class FieldServiceSharedTransactionTests : IAsyncDisposable
 {
     private const string DatabaseName = "field_service_shared_transaction";

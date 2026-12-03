@@ -17,6 +17,8 @@ namespace GeoAssets.Provider.PostgreSQL.Tests;
 /// the LOD policy), aggregation, the feature budget, empty tiles, and the short-circuits that never reach the database.
 /// </summary>
 [Collection(PostgresCollection.Name)]
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "Postgres")]
 public sealed class PostgresVectorTileSourceTests(PostgresContainerFixture fixture)
 {
     private PostgresVectorTileSource NewSut(Guid? organization, ILodPolicy? policy = null, TileFeatureBudget? budget = null) =>

@@ -16,6 +16,8 @@ namespace GeoAssets.Provider.PostgreSQL.Tests.Data;
 /// role is required to actually observe the policy applying.
 /// </summary>
 [Collection(PostgresCollection.Name)]
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "Postgres")]
 public sealed class GeoEntityRowLevelSecurityPolicyTests(PostgresContainerFixture fixture) : IAsyncLifetime
 {
     private const string TenantScopedRole = "tenant_scoped_role";

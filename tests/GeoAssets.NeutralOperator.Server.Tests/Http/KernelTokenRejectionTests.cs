@@ -10,6 +10,8 @@ namespace GeoAssets.NeutralOperator.Server.Tests.Http;
 /// permission check, so a kernel that does not accept the token's audience (401) is a distinct, actionable 502
 /// <c>kernel.token-rejected</c>, a kernel that is down is 503 <c>kernel.unavailable</c>, and the normal path is unchanged.
 /// </summary>
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "ServiceOrder")]
 public sealed class KernelTokenRejectionTests
 {
     private const string Order = "no-audience-1";

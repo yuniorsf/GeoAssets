@@ -18,6 +18,8 @@ namespace GeoAssets.Security.Tests;
 /// not users or roles; the role half is the application's (<c>ServiceOrderRecipientActionsTests</c>,
 /// <c>ServiceOrderRecipientActionsEndpointTests</c>).
 /// </summary>
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "Postgres")]
 public sealed class RecipientActionsRowLevelSecurityTests
 {
     private static readonly Guid Owner = Guid.Parse("e1e1e1e1-0000-0000-0000-000000000336");

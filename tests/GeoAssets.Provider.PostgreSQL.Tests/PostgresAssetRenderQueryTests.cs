@@ -16,6 +16,8 @@ namespace GeoAssets.Provider.PostgreSQL.Tests;
 /// cancellation and <c>maxCount</c> short-circuits that never reach the database, and the registration.
 /// </summary>
 [Collection(PostgresCollection.Name)]
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "Postgres")]
 public sealed class PostgresAssetRenderQueryTests(PostgresContainerFixture fixture)
 {
     private PostgresAssetRenderQuery NewSut(RenderQueryWorld world, Guid? organization) =>

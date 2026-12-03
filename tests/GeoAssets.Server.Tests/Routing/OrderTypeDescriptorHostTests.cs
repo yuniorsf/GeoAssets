@@ -11,6 +11,8 @@ namespace GeoAssets.Server.Tests.Routing;
 /// NeutralOperator module publishes its descriptor into it at bootstrap.
 /// </summary>
 [Trait("Category", "RouteInventory")]
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "Postgres")]
 public sealed class OrderTypeDescriptorHostTests
 {
     [Fact]

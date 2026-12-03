@@ -15,6 +15,8 @@ namespace GeoAssets.Provider.PostgreSQL.Tests;
 /// falls back to (see <c>GeoAssets.Core.Tests.IAssetProviderDefaultsTests</c> for that path).
 /// </summary>
 [Collection(PostgresCollection.Name)]
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "Postgres")]
 public sealed class PostgresAssetProviderIsWithinDistanceAsyncTests(PostgresContainerFixture fixture)
 {
     private static readonly GeoPoint AssetLocation = new(-46.633, -23.55);

@@ -18,6 +18,8 @@ namespace GeoAssets.Provider.PostgreSQL.Tests;
 /// provider working.
 /// </summary>
 [Collection(PostgresCollection.Name)]
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "Postgres")]
 public sealed class PostgresAssetProviderCatalogCacheConcurrencyTests(PostgresContainerFixture fixture) : IAsyncLifetime
 {
     private const int Readers = 48;

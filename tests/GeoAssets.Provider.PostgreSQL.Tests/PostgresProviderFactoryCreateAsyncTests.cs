@@ -15,6 +15,8 @@ namespace GeoAssets.Provider.PostgreSQL.Tests;
 /// warming the cache asynchronously before any sync caller can reach it.
 /// </summary>
 [Collection(PostgresCollection.Name)]
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "Postgres")]
 public sealed class PostgresProviderFactoryCreateAsyncTests(PostgresContainerFixture fixture)
 {
     private sealed class CapturingLogger : ILogger<PostgresAssetProvider>

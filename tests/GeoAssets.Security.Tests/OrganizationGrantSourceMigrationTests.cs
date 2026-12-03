@@ -18,6 +18,8 @@ namespace GeoAssets.Security.Tests;
 ///
 /// Each fact migrates its own, freshly-named database inside <see cref="SecurityTestContainerFixture"/>'s container.
 /// </summary>
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "Postgres")]
 public class OrganizationGrantSourceMigrationTests
 {
     private const string MigrationName = "AddOrganizationGrantSource";

@@ -16,6 +16,8 @@ namespace GeoAssets.Server.Tests.MembershipOrganization;
 /// the record does not contradict, proceeds and reads that organization's features.
 /// </summary>
 [Collection(MembershipOrganizationHost.CollectionName)]
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "Postgres")]
 public sealed class OrganizationMismatchEndpointTests
 {
     private const double Lon = -38.476;

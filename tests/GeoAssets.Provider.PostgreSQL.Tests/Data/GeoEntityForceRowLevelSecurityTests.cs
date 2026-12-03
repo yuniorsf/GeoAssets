@@ -17,6 +17,8 @@ namespace GeoAssets.Provider.PostgreSQL.Tests.Data;
 /// superuser/owner) is denied cross-tenant access," per the migration's own acceptance bar.
 /// </summary>
 [Collection(PostgresCollection.Name)]
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "Postgres")]
 public sealed class GeoEntityForceRowLevelSecurityTests(PostgresContainerFixture fixture) : IAsyncLifetime
 {
     private const string AppRole = "geoassets_app";

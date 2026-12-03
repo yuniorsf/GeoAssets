@@ -20,6 +20,8 @@ namespace GeoAssets.Provider.PostgreSQL.Tests;
 /// scoping holds, and cancelling the token cancels the running database command.
 /// </summary>
 [Collection(PostgresCollection.Name)]
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "Postgres")]
 public sealed class PostgresAssetProviderBoundedPageTests(PostgresContainerFixture fixture)
 {
     private const int Seeded = 25_000;

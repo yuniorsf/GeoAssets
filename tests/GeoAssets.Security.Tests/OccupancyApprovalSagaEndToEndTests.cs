@@ -21,6 +21,8 @@ namespace GeoAssets.Security.Tests;
 /// comes back; a kernel that rejects the batch has the approval compensated; a redelivered message is a no-op; and one trace
 /// follows an approval across the saga.
 /// </summary>
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "ServiceOrder")]
 public sealed class OccupancyApprovalSagaEndToEndTests
 {
     private const string Requested = IntegrationEventTypes.AssetMutationBatchRequestedV1;

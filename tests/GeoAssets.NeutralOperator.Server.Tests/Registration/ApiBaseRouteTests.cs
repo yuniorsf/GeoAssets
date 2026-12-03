@@ -55,6 +55,8 @@ public sealed class ApiBaseRouteTests
         OrderTypeDescriptorValidation.FindProblem(NeutralOperatorModule.ModuleId, Published()).Should().BeNull();
 
     [Fact]
+    [Trait("Category", "Integration")]
+    [Trait("SubCategory", "ServiceOrder")]
     public async Task TheHost_PublishesTheGatewayRoute_OfEveryOrderType_ToTheKernelsRegistry()
     {
         await using var host = await NeutralOperatorHost.StartAsync();

@@ -11,6 +11,8 @@ namespace GeoAssets.Server.Tests.Routing;
 /// every unauthenticated request 401, mapped or not, so a request cannot tell a missing route from a protected one.
 /// </summary>
 [Trait("Category", "RouteInventory")]
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "Postgres")]
 public sealed class TenantPortalRoutesGoneTests
 {
     [Fact]

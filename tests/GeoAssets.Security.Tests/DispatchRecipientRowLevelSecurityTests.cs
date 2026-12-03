@@ -20,6 +20,8 @@ namespace GeoAssets.Security.Tests;
 /// occupant's child, not a target, not a dispatch row, not the occupancy behind it. And that
 /// nobody else gained anything.
 /// </summary>
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "Postgres")]
 public sealed class DispatchRecipientRowLevelSecurityTests
 {
     private static readonly Guid Owner = Guid.Parse("d1d1d1d1-0000-0000-0000-000000000001");

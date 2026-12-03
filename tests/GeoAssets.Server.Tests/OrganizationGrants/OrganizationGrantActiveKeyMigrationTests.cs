@@ -16,6 +16,8 @@ namespace GeoAssets.Server.Tests.OrganizationGrants;
 /// model has no pending change against the migrated database.
 /// </summary>
 [Collection("OrganizationGrantsPostgres")]
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "Postgres")]
 public sealed class OrganizationGrantActiveKeyMigrationTests
 {
     private const string MigrationName = "EnforceOneActiveOrganizationGrantPerKey";

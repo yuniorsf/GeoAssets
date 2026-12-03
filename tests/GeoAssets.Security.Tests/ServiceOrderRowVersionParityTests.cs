@@ -18,6 +18,8 @@ namespace GeoAssets.Security.Tests;
 /// <c>ServiceOrderMigrationChainTests</c>: the row-level-security facts truncate "ServiceOrders"
 /// in the shared one.
 /// </summary>
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "Postgres")]
 public sealed class ServiceOrderRowVersionParityTests
 {
     [Fact]

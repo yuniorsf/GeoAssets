@@ -12,6 +12,8 @@ namespace GeoAssets.Server.Tests.Routing;
 /// <c>Program</c> still boots, and the only routes it loses against the host that lists the module are the module's.
 /// </summary>
 [Trait("Category", "RouteInventory")]
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "Postgres")]
 public sealed class KernelOnlyBootTests
 {
     private static readonly Regex NeutralOperatorRoute = new(

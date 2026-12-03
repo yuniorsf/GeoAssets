@@ -15,6 +15,8 @@ namespace GeoAssets.Server.Tests.Routing;
 public sealed class CrossOrganizationServiceOrderReaderWiringTests
 {
     [Fact]
+    [Trait("Category", "Integration")]
+    [Trait("SubCategory", "Postgres")]
     public async Task Server_RegistersTheReadPath_AsTheScopesOwnRepository()
     {
         var factory = await ServerHostFixture.GetKernelOnlyFactoryAsync();
