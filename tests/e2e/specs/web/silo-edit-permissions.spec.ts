@@ -1,3 +1,4 @@
+import { mapTimeoutMs } from '../../support/env';
 import { expect, test } from '../../support/fixtures';
 import { personas } from '../../support/personas';
 import { expectDrawnFromSiloTiles, openCemarSilo, openContextMenu, selectOnMap } from '../../support/silo';
@@ -13,14 +14,14 @@ const pole = { id: 'e2e-cemar-pole-003', lon: -44.3008, lat: -2.5297 };
 test.describe('a silo writer', () => {
   test.use({ persona: personas.cemarOperator });
 
-  test('gets the draw toolbar, an editable form and Save (not Delete) in the context menu', async ({ page, persona }) => {
+  test('gets the draw toolbar, an editable form and Save (not Delete) in the context menu', async ({ page, persona, gateway }) => {
     await openCemarSilo(page, persona, pole);
-    await expectDrawnFromSiloTiles(page, pole);
+    await expectDrawnFromSiloTiles(page, gateway, pole);
 
     await expect(page.locator('.draw-toolbar')).toBeVisible();
 
     const panel = await selectOnMap(page, pole);
-    await expect(panel.getByRole('textbox').first()).toHaveValue('CEMAR pole 003');
+    await expect(panel.getByRole('textbox').first()).toHaveValue('CEMAR pole 003', { timeout: mapTimeoutMs });
     await expect(panel.getByRole('textbox', { name: 'Asset name' })).toBeEnabled();
     await expect(panel.getByRole('button', { name: '+ Add attribute' })).toBeEnabled();
     await expect(panel.getByRole('button', { name: 'Save', exact: true })).toBeVisible();
@@ -35,12 +36,12 @@ test.describe('a silo writer', () => {
 test.describe('a silo reader without write access', () => {
   test.use({ persona: personas.cemarViewer });
 
-  test('gets no draw toolbar, a read-only form and no Save or Delete in the context menu', async ({ page, persona }) => {
+  test('gets no draw toolbar, a read-only form and no Save or Delete in the context menu', async ({ page, persona, gateway }) => {
     await openCemarSilo(page, persona, pole);
-    await expectDrawnFromSiloTiles(page, pole);
+    await expectDrawnFromSiloTiles(page, gateway, pole);
 
     const panel = await selectOnMap(page, pole);
-    await expect(panel.getByRole('textbox').first()).toHaveValue('CEMAR pole 003');
+    await expect(panel.getByRole('textbox').first()).toHaveValue('CEMAR pole 003', { timeout: mapTimeoutMs });
     await expect(panel.getByRole('group')).toHaveAttribute('disabled');
     await expect(panel.getByRole('textbox', { name: 'Asset name' })).toBeDisabled();
     await expect(panel.getByRole('button', { name: '+ Add attribute' })).toBeDisabled();

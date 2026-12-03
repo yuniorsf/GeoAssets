@@ -1,11 +1,12 @@
 import { signInWithSavedSession } from '../../support/auth';
-import { gatewayUrl, kernelApiUrl } from '../../support/env';
+import { kernelApiUrl } from '../../support/env';
 import { expect, test } from '../../support/fixtures';
 import { bearerClaims } from '../../support/jwt';
-import { jumpTo, sourcesDrawing, styleSummary, waitForMapIdle } from '../../support/map';
-import { NetworkLog } from '../../support/network';
+import { jumpTo, styleSummary, waitForMapIdle } from '../../support/map';
 import { cemarSilo, personas } from '../../support/personas';
 import { connectRestEntry } from '../../support/pool';
+import { expectDrawnFromSiloTiles, siloTilePath } from '../../support/silo';
+import { pollUntil } from '../../support/wait';
 
 /**
  * Spec 3 — a distributor silo's own tiles (XD01-483/484): a REST entry naming the `cemar.local` silo makes the map read
@@ -24,15 +25,13 @@ const cemarPoles = [
   { id: 'e2e-cemar-pole-005', lon: -44.2988, lat: -2.5297 },
 ];
 
-test('a silo entry loads the silo style and tiles with the operator token under scoped ids', async ({ page, context, persona }) => {
-  const gateway = new NetworkLog(context, url => url.origin === gatewayUrl);
-
+test('a silo entry loads the silo style and tiles with the operator token under scoped ids', async ({ page, persona, gateway }) => {
   await signInWithSavedSession(page, persona);
   await connectRestEntry(page, { name: 'CEMAR', url: kernelApiUrl, tenantDomain: cemarSilo });
   await waitForMapIdle(page);
 
   const stylePath = new RegExp(`^/silos/${cemarSilo.replace('.', '\\.')}/tiles/style\\.json$`);
-  await expect.poll(() => gateway.matching(stylePath).length, { message: 'the silo style was requested' }).toBeGreaterThan(0);
+  await pollUntil('the silo style is answered', async () => gateway.matching(stylePath).length, count => count > 0);
   for (const style of gateway.matching(stylePath)) {
     expect(style.status).toBe(200);
     const claims = bearerClaims(style.authorization);
@@ -50,15 +49,13 @@ test('a silo entry loads the silo style and tiles with the operator token under 
 
   await jumpTo(page, -44.3008, -2.5295, 16);
 
-  const tilePath = new RegExp(`^/silos/${cemarSilo.replace('.', '\\.')}/tiles/.+/\\d+/\\d+/\\d+\\.mvt$`);
-  await expect.poll(() => gateway.matching(tilePath).length, { message: 'the silo tiles were requested' }).toBeGreaterThan(0);
-  for (const tile of gateway.matching(tilePath)) {
+  // Each pole waits for the silo tile that contains it to be answered, then for MapLibre to draw it from the silo set.
+  for (const pole of cemarPoles) await expectDrawnFromSiloTiles(page, gateway, pole);
+
+  const tiles = gateway.matching(siloTilePath);
+  expect(tiles.length, 'the silo tiles were requested').toBeGreaterThan(0);
+  for (const tile of tiles) {
     expect([200, 204], `${tile.url} answers a tile (204 = empty)`).toContain(tile.status);
     expect(bearerClaims(tile.authorization).preferred_username, `${tile.url} carries the operator token`).toBe('operator@cemar.test');
-  }
-
-  for (const pole of cemarPoles) {
-    await expect.poll(() => sourcesDrawing(page, pole),
-      { message: `${pole.id} is drawn from the silo tiles` }).toContain(`${prefix}geoassets`);
   }
 });

@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { defineConfig, devices } from '@playwright/test';
-import { artifactsDir, webUrl } from './support/env';
+import { artifactsDir, expectTimeoutMs, testTimeoutMs, webUrl } from './support/env';
 
 /**
  * XD01-532: the web end-to-end suite (docs/testing/integration-testing-strategy.md, Layer 5) against the isolated Compose
@@ -9,6 +9,11 @@ import { artifactsDir, webUrl } from './support/env';
  *
  * Everything it writes goes under TestResults/e2e/ (git-ignored): the HTML report (playwright-report/), and per failed
  * test its Trace Viewer bundle (trace.zip), screenshot and video (test-results/).
+ *
+ * Timeouts (XD01-570, support/env.ts): every map and tile expectation waits up to E2E_MAP_TIMEOUT_MS (90 s, 180 s with CI
+ * set) through support/wait.ts' pollUntil — a step per wait, its duration a `map-wait` annotation, a timeout reported with
+ * the elapsed time, the last values seen and the map's state; a test may take E2E_TEST_TIMEOUT_MS (default five map
+ * timeouts, at least 180 s); any other expectation Playwright's 30 s (60 s with CI set).
  */
 export default defineConfig({
   testDir: './specs',
@@ -17,8 +22,8 @@ export default defineConfig({
   workers: 1,
   forbidOnly: !!process.env.CI,
   retries: 0,
-  timeout: 120_000,
-  expect: { timeout: 30_000 },
+  timeout: testTimeoutMs,
+  expect: { timeout: expectTimeoutMs },
   reporter: [
     ['list'],
     ['html', { outputFolder: path.join(artifactsDir, 'playwright-report'), open: 'never' }],

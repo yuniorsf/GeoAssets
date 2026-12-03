@@ -1,4 +1,7 @@
-import { expect, type BrowserContext, type Page } from '@playwright/test';
+import type { BrowserContext, Page } from '@playwright/test';
+import { mapTimeoutMs } from './env';
+import type { Exchange, NetworkLog } from './network';
+import { pollUntil } from './wait';
 
 /**
  * A test-only window into the MapLibre map of the page. The app keeps its map private (geoassets.maplibre.js), so an init
@@ -35,12 +38,45 @@ export async function installMapProbe(context: BrowserContext): Promise<void> {
 }
 
 /** Waits until the page's MapLibre map exists, has loaded its style and is idle (no tile or source still loading). */
-export async function waitForMapIdle(page: Page, timeout = 60_000): Promise<void> {
-  await expect.poll(() => page.evaluate(() => {
+export async function waitForMapIdle(page: Page, timeout = mapTimeoutMs): Promise<void> {
+  await pollUntil('the MapLibre map is loaded and idle', () => page.evaluate(() => {
     const maps = (window as unknown as { __e2eMaps?: Array<{ loaded(): boolean; isStyleLoaded(): boolean | void; areTilesLoaded(): boolean }> }).__e2eMaps ?? [];
     const map = maps.at(-1);
-    return !!map && map.loaded() && !!map.isStyleLoaded() && map.areTilesLoaded();
-  }), { timeout, message: 'the MapLibre map is loaded and idle' }).toBe(true);
+    return { map: !!map, loaded: !!map?.loaded(), styleLoaded: !!map?.isStyleLoaded(), tilesLoaded: !!map?.areTilesLoaded() };
+  }), state => state.map && state.loaded && state.styleLoaded && state.tilesLoaded, { timeout, diagnose: () => mapSnapshot(page) });
+}
+
+export interface MapSnapshot {
+  readonly maps: number;
+  readonly loaded?: boolean;
+  readonly styleLoaded?: boolean;
+  readonly tilesLoaded?: boolean;
+  readonly zoom?: number;
+  readonly center?: [number, number];
+  /** Every source of the style, with whether MapLibre has loaded it (its tiles in view). */
+  readonly sources?: Record<string, boolean>;
+}
+
+/** The map's state for a failed wait's report: loaded/idle, view, and every source with whether it has loaded. */
+export function mapSnapshot(page: Page): Promise<MapSnapshot> {
+  return page.evaluate(() => {
+    type Map = {
+      loaded(): boolean; isStyleLoaded(): boolean | void; areTilesLoaded(): boolean; getZoom(): number;
+      getCenter(): { lng: number; lat: number }; getStyle(): { sources: Record<string, unknown> } | undefined; isSourceLoaded(id: string): boolean;
+    };
+    const maps = (window as unknown as { __e2eMaps?: Map[] }).__e2eMaps ?? [];
+    const map = maps.at(-1);
+    if (!map) return { maps: 0 };
+    const sources: Record<string, boolean> = {};
+    for (const id of Object.keys(map.getStyle()?.sources ?? {})) {
+      try { sources[id] = map.isSourceLoaded(id); } catch { sources[id] = false; }
+    }
+    const centre = map.getCenter();
+    return {
+      maps: maps.length, loaded: map.loaded(), styleLoaded: !!map.isStyleLoaded(), tilesLoaded: map.areTilesLoaded(),
+      zoom: Math.round(map.getZoom() * 100) / 100, center: [Math.round(centre.lng * 1e5) / 1e5, Math.round(centre.lat * 1e5) / 1e5], sources,
+    };
+  });
 }
 
 /** Moves the map (MapLibre's own zoom scale) and waits for it to settle. */
@@ -142,4 +178,74 @@ export async function pagePointOf(page: Page, lon: number, lat: number): Promise
 export async function sourcesDrawing(page: Page, feature: { id: string; lon: number; lat: number }): Promise<string[]> {
   const hits = await renderedFeaturesAt(page, feature.lon, feature.lat);
   return [...new Set(hits.filter(f => f.id === feature.id).map(f => f.source))].sort();
+}
+
+export interface MapFeature { readonly id: string; readonly lon: number; readonly lat: number }
+
+/**
+ * Waits until the feature is drawn at its position from the sources `accept` takes (e.g. `s => s.includes(source)`, or
+ * exactly the overlay) — rendered by MapLibre, so a click there hits it. A failure reports the sources last seen drawing
+ * it, the map's state and whatever `diagnose` adds (the tile requests seen).
+ */
+export async function expectDrawnFrom(page: Page, feature: MapFeature, what: string, accept: (sources: string[]) => boolean,
+  diagnose?: () => Promise<unknown>): Promise<string[]> {
+  return pollUntil(what, () => sourcesDrawing(page, feature), accept, {
+    diagnose: async () => ({ map: await mapSnapshot(page), ...(diagnose ? { more: await diagnose() } : {}) }),
+  });
+}
+
+/** The tile path pattern of a tile set's vector tiles under a prefix (`/tiles`, `/silos/{domain}/tiles`): `…/{z}/{x}/{y}.mvt`. */
+export function vectorTilePath(prefix: string): RegExp {
+  return new RegExp(`^${prefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}/.+/(\\d+)/(\\d+)/(\\d+)\\.mvt$`);
+}
+
+/** The z/x/y of a tile URL matching a {@link vectorTilePath} pattern, or none. */
+export function tileOf(url: string, path: RegExp): { z: number; x: number; y: number } | undefined {
+  const match = path.exec(new URL(url).pathname);
+  return match ? { z: Number(match[1]), x: Number(match[2]), y: Number(match[3]) } : undefined;
+}
+
+/** Whether the web-mercator tile z/x/y contains the coordinate. */
+export function tileContains(tile: { z: number; x: number; y: number }, lon: number, lat: number): boolean {
+  const n = 2 ** tile.z;
+  const rad = lat * Math.PI / 180;
+  const x = Math.floor((lon + 180) / 360 * n);
+  const y = Math.floor((1 - Math.log(Math.tan(rad) + 1 / Math.cos(rad)) / Math.PI) / 2 * n);
+  return x === tile.x && y === tile.y;
+}
+
+/**
+ * The network evidence before a draw: waits until the gateway has answered a vector tile of the tile set (`path`, see
+ * {@link vectorTilePath}) containing the feature at the map's current zoom (at most one level below it), and returns
+ * that answer. Waiting for it first tells a tile never requested or answered late apart from one fetched but not drawn.
+ */
+export async function waitForTileCovering(page: Page, gateway: NetworkLog, path: RegExp, feature: MapFeature, what: string): Promise<Exchange> {
+  const zoom = await page.evaluate(() => (window as unknown as { __e2eMaps?: Array<{ getZoom(): number }> }).__e2eMaps?.at(-1)?.getZoom() ?? 0);
+  const minZoom = Math.max(0, Math.floor(zoom) - 1);
+  const covering = () => gateway.matching(path).filter(e => {
+    const tile = tileOf(e.url, path);
+    return !!tile && tile.z >= minZoom && tileContains(tile, feature.lon, feature.lat);
+  });
+  const answers = await pollUntil(what, async () => covering(), found => found.length > 0, {
+    diagnose: async () => ({
+      minZoom,
+      tilesAnswered: gateway.matching(path).slice(-20).map(e => `${e.status} ${new URL(e.url).pathname}`),
+      map: await mapSnapshot(page),
+    }),
+  });
+  return answers[0];
+}
+
+/**
+ * The layers of a source whose filter names the feature id — a tile copy hidden by id (setHiddenTileFeatures filters
+ * it out of the tile set's layers): for a failed wait's report, to tell a tile copy still hidden from one not loaded.
+ */
+export function layersFilteringOut(page: Page, featureId: string, source: string): Promise<string[]> {
+  return page.evaluate(({ featureId, source }) => {
+    type Layer = { id: string; source?: string; filter?: unknown };
+    const map = (window as unknown as { __e2eMaps: Array<{ getStyle(): { layers: Layer[] } }> }).__e2eMaps.at(-1)!;
+    return map.getStyle().layers
+      .filter(l => l.source === source && JSON.stringify(l.filter ?? null).includes(JSON.stringify(featureId)))
+      .map(l => l.id);
+  }, { featureId, source });
 }
