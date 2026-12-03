@@ -22,6 +22,7 @@
 ## Security (`security/`)
 - [XD01-216 Cross-Tenant Penetration Audit](security/XD01-216-cross-tenant-penetration-audit.md)
 - [XD01-496 Silo Feature Editing](security/XD01-496-silo-feature-editing.md)
+- [XD01-551 Silo Orders End to End (run report)](security/XD01-551-silo-orders-end-to-end.md)
 
 ## Runbooks (`runbooks/`)
 - [Geo Entity Table Rewrites](runbooks/geo-entity-table-rewrites.md)

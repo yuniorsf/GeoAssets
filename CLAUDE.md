@@ -99,7 +99,7 @@ When `./scripts/verify-agent-worktree.sh` returns a non-zero exit code, intercep
 | NeutralOperator REST clients + problem mapper | `verticals/NeutralOperator/GeoAssets.NeutralOperator.Rest/` (XD01-388: `AddDescriptorRoutedNeutralOperatorRest`/`AddNeutralOperatorWorkflowRest`, `NeutralOperatorProblemMapper : IWorkflowProblemMapper`; the chassis libraries reference no vertical assembly) |
 | MAUI app | `apps/GeoAssets.MAUI/` |
 | GDAL plugin (single native boundary) | `providers/GeoAssets.Provider.Gdal/` (`GdalNativeInitializer`, `GdalCloudNativePluginModule`; ALC proof: `tests/GeoAssets.Provider.Gdal.PluginLoading.Tests`; kernel drop-in + `/tiles/sources/` routes: `apps/GeoAssets.Server/Tiles/KeyedTileSources.cs`, XD01-459) |
-| Architecture decision records | `docs/architecture/` (ADR-001: GeoAssets.Server domain decoupling; ADR-002: Provider plugins, hybrid assembly discovery & Hybrid LOD GIS stack; ADR-003: service orders on distributor-silo features — implemented, epic XD01-517; its running-app end-to-end check is still open) |
+| Architecture decision records | `docs/architecture/` (ADR-001: GeoAssets.Server domain decoupling; ADR-002: Provider plugins, hybrid assembly discovery & Hybrid LOD GIS stack; ADR-003: service orders on distributor-silo features — implemented, epic XD01-517; its running-app end-to-end check, XD01-551 (`docs/security/XD01-551-silo-orders-end-to-end.md`), passes create/reserve/release; the approval steps, unblocked by XD01-561/XD01-566, are to be re-run) |
 | Integration testing strategy | `docs/testing/integration-testing-strategy.md` (hybrid Testcontainers + WebApplicationFactory / isolated Docker Compose E2E, local OIDC/JWKS mock, Kafka/ServiceBus, Playwright TS, k6, OTel, configurable 2-stage CI) |
 
 ## Architecture
