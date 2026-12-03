@@ -7,7 +7,7 @@ is where the default bucket sizes in `apps/GeoAssets.Gateway/appsettings.json` c
 
 | Policy | Requests | Configuration | Default bucket |
 |---|---|---|---|
-| `tiles` | `/wms`, `/wfs` (the kernel's OGC endpoints; the in-app map fetches its WMS tiles with the user's bearer token since XD01-96, so they key by subject like API calls) | `RateLimiting:Tiles:{TokenLimit,TokensPerPeriod,ReplenishmentPeriodSeconds}` | 1000 burst, refilled 100/s |
+| `tiles` | `/wms`, `/wfs` (the kernel's OGC endpoints; the in-app map fetches its WMS tiles with the user's bearer token since XD01-96, so they key by subject like API calls), `/tiles/**` (the MapLibre style and tiles, XD01-434) and `/silos/**` (a silo's tiles, XD01-483) — `GatewayRateLimitPolicies.TilePaths` | `RateLimiting:Tiles:{TokenLimit,TokensPerPeriod,ReplenishmentPeriodSeconds}` | 1000 burst, refilled 100/s |
 | `api` | everything else except `/healthz` | `RateLimiting:Api:{…}` (the pre-XD01-393 flat `RateLimiting:{TokenLimit,TokensPerPeriod,ReplenishmentPeriodSeconds}` override it when set) | 500 burst, refilled 10/s |
 
 Each policy has its own bucket **per caller**, so exhausting the tile bucket never rejects an API call, and one caller
@@ -122,6 +122,28 @@ and 2,000 targets each is about 200 × (2 × 3 + 2 + 1) = 1,800 requests, 0.5 re
 `503`/`429` ledger answers. Raise `Api:TokensPerPeriod` for every caller, or (once the gateway supports per-subject
 overrides) for the service principal's subject alone. A 429 surfaces to the user as an unavailable ledger: nothing was
 reserved, retry.
+
+## Verified against the running stack (XD01-534)
+
+`scripts/test-perf.sh rate-limits` boots the isolated test stack (`deploy/test/README.md`), recreates its gateway with
+small buckets that do not refill during the run — `api` 12 and `tiles` 8 tokens, one back every 300 s
+(`PERF_RATE_LIMIT_{API,TILE}_TOKENS`, `PERF_RATE_LIMIT_PERIOD_SECONDS`), the k6 container's fixed address as the only
+trusted proxy, 1 s token clock skew — and runs `tests/perf/rate-limits.js` (k6, one virtual user, every request in
+order). Its checks, each of which must hold (`checks: rate==1`, k6 exits 99 otherwise):
+
+| Claim | How |
+|---|---|
+| A caller over its bucket gets `429`, `Retry-After` (whole seconds, 1–period), `application/problem+json` with `code: rate-limit.exceeded` and the `policy` | exactly N requests pass, the N+1st is checked field by field, for `api` and `tiles` |
+| A validated token's bucket is its organization's | the CEMAR operator exhausts it; the CEMAR viewer (same `org_id`, another `oid`) is refused at once; the COELBA operator gets a whole bucket of its own |
+| Without an organization claim, the subject's | the kernel admin exhausts its bucket; the unauthorized caller (another `oid`, no `org_id`) still passes |
+| Forged and expired tokens key by the client address, together | N forged tokens, each naming a different subject and organization (real header and `kid`, bad signature), pass and the next is refused; a request without a token and a validly signed token of the IdP's 5 s client (`geoassets-e2e-short-lived`), used once while valid (its organization's bucket) and again once expired, are refused as well — the same address bucket |
+| Valid tokens and other addresses are not in that bucket | a valid token from the same address passes; a forged token with `X-Forwarded-For` (another client, from the trusted k6 address) passes |
+| `tiles` and `api` are independent, both ways | CEMAR's tiles bucket is whole after its api bucket ran out; the CEMAR partner's api bucket is whole after its tiles bucket ran out; a forged token's address has a separate tiles bucket |
+
+The summary (`TestResults/perf/rate-limits-summary.json`) counts the 429s per policy (`rate_limited_responses`). A
+regression — a larger or smaller bucket, a key that ignores the organization, a forged token believed, a missing
+`Retry-After` or problem field — fails a check and the run. The production defaults themselves are not exercised by
+the suite (they would need minutes of traffic per bucket); `replay` below is the tool for them.
 
 ## Re-measuring
 

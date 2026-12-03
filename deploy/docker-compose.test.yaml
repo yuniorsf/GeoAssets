@@ -79,7 +79,9 @@ services:
     command: ["postgres", "-c", "max_connections=300", "-c", "fsync=off", "-c", "synchronous_commit=off", "-c", "full_page_writes=off"]
     tmpfs:
       - /var/lib/postgresql/data
-    mem_limit: 1g
+    # The data (tmpfs, WAL included) counts toward the limit. scripts/test-perf.sh (XD01-534) boots with 3g: its seeded
+    # grid and the connections of a load run take a 1 GiB Postgres to its limit, where it is OOM-killed.
+    mem_limit: ${E2E_POSTGRES_MEM_LIMIT:-1g}
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres -d geoassets"]
       interval: 2s
@@ -371,6 +373,15 @@ services:
       # The production defaults (docs/perf/gateway-rate-limits.md); a load test (XD01-534) may override them.
       RateLimiting__Api__TokenLimit: ${E2E_GATEWAY_RATE_LIMIT_API_TOKENS:-500}
       RateLimiting__Tiles__TokenLimit: ${E2E_GATEWAY_RATE_LIMIT_TILE_TOKENS:-1000}
+      # XD01-534 (tests/e2e/suites/perf.sh recreates the gateway with these for its phases, then restores them): the
+      # refill, the trusted proxy (the k6 container's fixed address, so its X-Forwarded-For names another client; blank =
+      # none) and the token lifetime tolerance. Blank/unset = the production defaults.
+      RateLimiting__Api__TokensPerPeriod: ${E2E_GATEWAY_RATE_LIMIT_API_REFILL:-10}
+      RateLimiting__Api__ReplenishmentPeriodSeconds: ${E2E_GATEWAY_RATE_LIMIT_API_PERIOD_SECONDS:-1}
+      RateLimiting__Tiles__TokensPerPeriod: ${E2E_GATEWAY_RATE_LIMIT_TILE_REFILL:-100}
+      RateLimiting__Tiles__ReplenishmentPeriodSeconds: ${E2E_GATEWAY_RATE_LIMIT_TILE_PERIOD_SECONDS:-1}
+      RateLimiting__TrustedProxies__0: ${E2E_GATEWAY_TRUSTED_PROXY:-}
+      RateLimiting__TokenValidation__ClockSkewSeconds: ${E2E_GATEWAY_TOKEN_CLOCK_SKEW_SECONDS:-300}
     depends_on:
       idp:
         condition: service_healthy

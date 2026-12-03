@@ -197,9 +197,16 @@ A suite runs from the repo root, after the stack is healthy, with these variable
   checks through `docker compose … exec postgres psql`; the saga's events on `geoassets.workflow`. It creates its own silo
   poles per run (ids `e2e-so-pole-<run>-<n>`, east of the seeded boxes), so it needs no extra seed and can run repeatedly
   against one stack.
-- **XD01-534 (k6)**: `tests/e2e/suites/k6.sh` (or a `--suite perf` script). Tokens through the password grant; the
-  gateway's limits are the production defaults unless `E2E_GATEWAY_RATE_LIMIT_API_TOKENS` /
-  `E2E_GATEWAY_RATE_LIMIT_TILE_TOKENS` are set when the stack starts.
+- **XD01-534 (k6)** — as built: `scripts/test-perf.sh [rate-limits|spatial|all]` runs `--suite perf`
+  (`tests/e2e/suites/perf.sh`, opt-in: it runs only with `E2E_PERF_SCENARIOS` set, so `--suite all` is unchanged) —
+  `tests/perf/*.js` in the pinned `grafana/k6` image, inside the stack's network at `.250` of its subnet. Tokens through
+  the password grant (plus `geoassets-e2e-short-lived`, 5 s tokens, for an expired yet validly signed one). Each phase
+  recreates the gateway with its own settings (`up --no-deps gateway`; the gateway's `E2E_GATEWAY_RATE_LIMIT_*`,
+  `E2E_GATEWAY_TRUSTED_PROXY` and `E2E_GATEWAY_TOKEN_CLOCK_SKEW_SECONDS`, the production defaults when unset) and
+  restores it on exit; the spatial phase seeds `db/seed/perf-grid.sql` (20,000 poles and 4,900 wires: COELBA's in the COELBA
+  silo, shared in the kernel — not part of the bootstrap seed); `test-perf.sh` boots Postgres with `E2E_POSTGRES_MEM_LIMIT=3g`
+  (default 1g: its tmpfs data and a load run's connections OOM-kill a 1 GiB Postgres). Results in `TestResults/perf/`; see
+  `docs/perf/gateway-rate-limits.md` and `docs/perf/spatial-load-budgets.md`.
 
 ## Timings
 
