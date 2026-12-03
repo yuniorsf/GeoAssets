@@ -192,9 +192,11 @@ A suite runs from the repo root, after the stack is healthy, with these variable
   Entra) mints for the sign-in's kernel scope only — NeutralOperator answers 401 and `OrderTypeCatalogLoader.LoadAsync`
   (Program.cs) doesn't tolerate it, so the app fails to start. Reports and failure traces: `TestResults/e2e/`
   (`playwright-report/`, `test-results/<test>/trace.zip`).
-- **XD01-533 (orders)**: `tests/e2e/suites/orders.sh` (a script, or one that runs a `Category=E2E` test project).
-  NeutralOperator at `/api/v/neutral-operator/**`, silos by `X-Tenant-Domain`; ledger/RLS checks through
-  `docker compose … exec postgres psql`; the saga's events on `geoassets.workflow`.
+- **XD01-533 (orders)**: `tests/e2e/suites/orders.sh` runs `tests/GeoAssets.E2E.ServiceOrders` (`Category=E2E`, TRX in
+  `TestResults/e2e/orders.trx`). NeutralOperator at `/api/v/neutral-operator/**`, silos by `X-Tenant-Domain`; ledger
+  checks through `docker compose … exec postgres psql`; the saga's events on `geoassets.workflow`. It creates its own silo
+  poles per run (ids `e2e-so-pole-<run>-<n>`, east of the seeded boxes), so it needs no extra seed and can run repeatedly
+  against one stack.
 - **XD01-534 (k6)**: `tests/e2e/suites/k6.sh` (or a `--suite perf` script). Tokens through the password grant; the
   gateway's limits are the production defaults unless `E2E_GATEWAY_RATE_LIMIT_API_TOKENS` /
   `E2E_GATEWAY_RATE_LIMIT_TILE_TOKENS` are set when the stack starts.
