@@ -32,6 +32,11 @@ services:
       # recommends), git-ignored like every *.env here. The silo env file itself only fills this file's ${…}.
       - path: ./${COMPANY}.tiles.env
         required: false
+      # XD01-521: the broker connection (WorkflowKafka__… / WorkflowKafkaConsumer__…, or WorkflowServiceBus__… /
+      # WorkflowServiceBusConsumer__…), git-ignored; read only when WORKFLOW_OUTBOX_TRANSPORT names a broker. README
+      # "Occupancy write-back from NeutralOperator orders".
+      - path: ./${COMPANY}.broker.env
+        required: false
     environment:
       ASPNETCORE_ENVIRONMENT: Production
       Observability__ExportEnabled: ${GEOASSETS_TELEMETRY_EXPORT:-false}
@@ -55,6 +60,17 @@ services:
       # tile URLs under it only when the request comes from this network. It must contain geoassets_default's subnet
       # (`docker network inspect geoassets_default`). Blank: the prefix is ignored, and the silo's tile URLs are /tiles/...
       GeoAssets__ForwardedPrefix__TrustedNetworks__0: ${GATEWAY_TRUSTED_NETWORK-172.16.0.0/12}
+      # ADR-003 D5 (XD01-521): the silo's catalog instance id is its tenant domain. NeutralOperator.Server addresses an order's
+      # occupancy write-back (AssetMutationBatchRequestedV1) to it, and the silo's broker consumer applies only the batches
+      # addressed to it (the shared kernel's are "default").
+      GeoAssets__Catalog__InstanceId: ${TENANT_DOMAIN}
+      # The broker the write-back arrives on: Kafka or ServiceBus, with the connection in ${COMPANY}.broker.env. None (the
+      # default): no consumer — a silo order's approval waits for its batch and times out (Saga:ApplyTimeout).
+      Workflow__Outbox__Transport: ${WORKFLOW_OUTBOX_TRANSPORT:-None}
+      # Kafka: this silo reads the shared topic in groups of its own (geoassets-silo-<company>.AssetMutationApply, and the
+      # group of its target-ledger consumer). In the kernel's group it would split the topic's partitions with the kernel
+      # and every other silo, and each would skip — and commit — the batches addressed to the others.
+      WorkflowKafkaConsumer__GroupId: ${WORKFLOW_KAFKA_GROUP_ID:-geoassets-silo-${COMPANY}}
       # The kernel API's own CIAM registration (the deploy/server .env values), so a token for the kernel API — a
       # GeoAssets.ServiceCaller client-credentials token of tools/GeoAssets.Tools.NetworkImport — is valid on every silo.
       AzureAdCiam__Instance: ${AzureAdCiam__Instance:-}

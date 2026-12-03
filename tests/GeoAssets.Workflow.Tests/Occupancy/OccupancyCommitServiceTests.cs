@@ -299,6 +299,51 @@ public sealed class OccupancyCommitServiceTests
         (await _fixture.Orders.GetByIdAsync(Order))!.ActionLog.Single().ActorKind.Should().Be(ActorKind.Agent);
     }
 
+    // ── Addressing by source (ADR-003 D5, XD01-521) ──────────────────────────
+
+    [Fact]
+    public async Task ApproveAndCommitAsync_AKernelOrder_AddressesTheBatchToThisHostsCatalog()
+    {
+        await SeedAsync();
+        await StageAsync("pole-1", OccupancyChangeBuilder.Add(1));
+
+        await _fixture.Sut.ApproveAndCommitAsync(Order, Supervisor, CancellationToken.None);
+
+        var staged = _fixture.Outbox.Messages.Single();
+        staged.CatalogInstanceId.Should().Be(OccupancyCommitFixture.CatalogInstanceId);
+        ((AssetMutationBatchRequestedEvent)staged.Message).CatalogInstanceId.Should().Be(OccupancyCommitFixture.CatalogInstanceId);
+    }
+
+    [Fact]
+    public async Task ApproveAndCommitAsync_ASilosOrder_AddressesTheBatchToThatSilo_EnvelopeAndPayload_UnderTheOrdersOrganization()
+    {
+        await SeedAsync(sourceTenantDomain: "coelba.local");
+        await StageAsync("pole-1", OccupancyChangeBuilder.Add(1));
+
+        await _fixture.Sut.ApproveAndCommitAsync(Order, Supervisor, CancellationToken.None);
+
+        var staged = _fixture.Outbox.Messages.Single();
+        staged.CatalogInstanceId.Should().Be("coelba.local", "a silo's consumer is fenced on its tenant domain");
+        var batch = (AssetMutationBatchRequestedEvent)staged.Message;
+        batch.CatalogInstanceId.Should().Be("coelba.local");
+        batch.OrganizationId.Should().Be(Owner);
+        (await _fixture.Sagas.FindLatestForOrderAsync(Order, CancellationToken.None))!.Batch.CatalogInstanceId
+            .Should().Be("coelba.local", "the saga keeps the batch it staged, so a retry goes to the same silo");
+    }
+
+    [Fact]
+    public async Task RetryAsync_OfASilosOrder_StagesTheBatchToThatSiloAgain()
+    {
+        await SeedAsync(sourceTenantDomain: "coelba.local");
+        await StageAsync("pole-1", OccupancyChangeBuilder.Add(1));
+        await _fixture.Sut.ApproveAndCommitAsync(Order, Supervisor, CancellationToken.None);
+
+        await _fixture.SagaService.RetryAsync(Order, Supervisor, CancellationToken.None);
+
+        _fixture.Outbox.Messages.Should().HaveCount(2).And.OnlyContain(m => m.CatalogInstanceId == "coelba.local"
+            && ((AssetMutationBatchRequestedEvent)m.Message).CatalogInstanceId == "coelba.local");
+    }
+
     [Fact]
     public async Task ApproveAndCommitAsync_ChangesOfSeveralKinds_AreCountedPerKind()
     {
@@ -394,8 +439,10 @@ public sealed class OccupancyCommitServiceTests
     }
 
     private static ServiceOrder NewOrder(
-        string orderTypeId, string status, byte[]? rowVersion = null, string? scopeId = null, Guid? organizationId = null) => new()
+        string orderTypeId, string status, byte[]? rowVersion = null, string? scopeId = null, Guid? organizationId = null,
+        string? sourceTenantDomain = null) => new()
     {
+        SourceTenantDomain = sourceTenantDomain,
         Id = Order,
         Title = "Pole work",
         OrderTypeId = orderTypeId,
@@ -410,10 +457,11 @@ public sealed class OccupancyCommitServiceTests
     };
 
     /// <summary>A completed pole-work order of the owner with one pole target.</summary>
-    private async Task SeedAsync(byte[]? rowVersion = null, string? scopeId = null)
+    private async Task SeedAsync(byte[]? rowVersion = null, string? scopeId = null, string? sourceTenantDomain = null)
     {
         SharedUseOrderTypes.RegisterAll(_fixture.OrderTypes);
-        await _fixture.Orders.AddAsync(NewOrder(SharedUseOrderTypes.PoleWorkId, ServiceOrderStatus.Completed, rowVersion, scopeId));
+        await _fixture.Orders.AddAsync(NewOrder(
+            SharedUseOrderTypes.PoleWorkId, ServiceOrderStatus.Completed, rowVersion, scopeId, sourceTenantDomain: sourceTenantDomain));
         await _fixture.Targets.AddRangeAsync(
             Order,
             [new ServiceOrderTargetBuilder().WithId(OrderTargetSelectionService.TargetId(Order, "pole-1")).WithOrderId(Order)

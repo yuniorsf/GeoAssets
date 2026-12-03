@@ -73,7 +73,7 @@ is on the kernel's network, `geoassets_default`, by being in the same project (t
 the external `server_default` network are gone): when you override the project name (`-p`), pass the same one to both. The
 service is published on `127.0.0.1:8082` only.
 
-## Orders on distributor-silo features (XD01-519, XD01-520)
+## Orders on distributor-silo features (XD01-519, XD01-520, XD01-521)
 
 An order whose `sourceTenantDomain` names a distributor silo (ADR-003) reserves, reads and releases its targets on **that
 silo's** target ledger, through the gateway (`GeoCoreServer:GatewayBaseUrl`, here `http://gateway:8080`) with the silo's
@@ -94,8 +94,13 @@ ServiceOrders__SiloSources__1__OrganizationId=9f9861c9-2d99-4a7c-9cfa-c56ee64ea4
   `503 targets.ledger-unavailable` until it succeeds. `/readyz` is the kernel's registration only.
 - The service caller's token must be accepted by the silos (they validate the kernel's CIAM audience) — so this, like the
   kernel's ledger, needs `ServiceAuth` configured.
-- Closing a silo order releases its targets on the silo by that call alone (a silo consumes no `OrderStateChangedV1`): a silo
-  that cannot be reached fails the closing transition (`503`, retry), even with a broker.
+- Closing a silo order releases its targets on the silo by that call (a silo is not guaranteed an `OrderStateChangedV1`
+  consumer): a silo that cannot be reached fails the closing transition (`503`, retry), even with a broker.
+- Approving a silo order addresses its occupancy write-back (`AssetMutationBatchRequestedV1`) to that silo: the batch's
+  catalog instance id is the order's tenant domain, which is the silo's `GeoAssets:Catalog:InstanceId`. The silo's
+  consumer applies it and replies on the shared topic, and [the approval saga](#the-approval-saga-xd01-383) runs as for a
+  kernel order — timeout, retry (to the same silo) and compensation included. It needs the broker on both sides: this
+  host's and the silo's (`deploy/distributor-silo/README.md`, "Occupancy write-back from NeutralOperator orders").
 - The ledger calls through the gateway count against the service caller's `RateLimiting:Api` bucket
   (`docs/perf/gateway-rate-limits.md`, "Machine-to-machine calls through the gateway").
 - Kernel-hosted NeutralOperator (the rollback mode) takes no silo orders: `422 orders.source-unsupported`.

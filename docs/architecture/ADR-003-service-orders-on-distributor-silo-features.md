@@ -162,6 +162,8 @@ Users who create orders on a silo must be members of the distributor in **both**
 
 The pole-occupancy thematic layers, rules on `occupancyClass` seeded on the kernel by migration `SeedPoleOccupancyThematicLayers`, are seeded on each silo by provisioning. Without them, written classes would not be styled there.
 
+*As built (XD01-521):* the seed needed no provisioning step: `provision-database.sh` applies the whole `GeoAssetsDbContext` chain, `SeedPoleOccupancyThematicLayers` included, and the silos' poles use the seeded pole asset type. With Kafka, each silo reads the shared topic in consumer groups of its own (`WorkflowKafkaConsumer:GroupId`, `geoassets-silo-<company>` in `deploy/distributor-silo`): sharing the kernel's group would split the topic's partitions between them, and each would skip, and commit, the batches addressed to the other. A silo with a broker also runs the target ledger's `OrderStateChangedV1` consumer; it releases a silo order a second time (a no-op) and finds nothing for a kernel order.
+
 ---
 
 ## Changes by component

@@ -44,6 +44,10 @@ namespace GeoAssets.NeutralOperator.Application.Occupancy;
 /// when the kernel answers. Approving an order whose saga is still pending, or a pole another order's pending saga holds,
 /// is refused with <see cref="OccupancyApplyPendingException"/>: nothing may be written over an occupancy a rejection may
 /// have to restore.</para>
+///
+/// <para>The batch is addressed to the catalog that holds the poles (ADR-003 D5, XD01-521): a distributor silo's order
+/// (<see cref="ServiceOrder.SourceTenantDomain"/>) to that silo, whose catalog instance id is its tenant domain; any other
+/// order to this host's <see cref="OrderOccupancyOptions.CatalogInstanceId"/>.</para>
 /// </summary>
 public sealed class OccupancyCommitService : IOccupancyCommitService
 {
@@ -400,7 +404,7 @@ public sealed class OccupancyCommitService : IOccupancyCommitService
             batch,
             IntegrationEventTypes.AssetMutationBatchRequestedV1,
             partitionKey: order.Id,
-            catalogInstanceId: _options.CatalogInstanceId,
+            catalogInstanceId: batch.CatalogInstanceId,
             correlationId: order.Id,
             causationId: CausationId(order.Id, attempt),
             ct: ct).ConfigureAwait(false);
@@ -423,7 +427,7 @@ public sealed class OccupancyCommitService : IOccupancyCommitService
             .ToList();
 
         return AssetMutationBatchRequestedEvent.Create(
-            catalogInstanceId: _options.CatalogInstanceId,
+            catalogInstanceId: CatalogInstanceOf(order),
             organizationId: order.OrganizationId,
             requestedByService: RequestedByService,
             performedByUserId: principal.UserId,
@@ -436,6 +440,9 @@ public sealed class OccupancyCommitService : IOccupancyCommitService
             correlationId: order.Id,
             sourceVerticalId: OccupancyApplySagaService.VerticalId);
     }
+
+    /// <summary>The catalog instance an order's batch is addressed to: its silo's tenant domain, else this host's catalog.</summary>
+    private string CatalogInstanceOf(ServiceOrder order) => order.SourceTenantDomain ?? _options.CatalogInstanceId;
 
     private sealed record PlannedCommit(
         OccupancyChangeSet Set, string AssetTypeId, IReadOnlyList<PoleOccupancyEntry> Entries, PoleOccupancy? Baseline);
