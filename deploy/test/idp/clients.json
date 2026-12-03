@@ -1,0 +1,113 @@
+[
+  {
+    "ClientId": "55555555-0000-4000-8000-000000000526",
+    "ClientName": "GeoAssets Web (SPA, test)",
+    "RequireClientSecret": false,
+    "RequirePkce": true,
+    "AllowedGrantTypes": [
+      "authorization_code"
+    ],
+    "AllowOfflineAccess": true,
+    "AlwaysIncludeUserClaimsInIdToken": true,
+    "RequireConsent": false,
+    "RedirectUris": [
+      "http://localhost:18081/authentication/login-callback"
+    ],
+    "PostLogoutRedirectUris": [
+      "http://localhost:18081/authentication/logout-callback",
+      "http://localhost:18081/authentication/logged-out"
+    ],
+    "AllowedCorsOrigins": [
+      "http://localhost:18081"
+    ],
+    "AllowedScopes": [
+      "openid",
+      "profile",
+      "email",
+      "offline_access",
+      "api://11111111-0000-4000-8000-000000000526/access_as_user",
+      "api://22222222-0000-4000-8000-000000000526/access_as_user",
+      "api://33333333-0000-4000-8000-000000000526/access_as_user",
+      "api://44444444-0000-4000-8000-000000000526/access_as_user"
+    ],
+    "AccessTokenLifetime": 3600,
+    "IdentityTokenLifetime": 3600
+  },
+  {
+    "ClientId": "geoassets-e2e",
+    "ClientName": "GeoAssets E2E / k6 (password grant, test only)",
+    "ClientSecrets": [
+      "geoassets-e2e-secret"
+    ],
+    "AllowedGrantTypes": [
+      "password"
+    ],
+    "AllowedScopes": [
+      "openid",
+      "profile",
+      "email",
+      "api://11111111-0000-4000-8000-000000000526/access_as_user",
+      "api://22222222-0000-4000-8000-000000000526/access_as_user",
+      "api://33333333-0000-4000-8000-000000000526/access_as_user",
+      "api://44444444-0000-4000-8000-000000000526/access_as_user"
+    ],
+    "AccessTokenLifetime": 3600,
+    "ClientClaimsPrefix": "",
+    "AlwaysSendClientClaims": true,
+    "Claims": [
+      {
+        "Type": "azp",
+        "Value": "55555555-0000-4000-8000-000000000526",
+        "ValueType": "string"
+      }
+    ]
+  },
+  {
+    "ClientId": "a6000000-0000-4000-8000-000000000526",
+    "ClientName": "GeoAssets Service Caller (client credentials, test only)",
+    "ClientSecrets": [
+      "geoassets-service-caller-secret"
+    ],
+    "AllowedGrantTypes": [
+      "client_credentials"
+    ],
+    "AllowedScopes": [
+      "api://11111111-0000-4000-8000-000000000526/.default"
+    ],
+    "AccessTokenLifetime": 3600,
+    "ClientClaimsPrefix": "",
+    "AlwaysSendClientClaims": true,
+    "Claims": [
+      {
+        "Type": "oid",
+        "Value": "a6000000-0000-4000-8000-000000000526",
+        "ValueType": "string"
+      },
+      {
+        "Type": "tid",
+        "Value": "e2e00000-0000-4000-8000-000000000531",
+        "ValueType": "string"
+      },
+      {
+        "Type": "ver",
+        "Value": "2.0",
+        "ValueType": "string"
+      },
+      {
+        "Type": "idtyp",
+        "Value": "app",
+        "ValueType": "string"
+      },
+      {
+        "Type": "azp",
+        "Value": "a6000000-0000-4000-8000-000000000526",
+        "ValueType": "string"
+      },
+      {
+        "Type": "roles",
+        "Value": "GeoAssets.ServiceCaller",
+        "ValueType": "string"
+      }
+    ]
+  }
+]

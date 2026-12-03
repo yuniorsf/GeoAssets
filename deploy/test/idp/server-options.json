@@ -1,0 +1,11 @@
+{
+  "IssuerUri": "https://localhost:18085/e2e00000-0000-4000-8000-000000000531/v2.0",
+  "AccessTokenJwtType": "JWT",
+  "Discovery": {
+    "ShowKeySet": true
+  },
+  "Authentication": {
+    "CookieSameSiteMode": "Lax",
+    "CheckSessionCookieSameSiteMode": "Lax"
+  }
+}
