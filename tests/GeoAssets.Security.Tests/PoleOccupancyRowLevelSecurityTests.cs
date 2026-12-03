@@ -15,6 +15,7 @@ namespace GeoAssets.Security.Tests;
 /// </summary>
 [Trait("Category", "Integration")]
 [Trait("SubCategory", "Postgres")]
+[Collection(SecurityTestContainerFixture.SharedDatabaseCollection)]
 public sealed class PoleOccupancyRowLevelSecurityTests
 {
     private static readonly Guid Owner = Guid.Parse("d1d1d1d1-0000-0000-0000-000000000001");

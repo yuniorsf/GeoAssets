@@ -15,8 +15,7 @@ internal static class MoveTool
     /// <summary>The kernel and target databases for a test: migrated, the kernel seeded with <see cref="KernelSeed"/>.</summary>
     public static async Task<(string Kernel, string Target)> SeededPairAsync()
     {
-        var kernel = await MoveDatabases.CreateKernelAsync().ConfigureAwait(false);
-        var target = await MoveDatabases.CreateTargetAsync().ConfigureAwait(false);
+        var (kernel, target) = await MoveDatabases.CreatePairAsync().ConfigureAwait(false);
         await KernelSeed.ApplyAsync(kernel).ConfigureAwait(false);
         return (kernel, target);
     }

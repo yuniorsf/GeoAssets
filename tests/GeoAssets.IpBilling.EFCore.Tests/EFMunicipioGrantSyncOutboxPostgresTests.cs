@@ -36,7 +36,7 @@ public sealed class EFMunicipioGrantSyncOutboxPostgresTests
     [Fact]
     public async Task Lifecycle_ClaimRetryClaimComplete_ShowsPendingThenSynced_WithUtcTimes()
     {
-        await using var db = await IpBillingPostgres.NewContextOnNewDatabaseAsync();
+        await using var db = await IpBillingPostgres.NewContextOnMigratedDatabaseAsync();
         await db.Database.MigrateAsync();
         var time = NewClock();
         var outbox = new EFMunicipioGrantSyncOutbox(db, time);
@@ -67,15 +67,15 @@ public sealed class EFMunicipioGrantSyncOutboxPostgresTests
     [Fact]
     public async Task ClaimDue_TwoConcurrentClaimers_NeverClaimTheSameRequest()
     {
-        var database = IpBillingPostgres.NewDatabaseName();
-        await using var seed = await IpBillingPostgres.NewContextAsync(database);
+        var database = await IpBillingPostgres.NewMigratedDatabaseAsync();
+        await using var seed = IpBillingPostgres.NewContext(database);
         await seed.Database.MigrateAsync();
         var time = NewClock();
         const int municipios = 30;
         for (var i = 0; i < municipios; i++) await QueueAsync(seed, time, Sync(Guid.NewGuid()));
 
-        await using var dbA = await IpBillingPostgres.NewContextAsync(database);
-        await using var dbB = await IpBillingPostgres.NewContextAsync(database);
+        await using var dbA = IpBillingPostgres.NewContext(database);
+        await using var dbB = IpBillingPostgres.NewContext(database);
         var outboxA = new EFMunicipioGrantSyncOutbox(dbA, time);
         var outboxB = new EFMunicipioGrantSyncOutbox(dbB, time);
 
@@ -91,7 +91,7 @@ public sealed class EFMunicipioGrantSyncOutboxPostgresTests
     [Fact]
     public async Task ExpiredLease_IsTakenOver_AndTheStaleHoldersOutcomeIsIgnored()
     {
-        await using var db = await IpBillingPostgres.NewContextOnNewDatabaseAsync();
+        await using var db = await IpBillingPostgres.NewContextOnMigratedDatabaseAsync();
         await db.Database.MigrateAsync();
         var time = NewClock();
         var outbox = new EFMunicipioGrantSyncOutbox(db, time);
@@ -109,7 +109,7 @@ public sealed class EFMunicipioGrantSyncOutboxPostgresTests
     [Fact]
     public async Task MarkFailed_FreesTheNextRequestOfTheMunicipio_AndLaterOnesStayBehindUnfinishedOnes()
     {
-        await using var db = await IpBillingPostgres.NewContextOnNewDatabaseAsync();
+        await using var db = await IpBillingPostgres.NewContextOnMigratedDatabaseAsync();
         await db.Database.MigrateAsync();
         var time = NewClock();
         var outbox = new EFMunicipioGrantSyncOutbox(db, time);
@@ -126,7 +126,7 @@ public sealed class EFMunicipioGrantSyncOutboxPostgresTests
     [Fact]
     public async Task Enqueue_RollsBackWithAFailedMunicipioSave()
     {
-        await using var db = await IpBillingPostgres.NewContextOnNewDatabaseAsync();
+        await using var db = await IpBillingPostgres.NewContextOnMigratedDatabaseAsync();
         await db.Database.MigrateAsync();
         var time = NewClock();
         var repo = new EFMunicipioRepository(db);
@@ -147,7 +147,7 @@ public sealed class EFMunicipioGrantSyncOutboxPostgresTests
     [Fact]
     public async Task Status_IsReadForMoreThanOneBatchOfMunicipios()
     {
-        await using var db = await IpBillingPostgres.NewContextOnNewDatabaseAsync();
+        await using var db = await IpBillingPostgres.NewContextOnMigratedDatabaseAsync();
         await db.Database.MigrateAsync();
         var time = NewClock();
         var repo = new EFMunicipioRepository(db);

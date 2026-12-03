@@ -229,10 +229,7 @@ public sealed class OrderTargetSelectionEndToEndTests
 
         public static async Task<TestApp> StartAsync()
         {
-            var connectionString = new NpgsqlConnectionStringBuilder(await SecurityTestContainerFixture.EnsureStartedAsync())
-            {
-                Database = $"target_selection_e2e_{Guid.NewGuid():N}",
-            }.ConnectionString;
+            var connectionString = await SecurityTestContainerFixture.CreateDatabaseAsync("target_selection_e2e", SecurityTestContainerFixture.KernelSchema);
 
             await using (var geoAssets = new GeoAssetsDbContext(SecurityTestContainerFixture.BuildGeoAssetsOptions(connectionString)))
                 await geoAssets.Database.MigrateAsync();

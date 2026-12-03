@@ -135,10 +135,7 @@ public sealed class SharedUseDispatchOnMigratedSchemaTests
     /// </summary>
     private static async Task<ServiceProvider> HostAsync()
     {
-        var connectionString = new NpgsqlConnectionStringBuilder(await SecurityTestContainerFixture.EnsureStartedAsync())
-        {
-            Database = $"shared_use_dispatch_{Guid.NewGuid():N}",
-        }.ConnectionString;
+        var connectionString = await SecurityTestContainerFixture.CreateDatabaseAsync("shared_use_dispatch", SecurityTestContainerFixture.ServiceOrderWithNeutralOperatorSchema);
 
         await using (var identity = new GeoIdentityDbContext(SecurityTestContainerFixture.BuildGeoIdentityOptions(connectionString)))
             await identity.Database.MigrateAsync();

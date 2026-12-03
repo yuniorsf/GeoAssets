@@ -1,18 +1,18 @@
 using GeoAssets.Core.Interfaces;
+using GeoAssets.FieldService.Persistence;
+using GeoAssets.NeutralOperator.Persistence;
+using GeoAssets.Testing.Postgres;
 using GeoAssets.Workflow.Persistence;
 using GeoAssets.Workflow.Persistence.Entities;
 using Microsoft.EntityFrameworkCore;
-using Npgsql;
-using Testcontainers.PostgreSql;
 
 namespace GeoAssets.Workflow.EFCore.Tests;
 
 /// <summary>
-/// One real PostgreSQL container for the service-order-target suites (XD01-306), started lazily
-/// and shared through a static — the same pattern, and for the same CA1515 reason, as
-/// <see cref="ServiceOrdersRowLevelSecurityPolicyTests"/>. Each test class asks for its own
-/// database, so classes xUnit runs in parallel never see each other's rows; the container is
-/// torn down with the test process.
+/// The databases of the service-order-target suites (XD01-306): one per test class, so classes xUnit runs in parallel never
+/// see each other's rows, each a copy (XD01-525) of <see cref="Schema"/> on the shared PostGIS server
+/// (<see cref="SharedPostgis"/>) — the same CA1515 reason as <see cref="ServiceOrdersRowLevelSecurityPolicyTests"/> keeps this
+/// a static rather than an <c>ICollectionFixture</c>.
 ///
 /// The kernel schema comes from <c>EnsureCreatedAsync</c> (this project has no reference to the hosts
 /// that carry the kernel migrations), i.e. straight from the EF model — including the PostgreSQL-only
@@ -22,50 +22,36 @@ namespace GeoAssets.Workflow.EFCore.Tests;
 /// </summary>
 internal static class PostgresTargetStoreDatabase
 {
-    private static readonly SemaphoreSlim StartLock = new(1, 1);
-    private static readonly Dictionary<string, string> ConnectionStrings = new(StringComparer.Ordinal);
-    private static PostgreSqlContainer? _container;
+    /// <summary>The kernel schema from the model, then the NeutralOperator and FieldService chains over it.</summary>
+    public static readonly DatabaseTemplate Schema = new("workflow-target-store", async connectionString =>
+    {
+        await using var db = NewContext(connectionString);
+        await db.Database.EnsureCreatedAsync();
 
-    /// <summary>Returns the connection string of <paramref name="databaseName"/>, creating container and schema on first use.</summary>
+        // The NeutralOperator vertical's tables (XD01-380) come from its own migration chain, on the kernel schema.
+        await using var neutralOperator = NeutralOperatorTestContext.Over(db);
+        await neutralOperator.Database.MigrateAsync();
+
+        // So do the FieldService vertical's (XD01-381): its own chain, on the kernel schema, adding the foreign keys to
+        // the kernel's orders that its model does not map.
+        await using var fieldService = FieldServiceTestContext.Over(db);
+        await fieldService.Database.MigrateAsync();
+    }, typeof(ServiceOrderDbContext), typeof(NeutralOperatorDbContext), typeof(FieldServiceDbContext));
+
+    private static readonly SemaphoreSlim StartLock = new(1, 1);
+    private static readonly Dictionary<string, (string ConnectionString, DatabaseReset Reset)> Databases = new(StringComparer.Ordinal);
+
+    /// <summary>Returns the connection string of the class database <paramref name="databaseName"/>, creating it on first use.</summary>
     public static async Task<string> EnsureCreatedAsync(string databaseName)
     {
         await StartLock.WaitAsync();
         try
         {
-            if (ConnectionStrings.TryGetValue(databaseName, out var existing)) return existing;
+            if (Databases.TryGetValue(databaseName, out var existing)) return existing.ConnectionString;
 
-            if (_container is null)
-            {
-                var container = new PostgreSqlBuilder("postgres:16")
-                    .WithDatabase("geoassets_target_store_test")
-                    .WithUsername("geoassets")
-                    .WithPassword("geoassets")
-                    .Build();
-                await container.StartAsync();
-                _container = container;
-            }
-
-            var connectionString = new NpgsqlConnectionStringBuilder(_container.GetConnectionString())
-            {
-                Database = databaseName,
-            }.ConnectionString;
-
-            await using (var db = NewContext(connectionString))
-            {
-                await db.Database.EnsureCreatedAsync();
-
-                // The NeutralOperator vertical's tables (XD01-380) come from its own migration chain, on the kernel schema.
-                await using var neutralOperator = NeutralOperatorTestContext.Over(db);
-                await neutralOperator.Database.MigrateAsync();
-
-                // So do the FieldService vertical's (XD01-381): its own chain, on the kernel schema, adding the foreign keys to
-                // the kernel's orders that its model does not map.
-                await using var fieldService = FieldServiceTestContext.Over(db);
-                await fieldService.Database.MigrateAsync();
-            }
-
-            ConnectionStrings[databaseName] = connectionString;
-            return connectionString;
+            var database = await (await SharedPostgis.GetServerAsync()).CreateDatabaseAsync(databaseName, Schema);
+            Databases[databaseName] = (database.ConnectionString, await DatabaseReset.CreateAsync(database.ConnectionString));
+            return database.ConnectionString;
         }
         finally
         {
@@ -79,11 +65,21 @@ internal static class PostgresTargetStoreDatabase
             new DbContextOptionsBuilder<ServiceOrderDbContext>().UseNpgsql(connectionString).Options,
             tenantContext);
 
-    /// <summary>Empties every order (and, by cascade, every target) of the database.</summary>
+    /// <summary>Empties what the class's earlier tests wrote to its database (Respawn, XD01-525) — every order and target included.</summary>
     public static async Task ClearAsync(string connectionString)
     {
-        await using var db = NewContext(connectionString);
-        await db.Database.ExecuteSqlRawAsync("""TRUNCATE TABLE "ServiceOrders" CASCADE;""");
+        DatabaseReset reset;
+        await StartLock.WaitAsync();
+        try
+        {
+            reset = Databases.Values.Single(d => string.Equals(d.ConnectionString, connectionString, StringComparison.Ordinal)).Reset;
+        }
+        finally
+        {
+            StartLock.Release();
+        }
+
+        await reset.ResetAsync();
     }
 
     /// <summary>

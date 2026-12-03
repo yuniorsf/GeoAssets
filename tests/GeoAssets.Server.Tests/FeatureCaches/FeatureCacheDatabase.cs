@@ -10,8 +10,8 @@ using Npgsql;
 namespace GeoAssets.Server.Tests.FeatureCaches;
 
 /// <summary>
-/// The GeoAssets databases of the XD01-508 replica tests: an empty database on the shared PostGIS Testcontainer
-/// (<see cref="OrganizationGrantsPostgres"/>) migrated by the production chain — <c>LISTEN</c>/<c>NOTIFY</c> is per
+/// The GeoAssets databases of the XD01-508 replica tests: a database of its own on the shared PostGIS server
+/// (<see cref="OrganizationGrantsPostgres"/>) copied from the production chain's template — <c>LISTEN</c>/<c>NOTIFY</c> is per
 /// database, so no other test hears its announcements — and the seeding, direct SQL and feature helpers its tests share.
 /// Seeding and direct SQL announce nothing.
 /// </summary>
@@ -21,7 +21,7 @@ internal static class FeatureCacheDatabase
 
     public static async Task<string> CreateAsync()
     {
-        var connectionString = await OrganizationGrantsPostgres.CreateDatabaseAsync();
+        var connectionString = await OrganizationGrantsPostgres.CreateGeoAssetsDatabaseAsync();
         await using var db = new GeoAssetsDbContext(Options(connectionString));
         await db.Database.MigrateAsync();
         return connectionString;

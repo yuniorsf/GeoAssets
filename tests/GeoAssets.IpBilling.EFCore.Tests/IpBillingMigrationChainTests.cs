@@ -1,10 +1,9 @@
 using FluentAssertions;
 using GeoAssets.IpBilling.Persistence;
+using GeoAssets.Testing.Postgres;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
-using Npgsql;
-using Testcontainers.PostgreSql;
 using Xunit;
 
 namespace GeoAssets.IpBilling.EFCore.Tests;
@@ -20,11 +19,9 @@ namespace GeoAssets.IpBilling.EFCore.Tests;
 /// Nothing here names a specific migration: the chain is whatever
 /// <c>Database.GetMigrations()</c> discovers, so migrations added later are covered automatically.
 ///
-/// One Postgres container is shared across all facts via a static, lazily-started instance (same
-/// pattern, and same reasoning, as <c>ServiceOrdersRowLevelSecurityPolicyTests</c> in
-/// GeoAssets.Workflow.EFCore.Tests); each fact migrates its own, freshly-named database inside
-/// it, so facts never observe each other's schema. The container is intentionally never
-/// disposed — it's torn down with the test process.
+/// The facts share the test process's PostGIS server (XD01-525, <see cref="SharedPostgis"/>); each fact migrates its own,
+/// freshly-named database on it — never a template copy, since the chain itself is under test — so facts never observe
+/// each other's schema.
 /// </summary>
 [Trait("Category", "Integration")]
 [Trait("SubCategory", "Postgres")]
@@ -53,8 +50,6 @@ public class IpBillingMigrationChainTests
           AND table_name <> '__EFMigrationsHistory'
         """;
 
-    private static readonly SemaphoreSlim StartLock = new(1, 1);
-    private static PostgreSqlContainer? _container;
 
     [Fact]
     public async Task MigrateAsync_OnEmptyPostgres_AppliesEveryMigrationInTheChain()
@@ -114,38 +109,10 @@ public class IpBillingMigrationChainTests
     /// </summary>
     private static async Task<IpBillingDbContext> NewContextOnEmptyDatabaseAsync()
     {
-        var container = await EnsureContainerAsync();
-        var connectionString = new NpgsqlConnectionStringBuilder(container.GetConnectionString())
-        {
-            Database = $"ipbilling_chain_{Guid.NewGuid():N}",
-        }.ConnectionString;
-
+        var server = await SharedPostgis.GetServerAsync();
         var options = new DbContextOptionsBuilder<IpBillingDbContext>()
-            .UseNpgsql(connectionString, npgsql => npgsql.MigrationsAssembly(MigrationsAssemblyName))
+            .UseNpgsql(server.ConnectionStringFor(PostgisServer.NewDatabaseName("ipbilling_chain")), npgsql => npgsql.MigrationsAssembly(MigrationsAssemblyName))
             .Options;
         return new IpBillingDbContext(options);
-    }
-
-    private static async Task<PostgreSqlContainer> EnsureContainerAsync()
-    {
-        await StartLock.WaitAsync();
-        try
-        {
-            if (_container is not null) return _container;
-
-            var container = new PostgreSqlBuilder("postgres:16")
-                .WithDatabase("geoassets_ipbilling_test")
-                .WithUsername("geoassets")
-                .WithPassword("geoassets")
-                .Build();
-            await container.StartAsync();
-
-            _container = container;
-            return _container;
-        }
-        finally
-        {
-            StartLock.Release();
-        }
     }
 }

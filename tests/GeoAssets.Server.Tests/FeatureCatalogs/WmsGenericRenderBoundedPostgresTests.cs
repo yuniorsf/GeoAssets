@@ -56,7 +56,7 @@ public sealed class WmsGenericRenderBoundedPostgresTests : IAsyncLifetime
             if (_seeded is { } seeded) return seeded;
 
             var org = Guid.NewGuid();
-            var connectionString = await OrganizationGrantsPostgres.CreateDatabaseAsync();
+            var connectionString = await OrganizationGrantsPostgres.CreateGeoAssetsDatabaseAsync();
             await using (var db = new GeoAssetsDbContext(Options(connectionString).Options))
                 await db.Database.MigrateAsync();
 

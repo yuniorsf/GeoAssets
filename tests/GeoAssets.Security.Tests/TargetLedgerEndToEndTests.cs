@@ -101,10 +101,7 @@ public sealed class TargetLedgerEndToEndTests
 
         public static async Task<LedgerHost> StartAsync(bool connectAsRole = true)
         {
-            var ownerConnectionString = new NpgsqlConnectionStringBuilder(await SecurityTestContainerFixture.EnsureStartedAsync())
-            {
-                Database = $"target_ledger_e2e_{Guid.NewGuid():N}",
-            }.ConnectionString;
+            var ownerConnectionString = await SecurityTestContainerFixture.CreateDatabaseAsync("target_ledger_e2e", SecurityTestContainerFixture.ServiceOrderSchema);
 
             await using (var identity = new GeoIdentityDbContext(SecurityTestContainerFixture.BuildGeoIdentityOptions(ownerConnectionString)))
                 await identity.Database.MigrateAsync();

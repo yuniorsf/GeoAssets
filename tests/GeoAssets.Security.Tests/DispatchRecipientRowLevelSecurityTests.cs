@@ -337,10 +337,7 @@ public sealed class DispatchRecipientRowLevelSecurityTests
         {
             if (_databaseConnectionString is not null) return _databaseConnectionString;
 
-            var connectionString = new NpgsqlConnectionStringBuilder(await SecurityTestContainerFixture.EnsureStartedAsync())
-            {
-                Database = "dispatch_recipient_rls",
-            }.ConnectionString;
+            var connectionString = await SecurityTestContainerFixture.CreateDatabaseAsync("dispatch_recipient_rls", SecurityTestContainerFixture.ServiceOrderSchema);
 
             await using (var identity = new GeoIdentityDbContext(SecurityTestContainerFixture.BuildGeoIdentityOptions(connectionString)))
                 await identity.Database.MigrateAsync();

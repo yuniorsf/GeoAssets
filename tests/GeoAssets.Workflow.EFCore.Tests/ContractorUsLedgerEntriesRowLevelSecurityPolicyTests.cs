@@ -2,8 +2,8 @@ using FluentAssertions;
 using GeoAssets.FieldService.Persistence;
 using GeoAssets.Workflow.Persistence;
 using Microsoft.EntityFrameworkCore;
+using GeoAssets.Testing.Postgres;
 using Npgsql;
-using Testcontainers.PostgreSql;
 using Xunit;
 
 namespace GeoAssets.Workflow.EFCore.Tests;
@@ -31,8 +31,8 @@ public sealed class ContractorUsLedgerEntriesRowLevelSecurityPolicyTests : IAsyn
     private static readonly Guid ContractorB = Guid.Parse("99999999-9999-9999-9999-999999999999");
 
     private static readonly SemaphoreSlim StartLock = new(1, 1);
-    private static PostgreSqlContainer? _container;
     private static string? _connectionString;
+    private static DatabaseReset? _reset;
 
     private static async Task<string> EnsureContainerAsync()
     {
@@ -41,14 +41,11 @@ public sealed class ContractorUsLedgerEntriesRowLevelSecurityPolicyTests : IAsyn
         {
             if (_connectionString is not null) return _connectionString;
 
-            _container = new PostgreSqlBuilder("postgres:16")
-                .WithDatabase("geoassets_workflow_test")
-                .WithUsername("geoassets")
-                .WithPassword("geoassets")
-                .Build();
-            await _container.StartAsync();
+            // XD01-525: a database of its own on the shared PostGIS server.
+            var database = await (await SharedPostgis.GetServerAsync()).CreateDatabaseAsync("contractor_us_ledger_rls");
+            var connectionString = database.ConnectionString;
 
-            await using var db = new ServiceOrderDbContext(CreateOptions(_container.GetConnectionString()));
+            await using var db = new ServiceOrderDbContext(CreateOptions(connectionString));
 
             // EnsureCreatedAsync (not MigrateAsync) for the kernel — same reasoning as
             // ServiceOrdersRowLevelSecurityPolicyTests: this test project has no
@@ -58,7 +55,7 @@ public sealed class ContractorUsLedgerEntriesRowLevelSecurityPolicyTests : IAsyn
 
             // XD01-381: the table now lives in the FieldService context (schema field_service) and the policy is the
             // one its real baseline migration (AdoptFieldServiceTables) creates — migrated here, not copied.
-            await using var fieldService = new FieldServiceDbContext(CreateFieldServiceOptions(_container.GetConnectionString()));
+            await using var fieldService = new FieldServiceDbContext(CreateFieldServiceOptions(connectionString));
             await fieldService.Database.MigrateAsync();
 
             await db.Database.ExecuteSqlRawAsync(
@@ -74,7 +71,9 @@ public sealed class ContractorUsLedgerEntriesRowLevelSecurityPolicyTests : IAsyn
                 GRANT SELECT, INSERT, UPDATE, DELETE ON field_service."ContractorUsLedgerEntries" TO {ScopedRole};
                 """);
 
-            _connectionString = _container.GetConnectionString();
+            // Every fact starts from this state: Respawn empties what the previous one wrote (XD01-525).
+            _reset = await DatabaseReset.CreateAsync(connectionString);
+            _connectionString = connectionString;
             return _connectionString;
         }
         finally
@@ -103,8 +102,8 @@ public sealed class ContractorUsLedgerEntriesRowLevelSecurityPolicyTests : IAsyn
 
     private static async Task ClearAsync()
     {
-        await using var db = new FieldServiceDbContext(CreateFieldServiceOptions(await EnsureContainerAsync()));
-        await db.Database.ExecuteSqlRawAsync("""TRUNCATE TABLE field_service."ContractorUsLedgerEntries" CASCADE;""");
+        await EnsureContainerAsync();
+        await _reset!.ResetAsync();
     }
 
     private static async Task SeedLedgerEntryAsync(Guid id, Guid organizationId)

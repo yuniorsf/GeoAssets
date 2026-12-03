@@ -18,7 +18,7 @@
     <!-- The end-to-end tests (XD01-384) run the NeutralOperator host over a Testcontainers Postgres behind the gateway, with the
          support code of GeoAssets.NeutralOperator.Server.Tests linked in. -->
     <PackageReference Include="Microsoft.EntityFrameworkCore" Version="10.0.7" />
-    <PackageReference Include="Testcontainers.PostgreSql" Version="4.14.0" />
+    <ProjectReference Include="..\GeoAssets.Testing.Postgres\GeoAssets.Testing.Postgres.csproj" />
     <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" Version="10.9.0" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.12.0" />
     <PackageReference Include="xunit" Version="2.9.3" />

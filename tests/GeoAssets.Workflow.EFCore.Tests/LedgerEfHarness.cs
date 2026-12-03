@@ -74,13 +74,8 @@ internal sealed class LedgerEfHarness : IAsyncDisposable
         return new LedgerEfHarness(connectionString, organization, catalog, descriptors, orderTypes ?? new OrderTypeRegistry(), decorateOutbox);
     }
 
-    /// <summary>Empties the ledger, the outbox, the inbox and every order of the database.</summary>
-    public static async Task ClearAsync(string connectionString)
-    {
-        await using var db = PostgresTargetStoreDatabase.NewContext(connectionString);
-        await db.Database.ExecuteSqlRawAsync(
-            """TRUNCATE TABLE "ServiceOrderTargets", "WorkflowOutboxMessages", "WorkflowInboxProcessedMessages", "ServiceOrders" CASCADE;""");
-    }
+    /// <summary>Empties the ledger, the outbox, the inbox and every order of the database (Respawn, XD01-525).</summary>
+    public static Task ClearAsync(string connectionString) => PostgresTargetStoreDatabase.ClearAsync(connectionString);
 
     /// <summary>A descriptor of <paramref name="orderTypeId"/> with a target policy of the given exclusivity.</summary>
     public static OrderTypeDescriptor Descriptor(string verticalId, string orderTypeId, OrderTargetExclusivity exclusivity, params string[] terminalStatuses) => new()
