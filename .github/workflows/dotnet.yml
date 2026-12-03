@@ -11,6 +11,51 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  protobuf-contracts:
+    # XD01-559: the cross-host Protobuf contracts (Protos/buf.yaml, WIRE_JSON) must stay compatible with the consumers
+    # built from the commit before — a PR against develop's tip, a push against its first parent. No Docker, no .NET.
+    name: Protobuf contracts (buf lint & breaking)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    env:
+      BUF_VERSION: '1.75.0'
+      BUF_SHA256: fad1e38d6909bbb583a4da81d8c02a01046e2cd663bde7e337dd24277393764b # buf-Linux-x86_64 in the release's sha256.txt
+      PROTOS: workflow/GeoAssets.Workflow.Messaging.Protobuf/Protos
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+
+      - name: Install buf (pinned release binary, SHA-256 verified)
+        run: |
+          mkdir -p "$RUNNER_TEMP/buf/bin"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/buf/bin/buf" \
+            "https://github.com/bufbuild/buf/releases/download/v${BUF_VERSION}/buf-Linux-x86_64"
+          echo "${BUF_SHA256}  $RUNNER_TEMP/buf/bin/buf" | sha256sum --check --strict -
+          chmod +x "$RUNNER_TEMP/buf/bin/buf"
+          echo "$RUNNER_TEMP/buf/bin" >> "$GITHUB_PATH"
+
+      - name: buf lint
+        run: |
+          buf --version
+          buf lint "$PROTOS" --error-format github-actions
+
+      - name: buf breaking (pull request — against origin/develop)
+        if: github.event_name == 'pull_request'
+        run: |
+          git fetch --no-tags --depth=1 origin +refs/heads/develop:refs/remotes/origin/develop
+          buf breaking "$PROTOS" --error-format github-actions \
+            --against ".git#ref=refs/remotes/origin/develop,subdir=${PROTOS}"
+
+      - name: buf breaking (push — against the previous commit)
+        if: github.event_name == 'push'
+        run: |
+          buf breaking "$PROTOS" --error-format github-actions \
+            --against ".git#ref=HEAD~1,subdir=${PROTOS}"
+
   build-and-test:
     name: Build, Oracle & Unit Tests
     runs-on: ubuntu-latest
