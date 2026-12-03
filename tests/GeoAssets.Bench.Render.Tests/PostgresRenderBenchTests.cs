@@ -18,6 +18,8 @@ namespace GeoAssets.Bench.Render.Tests;
 /// serialized by the endpoint answers (XD01-430) — so a change to the provider's read that the bench does not follow fails here.
 /// One class: the tests share (and one re-seeds) the same table.
 /// </summary>
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "Postgres")]
 public sealed class PostgresRenderBenchTests : IAsyncLifetime
 {
     private static readonly JsonSerializerOptions ReportJson = new() { WriteIndented = true };

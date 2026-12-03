@@ -21,6 +21,8 @@ namespace GeoAssets.Provider.PostgreSQL.Tests;
 /// default in-memory <see cref="AssetProviderSpatialQuery"/> on the same seeded data.
 /// </summary>
 [Collection(PostgresCollection.Name)]
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "Postgres")]
 public sealed class PostgresAssetSpatialQueryTests(PostgresContainerFixture fixture) : IAsyncLifetime
 {
     private const string AppRole = "geoassets_app";

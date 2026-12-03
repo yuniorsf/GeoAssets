@@ -26,6 +26,8 @@ namespace GeoAssets.Workflow.EFCore.Tests;
 /// than suppressing either rule). The container is intentionally never disposed — it's torn
 /// down with the test process, same as any other test-only Testcontainers resource.
 /// </summary>
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "Postgres")]
 public sealed class ServiceOrdersRowLevelSecurityPolicyTests : IAsyncLifetime
 {
     private const string ScopedRole = "service_order_scoped_role";

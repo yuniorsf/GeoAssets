@@ -52,6 +52,8 @@ public sealed class KernelWithoutIpBillingBridgeTests
     // ── the default composition ───────────────────────────────────────────────────────────────────────────────────
 
     [Fact]
+    [Trait("Category", "Integration")]
+    [Trait("SubCategory", "Postgres")]
     public async Task TheDefaultHost_ListsOnlyPostgresSpatial()
     {
         var services = await ServerHostFixture.GetServicesAsync();
@@ -60,6 +62,8 @@ public sealed class KernelWithoutIpBillingBridgeTests
     }
 
     [Fact]
+    [Trait("Category", "Integration")]
+    [Trait("SubCategory", "Postgres")]
     public async Task TheDefaultHost_MapsNoMunicipioGrantRoute_NorAnythingOfIpBilling()
     {
         var routes = Routes(await ServerHostFixture.GetServicesAsync());
@@ -69,6 +73,8 @@ public sealed class KernelWithoutIpBillingBridgeTests
     }
 
     [Fact]
+    [Trait("Category", "Integration")]
+    [Trait("SubCategory", "Postgres")]
     public async Task TheDefaultHost_RegistersNoIpBillingPermissionContributor()
     {
         var services = await ServerHostFixture.GetServicesAsync();
@@ -78,6 +84,8 @@ public sealed class KernelWithoutIpBillingBridgeTests
     }
 
     [Fact]
+    [Trait("Category", "Integration")]
+    [Trait("SubCategory", "Postgres")]
     public async Task TheDefaultHost_SeedsNoIpBillingPermission_TheVerticalPublishesThemItself()
     {
         var services = await ServerHostFixture.GetServicesAsync();
@@ -89,6 +97,8 @@ public sealed class KernelWithoutIpBillingBridgeTests
     }
 
     [Fact]
+    [Trait("Category", "Integration")]
+    [Trait("SubCategory", "Postgres")]
     public async Task TheDefaultHost_RegistersNoSlaGuardService()
     {
         var services = await ServerHostFixture.GetServicesAsync();
@@ -108,6 +118,8 @@ public sealed class KernelWithoutIpBillingBridgeTests
     [Theory]
     [InlineData("postgres-spatial", "ip-billing-bridge")]
     [InlineData("ip-billing-bridge")]
+    [Trait("Category", "Integration")]
+    [Trait("SubCategory", "Postgres")]
     public async Task ListingTheRetiredIpBillingBridge_FailsTheStartup_NamingTheKnownIds(params string[] modules)
     {
         await using var factory = await ServerHostFixture.CreateUnstartedFactoryAsync(modules);
@@ -122,6 +134,8 @@ public sealed class KernelWithoutIpBillingBridgeTests
     }
 
     [Fact]
+    [Trait("Category", "Integration")]
+    [Trait("SubCategory", "Postgres")]
     public async Task ListingTheRetiredId_EvenNextToValidOnes_NeverStartsTheHostPartly()
     {
         await using var factory = await ServerHostFixture.CreateUnstartedFactoryAsync("postgres-spatial", "neutral-operator", "ip-billing-bridge");
@@ -134,6 +148,8 @@ public sealed class KernelWithoutIpBillingBridgeTests
     // ── the kernel-only boot (every module entry blank) ───────────────────────────────────────────────────────────
 
     [Fact]
+    [Trait("Category", "Integration")]
+    [Trait("SubCategory", "Postgres")]
     public async Task KernelOnly_StillBoots_WithNoModule_AndNoIpBillingContributor()
     {
         var factory = await ServerHostFixture.GetKernelOnlyFactoryAsync();
@@ -147,6 +163,8 @@ public sealed class KernelWithoutIpBillingBridgeTests
     [InlineData("/api/identity/municipio-grants/sync")]
     [InlineData("/api/identity/municipio-grants/revoke")]
     [InlineData("/api/ip-billing/municipio-grants/sync")]
+    [Trait("Category", "Integration")]
+    [Trait("SubCategory", "Postgres")]
     public async Task KernelOnly_TheMunicipioGrantPaths_AreNotServed(string path)
     {
         var factory = await ServerHostFixture.GetKernelOnlyFactoryAsync();
@@ -158,6 +176,8 @@ public sealed class KernelWithoutIpBillingBridgeTests
     }
 
     [Fact]
+    [Trait("Category", "Integration")]
+    [Trait("SubCategory", "Postgres")]
     public async Task KernelOnly_TheGenericGrantApi_IsServiceCallerOnly_AUserTokenGets403()
     {
         // The kernel-only host authenticates every request as a signed-in user whose authorization service permits everything — so a
@@ -188,6 +208,8 @@ public sealed class KernelWithoutIpBillingBridgeTests
     }
 
     [Fact]
+    [Trait("Category", "Integration")]
+    [Trait("SubCategory", "Postgres")]
     public async Task TheDefaultHost_ServesTheGenericGrantRoutes_AsTheSnapshotHasThem()
     {
         var actual = Routes(await ServerHostFixture.GetServicesAsync());

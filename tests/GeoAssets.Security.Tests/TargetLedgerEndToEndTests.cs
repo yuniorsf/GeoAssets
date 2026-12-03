@@ -45,6 +45,8 @@ namespace GeoAssets.Security.Tests;
 /// ledger rows visible is the <see cref="TenantOrganizationScope"/> the service enters before it touches the store.
 /// Each fact gets a database of its own.
 /// </summary>
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "ServiceOrder")]
 public sealed class TargetLedgerEndToEndTests
 {
     private const string RolesHeader = "X-Test-Roles";

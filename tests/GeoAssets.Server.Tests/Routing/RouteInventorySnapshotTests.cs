@@ -12,6 +12,8 @@ namespace GeoAssets.Server.Tests.Routing;
 /// test assembly over the snapshot) and justifies every changed line in the PR body.
 /// </summary>
 [Trait("Category", "RouteInventory")]
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "Postgres")]
 public sealed class RouteInventorySnapshotTests
 {
     private const string SnapshotFile = "route-inventory.txt";

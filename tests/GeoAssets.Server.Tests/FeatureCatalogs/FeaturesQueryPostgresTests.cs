@@ -30,6 +30,8 @@ namespace GeoAssets.Server.Tests.FeatureCatalogs;
 /// <c>take</c>, its page and count SQL both <c>LIMIT</c>ed even without a <c>countLimit</c>, and a client that goes away
 /// cancels the database command.
 /// </summary>
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "Postgres")]
 public sealed class FeaturesQueryPostgresTests : IAsyncLifetime
 {
     private const int Seeded = 12_000;

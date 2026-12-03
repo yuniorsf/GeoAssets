@@ -12,6 +12,8 @@ namespace GeoAssets.NeutralOperator.Server.Tests.Http;
 /// <c>ServiceOrders:SiloSources</c> for the organization that owns it, read back with it, and refused otherwise — 400 for a
 /// source that is not a host name, 422 for one this host does not list, 403 for a silo another organization owns.
 /// </summary>
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "ServiceOrder")]
 public sealed class OrderSourceTests
 {
     private const string Order = "no-source-1";

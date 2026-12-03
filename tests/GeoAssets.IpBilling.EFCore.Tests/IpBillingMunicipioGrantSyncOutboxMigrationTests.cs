@@ -11,6 +11,8 @@ namespace GeoAssets.IpBilling.EFCore.Tests;
 /// PostgreSQL — up, down to the migration before it, up again — and the model snapshot it leaves (the probe: no pending
 /// model changes).
 /// </summary>
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "Postgres")]
 public sealed class IpBillingMunicipioGrantSyncOutboxMigrationTests
 {
     private const string Previous = "20261116143857_IpBillingDistribuidoraKwhPosting";

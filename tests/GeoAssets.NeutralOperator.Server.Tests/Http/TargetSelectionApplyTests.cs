@@ -11,6 +11,8 @@ namespace GeoAssets.NeutralOperator.Server.Tests.Http;
 /// into its own <c>ServiceOrderTargets</c> under the ledger's target ids, idempotently, and records the selection on the order.
 /// A conflict is passed through; an unreachable ledger is a 503.
 /// </summary>
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "ServiceOrder")]
 public sealed class TargetSelectionApplyTests
 {
     private const string Order = "no-apply-1";

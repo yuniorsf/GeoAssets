@@ -18,6 +18,8 @@ namespace GeoAssets.Provider.PostgreSQL.Tests;
 /// or raised. Each test writes as its own organization (the context's query filter), so a load touches only its rows.
 /// </summary>
 [Collection(PostgresCollection.Name)]
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "Postgres")]
 public sealed class PostgresAssetProviderIdentifierTests(PostgresContainerFixture fixture) : IAsyncLifetime
 {
     private static readonly DateTime SeedTime = new(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);

@@ -15,6 +15,8 @@ namespace GeoAssets.Server.Tests.Routing;
 /// and implementing the host's own <see cref="IProviderPlugin"/>.
 /// </summary>
 [Trait("Category", "RouteInventory")]
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "Postgres")]
 public sealed class ProviderPluginDirectoryHostTests
 {
     /// <summary>Where the Server.Tests project packages the fixture plugin (its <c>ProviderPluginsDirectory</c>).</summary>

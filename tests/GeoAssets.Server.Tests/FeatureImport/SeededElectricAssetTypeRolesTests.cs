@@ -8,6 +8,8 @@ using Xunit;
 namespace GeoAssets.Server.Tests.FeatureImport;
 
 [Collection(FeatureImportHost.CollectionName)]
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "Postgres")]
 public sealed class SeededElectricAssetTypeRolesTests
 {
     private static readonly Guid Pole = Guid.Parse("00000000-0000-0000-0000-000000000004");

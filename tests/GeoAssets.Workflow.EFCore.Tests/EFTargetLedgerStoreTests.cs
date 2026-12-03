@@ -11,6 +11,8 @@ using Xunit;
 namespace GeoAssets.Workflow.EFCore.Tests;
 
 /// <summary><see cref="EFTargetLedgerStore"/> (XD01-379) on a real PostgreSQL: the port's contract, member by member.</summary>
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "Postgres")]
 public sealed class EFTargetLedgerStoreTests
 {
     private const string Database = "target_ledger_store";

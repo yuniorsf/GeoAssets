@@ -10,6 +10,8 @@ namespace GeoAssets.NeutralOperator.Server.Tests.Http;
 /// The selection preview (XD01-382, AC2): the order and its authorization are this host's, the selection itself is the kernel's
 /// ledger's — the preview forwards to its reserve route with <c>preview: true</c>, the organization in the body, and writes nothing.
 /// </summary>
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "ServiceOrder")]
 public sealed class TargetSelectionPreviewTests
 {
     private const string Order = "no-preview-1";

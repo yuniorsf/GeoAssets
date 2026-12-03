@@ -12,6 +12,8 @@ namespace GeoAssets.NeutralOperator.Server.Tests.Http;
 /// route is authorized as the approval is, and an order with no pending approval saga has nothing to retry. The saga's own
 /// behaviour is the vertical's, run end to end in <c>GeoAssets.Security.Tests</c>.
 /// </summary>
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "ServiceOrder")]
 public sealed class OccupancySagaRetryTests
 {
     private const string Order = "no-saga-1";

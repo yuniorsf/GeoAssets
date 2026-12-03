@@ -20,6 +20,8 @@ namespace GeoAssets.Server.Tests.FeatureIdentifiers;
 /// touches only that organization's rows.
 /// </summary>
 [Collection(MembershipOrganizationHost.CollectionName)]
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "Postgres")]
 public sealed class FeatureIdentifierEndpointTests
 {
     private const string Features = "/api/geoassets/features";

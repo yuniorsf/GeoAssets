@@ -14,6 +14,8 @@ namespace GeoAssets.Security.Tests;
 /// requests that all provision the user just in time. Exactly one row is stored, and every request gets that user —
 /// none fails with the unique violation that used to answer 500.
 /// </summary>
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "Postgres")]
 public sealed class JitUserProvisioningConcurrencyTests
 {
     private const int Requests = 24;

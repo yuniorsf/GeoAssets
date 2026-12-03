@@ -22,6 +22,8 @@ namespace GeoAssets.Provider.PostgreSQL.Tests;
 /// cancels the running database command.
 /// </summary>
 [Collection(PostgresCollection.Name)]
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "Postgres")]
 public sealed class PostgresAssetProviderBoundedInBoundsTests(PostgresContainerFixture fixture)
 {
     private const int Limit = 1_000;

@@ -14,6 +14,8 @@ namespace GeoAssets.Server.Tests.OrganizationGrants;
 /// <see cref="OrganizationGrantUpsertOutcome.Created"/>, and the grant-sync outbox holds rows only for the stored grant.
 /// </summary>
 [Collection("OrganizationGrantsPostgres")]
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "Postgres")]
 public sealed class OrganizationGrantsConcurrencyTests
 {
     private const int Callers = 16;

@@ -16,6 +16,8 @@ namespace GeoAssets.Provider.PostgreSQL.Tests;
 /// the rows its grants let it read (XD01-497's <c>FeatureReadScope</c> unchanged).
 /// </summary>
 [Collection(PostgresCollection.Name)]
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "Postgres")]
 public sealed class PostgresVectorTileSourcePropertiesTests(PostgresContainerFixture fixture)
 {
     private PostgresVectorTileSource NewSut(Guid? organization, ILodPolicy? policy = null, IFeatureReadGrants? grants = null) =>

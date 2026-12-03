@@ -45,6 +45,8 @@ namespace GeoAssets.Security.Tests;
 /// measured delay is written to the test output), while another organization's <c>{v}</c> stays, on both; and a restarted
 /// instance starts at the shared epoch and generation — never below what it published before.
 /// </summary>
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "Postgres")]
 public sealed class TileVersionSharingTests(ITestOutputHelper output)
 {
     private const string OrganizationClaim = "test_org";

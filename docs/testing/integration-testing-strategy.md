@@ -160,6 +160,8 @@ Apply consistent traits across all `.NET` test projects so fast unit tests and h
 | `Category=Integration` | Component integration tests (Level A) | Docker (`Testcontainers`), `WireMock.Net` |
 | `Category=E2E` | Full-stack black-box suites (Level B) | `deploy/docker-compose.test.yaml` |
 
+**In place (XD01-524):** every test class of the Testcontainers projects that needs Docker carries `Category=Integration` and one `SubCategory` (a class that holds only a few Docker-backed tests tags just those methods; `Architecture`/`RouteInventory` classes keep their `Category` too). The fast stage of `dotnet.yml` excludes them with `Category!=RequiresiOS&Category!=Integration&Category!=E2E`, and runs without a Docker daemon.
+
 ### Isolated Test Compose Stack (`deploy/docker-compose.test.yaml`)
 Create a dedicated test Compose file independent of `deploy/docker-compose.yaml`:
 - Uses its own project name (`geoassets-test`) and network so it can coexist with a developer's local stack.
@@ -169,7 +171,7 @@ Create a dedicated test Compose file independent of `deploy/docker-compose.yaml`
 
 ### Local Entry-Point Scripts
 Provide thin, repeatable scripts under `scripts/`:
-- `scripts/test-integration.sh [postgres|messaging|gateway|providers|all]` — runs Level A `dotnet test` with `--filter "Category=Integration..."` and `GEOASSETS_TESTCONTAINERS_REUSE=true`.
+- `scripts/test-integration.sh [postgres|messaging|gateway|providers|serviceorder|observability|all] [dotnet test args...]` (in place, XD01-524; default `all`) — checks `docker info`, then runs Level A `dotnet test GeoAssets.sln` with `--filter "Category=Integration&SubCategory=<Suite>"` (`all`: `Category=Integration`) and `GEOASSETS_TESTCONTAINERS_REUSE=true` (unless already set), writes TRX to `TestResults/integration/` and exits with `dotnet test`'s code (2 = unknown suite, 3 = Docker unreachable). Extra arguments pass through, e.g. `scripts/test-integration.sh postgres -c Release --no-build`.
 - `scripts/test-e2e.sh` — brings up `deploy/docker-compose.test.yaml`, runs `tests/e2e/` Playwright suite, collects traces on failure, and tears down cleanly (`docker compose down -v`).
 - `scripts/test-perf.sh` — executes `tests/perf/` k6 rate-limit and spatial load scripts against the isolated test stack.
 

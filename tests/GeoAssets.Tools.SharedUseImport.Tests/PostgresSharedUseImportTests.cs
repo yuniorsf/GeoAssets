@@ -12,6 +12,8 @@ namespace GeoAssets.Tools.SharedUseImport.Tests;
 /// The tool end to end on a real PostgreSQL (Testcontainers): the store the tool opens
 /// (<see cref="PostgresOccupancyStore"/>), the sample input, a second run, and another tenant.
 /// </summary>
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "Postgres")]
 public sealed class PostgresSharedUseImportTests : IAsyncLifetime, IDisposable
 {
     private readonly string _directory = Directory.CreateTempSubdirectory("shared-use-import-pg-").FullName;

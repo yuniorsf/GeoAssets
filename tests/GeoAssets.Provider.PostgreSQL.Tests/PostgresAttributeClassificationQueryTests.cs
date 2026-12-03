@@ -22,6 +22,8 @@ namespace GeoAssets.Provider.PostgreSQL.Tests;
 /// </list>
 /// </summary>
 [Collection(PostgresCollection.Name)]
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "Postgres")]
 public sealed class PostgresAttributeClassificationQueryTests(PostgresContainerFixture fixture)
 {
     private const string Field = "status";

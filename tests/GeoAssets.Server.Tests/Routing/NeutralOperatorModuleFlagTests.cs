@@ -22,6 +22,8 @@ namespace GeoAssets.Server.Tests.Routing;
 /// descriptors, permissions, handlers); with it listed — the rollback of the cut-over (XD01-384), no longer the default — all of that is there.
 /// </summary>
 [Trait("Category", "RouteInventory")]
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "Postgres")]
 public sealed class NeutralOperatorModuleFlagTests
 {
     private static readonly string[] NeutralOperatorRouteMarkers = ["/shared-use", "/occupancy", "/export/gis", "tenant-portal"];

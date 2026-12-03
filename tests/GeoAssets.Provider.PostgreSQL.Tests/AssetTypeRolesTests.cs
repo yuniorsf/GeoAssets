@@ -19,6 +19,8 @@ namespace GeoAssets.Provider.PostgreSQL.Tests;
 /// such a type exists.
 /// </summary>
 [Collection(PostgresCollection.Name)]
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "Postgres")]
 public sealed class AssetTypeRolesTests(PostgresContainerFixture fixture)
 {
     private const string PreviousMigration = "20261117012216_SeedPoleOccupancyThematicLayers";

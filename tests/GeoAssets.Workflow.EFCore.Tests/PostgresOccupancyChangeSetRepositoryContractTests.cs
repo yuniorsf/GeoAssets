@@ -18,6 +18,8 @@ namespace GeoAssets.Workflow.EFCore.Tests;
 /// unique index, <c>ON CONFLICT DO NOTHING</c> and row visibility between sessions can differ
 /// from SQLite's. The facts below it are the ones that need several real database sessions.
 /// </summary>
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "Postgres")]
 public sealed class PostgresOccupancyChangeSetRepositoryContractTests : OccupancyChangeSetStoreContractTests
 {
     private const string DatabaseName = "occupancy_change_set_contract";

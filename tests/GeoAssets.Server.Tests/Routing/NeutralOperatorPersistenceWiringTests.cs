@@ -16,6 +16,8 @@ namespace GeoAssets.Server.Tests.Routing;
 /// neutral-operator module, over the kernel context's connection — and by nothing else, so a kernel-only host has neither.
 /// </summary>
 [Trait("Category", "RouteInventory")]
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "Postgres")]
 public sealed class NeutralOperatorPersistenceWiringTests
 {
     [Fact]

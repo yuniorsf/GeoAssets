@@ -24,6 +24,8 @@ namespace GeoAssets.Workflow.EFCore.Tests;
 /// unit of work, order repository or caller has open — so an approval's occupancy write, order transition and outbox
 /// message are one atomic write, and closing an order discards its staged change sets in the closing transaction.
 /// </summary>
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "Postgres")]
 public sealed class NeutralOperatorSharedTransactionTests : IAsyncDisposable
 {
     private const string DatabaseName = "neutral_operator_shared_transaction";

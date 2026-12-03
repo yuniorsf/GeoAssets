@@ -17,6 +17,8 @@ namespace GeoAssets.NeutralOperator.Server.Tests.Registration;
 /// does not host the kernel's own consumer of the asset mutation batches — that stays with the kernel — and with no broker it says
 /// at startup that its approvals will wait.
 /// </summary>
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "ServiceOrder")]
 public sealed class ApprovalSagaHostWiringTests
 {
     [Fact]

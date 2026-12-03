@@ -14,6 +14,8 @@ namespace GeoAssets.Provider.PostgreSQL.Tests;
 /// organization, never as an organization-less (shared) row, and the batch's later items on the same id find it.
 /// </summary>
 [Collection(PostgresCollection.Name)]
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "Postgres")]
 public sealed class PostgresAssetMutationBatchApplierNewFeatureTests(PostgresContainerFixture fixture)
 {
     private static readonly DateTimeOffset Delivery = new(2026, 11, 27, 9, 0, 0, TimeSpan.Zero);

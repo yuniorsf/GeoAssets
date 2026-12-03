@@ -17,6 +17,8 @@ namespace GeoAssets.Provider.PostgreSQL.Tests;
 /// hosts' providers use one). Each test uses its own ids and removes them.
 /// </summary>
 [Collection(PostgresCollection.Name)]
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "Postgres")]
 public sealed class PostgresAssetProviderRepeatedWritesTests(PostgresContainerFixture fixture) : IAsyncLifetime
 {
     private static readonly DateTime SeedTime = new(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);

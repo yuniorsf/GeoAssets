@@ -11,6 +11,8 @@ namespace GeoAssets.NeutralOperator.Server.Tests.Http;
 /// the occupancy of those poles in the vertical's own tables, and a dispatch that creates one child order per partner
 /// organization in this host's own database — without asking the kernel for anything but the ledger and the caller's identity.
 /// </summary>
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "ServiceOrder")]
 public sealed class SharedUseDispatchTests
 {
     private const string Order = "no-dispatch-1";

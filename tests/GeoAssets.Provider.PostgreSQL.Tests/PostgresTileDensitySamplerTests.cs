@@ -17,6 +17,8 @@ namespace GeoAssets.Provider.PostgreSQL.Tests;
 /// the order of the answers, the short-circuits that never reach the database, and <see cref="LodCalibrator"/> end to end.
 /// </summary>
 [Collection(PostgresCollection.Name)]
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "Postgres")]
 public sealed class PostgresTileDensitySamplerTests(PostgresContainerFixture fixture)
 {
     private PostgresTileDensitySampler NewSut(Guid? organization) =>

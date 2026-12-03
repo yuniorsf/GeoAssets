@@ -10,6 +10,8 @@ namespace GeoAssets.NeutralOperator.Server.Tests.Http;
 /// The NeutralOperator host's chassis routes (XD01-382, AC2) for who may do what: an order is created under its creator's
 /// organization in this host's own database, a caller of another organization finds nothing, an anonymous one is refused.
 /// </summary>
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "ServiceOrder")]
 public sealed class ServiceOrderAccessTests
 {
     private const string Order = "no-access-1";

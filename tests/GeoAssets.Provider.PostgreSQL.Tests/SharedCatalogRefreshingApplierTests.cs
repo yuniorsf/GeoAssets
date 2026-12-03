@@ -15,6 +15,8 @@ namespace GeoAssets.Provider.PostgreSQL.Tests;
 /// fails leaves both the database and the cache as they were.
 /// </summary>
 [Collection(PostgresCollection.Name)]
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "Postgres")]
 public sealed class SharedCatalogRefreshingApplierTests(PostgresContainerFixture fixture)
 {
     private static readonly DateTimeOffset Delivery = new(2026, 12, 1, 10, 0, 0, TimeSpan.Zero);

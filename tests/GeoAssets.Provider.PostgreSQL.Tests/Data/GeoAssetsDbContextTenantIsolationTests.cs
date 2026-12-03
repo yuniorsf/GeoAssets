@@ -14,6 +14,8 @@ namespace GeoAssets.Provider.PostgreSQL.Tests.Data;
 /// <see cref="GeoEntityRowLevelSecurityPolicyTests"/>.
 /// </summary>
 [Collection(PostgresCollection.Name)]
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "Postgres")]
 public sealed class GeoAssetsDbContextTenantIsolationTests(PostgresContainerFixture fixture)
 {
     private static readonly Guid OrgA = Guid.Parse("11111111-1111-1111-1111-111111111111");

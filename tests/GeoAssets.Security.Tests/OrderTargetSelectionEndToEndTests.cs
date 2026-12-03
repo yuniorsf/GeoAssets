@@ -46,6 +46,8 @@ namespace GeoAssets.Security.Tests;
 /// Each test gets a database of its own in the suite's container, so it cannot disturb, or be
 /// disturbed by, the row-level-security tests that truncate the shared one.
 /// </summary>
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "ServiceOrder")]
 public sealed class OrderTargetSelectionEndToEndTests
 {
     private const string TokenHeader = "X-Test-Token";

@@ -12,6 +12,8 @@ namespace GeoAssets.NeutralOperator.Server.Tests.Migrations;
 /// (<c>InitialNeutralOperatorIsolation</c>, with hand-written SQL for what EF cannot express) applies to an empty database, then
 /// <c>NeutralOperatorDbContext</c>'s on top of it; neither model drifts from its chain; the isolation SQL is in force.
 /// </summary>
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "Postgres")]
 public sealed class NeutralOperatorMigrationChainTests
 {
     private static readonly string[] KernelTablesWithRowLevelSecurity = ["OrderActionLogs", "OrderDispatches", "ServiceOrderTargets", "ServiceOrders"];

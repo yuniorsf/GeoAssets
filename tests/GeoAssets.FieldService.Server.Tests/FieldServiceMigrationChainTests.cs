@@ -26,6 +26,8 @@ namespace GeoAssets.FieldService.Server.Tests;
 /// as <c>IpBillingMigrationChainTests</c>: one lazily-started Postgres shared by the facts, each migrating its own freshly-named database;
 /// the container is torn down with the test process.
 /// </summary>
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "Postgres")]
 public partial class FieldServiceMigrationChainTests
 {
     private const string MigrationsAssemblyName = "GeoAssets.FieldService.Server";

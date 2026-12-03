@@ -18,6 +18,8 @@ namespace GeoAssets.Provider.PostgreSQL.Tests;
 /// <c>GetInBoundsAsync</c>) that must stay server-side even with a 10k+ row table.
 /// </summary>
 [Collection(PostgresCollection.Name)]
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "Postgres")]
 public sealed class PostgresAssetProviderGetPageAsyncTests(PostgresContainerFixture fixture)
 {
     private async Task ClearAsync()

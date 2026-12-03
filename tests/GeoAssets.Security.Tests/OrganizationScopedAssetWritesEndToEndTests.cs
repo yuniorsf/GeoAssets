@@ -49,6 +49,8 @@ namespace GeoAssets.Security.Tests;
 /// </list>
 /// Each test gets its own database in the suite's container.
 /// </summary>
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "Postgres")]
 public sealed class OrganizationScopedAssetWritesEndToEndTests
 {
     private const string PoleType = "osw-pole";

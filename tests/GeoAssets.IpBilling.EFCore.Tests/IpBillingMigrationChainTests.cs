@@ -26,6 +26,8 @@ namespace GeoAssets.IpBilling.EFCore.Tests;
 /// it, so facts never observe each other's schema. The container is intentionally never
 /// disposed — it's torn down with the test process.
 /// </summary>
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "Postgres")]
 public class IpBillingMigrationChainTests
 {
     private const string MigrationsAssemblyName = "GeoAssets.IpBilling.Server";

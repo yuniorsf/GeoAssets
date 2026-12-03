@@ -17,6 +17,8 @@ namespace GeoAssets.Provider.PostgreSQL.Tests;
 /// changes are asserted.
 /// </summary>
 [Collection(PostgresCollection.Name)]
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "Postgres")]
 public sealed class PostgresTileVersionStoreTests(PostgresContainerFixture fixture)
 {
     private static readonly TimeSpan Bound = TimeSpan.FromSeconds(10);

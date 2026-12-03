@@ -19,6 +19,8 @@ namespace GeoAssets.Provider.PostgreSQL.Tests;
 /// documented custom attributes intact.
 /// </summary>
 [Collection(PostgresCollection.Name)]
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "Postgres")]
 public sealed class IspAssetTypesRoundTripTests(PostgresContainerFixture fixture)
 {
     private async Task ClearAsync()

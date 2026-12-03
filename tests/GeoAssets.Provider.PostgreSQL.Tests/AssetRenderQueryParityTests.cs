@@ -13,6 +13,8 @@ namespace GeoAssets.Provider.PostgreSQL.Tests;
 /// the same ids and colors for every box and asset type filter, the same feature info in the same order.
 /// </summary>
 [Collection(PostgresCollection.Name)]
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "Postgres")]
 public sealed class AssetRenderQueryParityTests(PostgresContainerFixture fixture)
 {
     private static (PostgresAssetRenderQuery Pushdown, AssetProviderRenderQuery Generic) QueriesOf(

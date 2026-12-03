@@ -29,6 +29,8 @@ namespace GeoAssets.Gateway.Tests.EndToEnd;
 /// approved — the approval then waits for the kernel's apply, whose answer is delivered to the host's saga handler as the broker
 /// would; the order is Approved. In the rollback configuration the gateway's NeutralOperator destination is the kernel itself.
 /// </summary>
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "Gateway")]
 public sealed class GatewayEndToEndTests : IAsyncLifetime
 {
     private const string OrderId = "e2e-shared-use-1";

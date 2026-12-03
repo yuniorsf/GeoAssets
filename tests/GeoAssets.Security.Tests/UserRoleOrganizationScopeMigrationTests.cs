@@ -21,6 +21,8 @@ namespace GeoAssets.Security.Tests;
 /// <see cref="SecurityTestContainerFixture"/>'s container, so rolling the migration back here
 /// can never disturb the schema the row-level-security facts share.
 /// </summary>
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "Postgres")]
 public class UserRoleOrganizationScopeMigrationTests
 {
     private const string MigrationName = "AddUserRoleOrganizationScope";

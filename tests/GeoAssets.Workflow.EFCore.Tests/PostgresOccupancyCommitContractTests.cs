@@ -15,6 +15,8 @@ namespace GeoAssets.Workflow.EFCore.Tests;
 /// <see cref="OccupancyCommitService"/> on the EF Core stores over PostgreSQL 16 (Testcontainers)
 /// (XD01-318) — and adds what needs real connections: several approvals of one order at once.
 /// </summary>
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "Postgres")]
 public sealed class PostgresOccupancyCommitContractTests : OccupancyCommitContractTests
 {
     private const string DatabaseName = "occupancy_commit_contract";

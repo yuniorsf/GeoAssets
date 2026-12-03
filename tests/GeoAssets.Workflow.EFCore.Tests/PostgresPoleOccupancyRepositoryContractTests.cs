@@ -16,6 +16,8 @@ namespace GeoAssets.Workflow.EFCore.Tests;
 /// <c>timestamp with time zone</c>, <c>ON CONFLICT</c> and row locking can differ from SQLite's.
 /// The facts below it are the ones that need two real database sessions.
 /// </summary>
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "Postgres")]
 public sealed class PostgresPoleOccupancyRepositoryContractTests : PoleOccupancyStoreContractTests
 {
     private const string DatabaseName = "pole_occupancy_contract";

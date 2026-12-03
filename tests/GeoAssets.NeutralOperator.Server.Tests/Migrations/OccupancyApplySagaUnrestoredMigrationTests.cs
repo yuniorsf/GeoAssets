@@ -14,6 +14,8 @@ namespace GeoAssets.NeutralOperator.Server.Tests.Migrations;
 /// database that already holds some without changing a row, its <c>Down</c> drops just that column, and the shipped model
 /// snapshot matches the context (the probe diff is empty).
 /// </summary>
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "Postgres")]
 public sealed class OccupancyApplySagaUnrestoredMigrationTests
 {
     private const string PriorMigrationName = "AddOccupancyApplySagas";

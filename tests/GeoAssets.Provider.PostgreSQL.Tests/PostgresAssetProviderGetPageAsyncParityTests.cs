@@ -15,6 +15,8 @@ namespace GeoAssets.Provider.PostgreSQL.Tests;
 /// against the same seeded data — identical ids, identical order, identical TotalCount.
 /// </summary>
 [Collection(PostgresCollection.Name)]
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "Postgres")]
 public sealed class PostgresAssetProviderGetPageAsyncParityTests(PostgresContainerFixture fixture)
 {
     private const string PoleTypeId = "type-pole";

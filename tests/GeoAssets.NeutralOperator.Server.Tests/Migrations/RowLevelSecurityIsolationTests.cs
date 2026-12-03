@@ -10,6 +10,8 @@ namespace GeoAssets.NeutralOperator.Server.Tests.Migrations;
 /// does not restrict a table's owner: another organization sees nothing of an organization's orders, targets, action logs, dispatches
 /// or pole occupancy, may not write into them, and sees only what a dispatch or an active grant lets it.
 /// </summary>
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "Postgres")]
 public sealed class RowLevelSecurityIsolationTests
 {
     private static readonly Guid Owner = TestIdentities.OwnerOrganization;

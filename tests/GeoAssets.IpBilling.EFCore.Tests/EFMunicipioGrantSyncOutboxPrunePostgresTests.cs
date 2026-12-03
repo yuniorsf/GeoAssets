@@ -6,6 +6,8 @@ using Xunit;
 namespace GeoAssets.IpBilling.EFCore.Tests;
 
 /// <summary>The XD01-400 prune suite on PostgreSQL (the migrated schema, Testcontainers).</summary>
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "Postgres")]
 public sealed class EFMunicipioGrantSyncOutboxPrunePostgresTests : EFMunicipioGrantSyncOutboxPruneSuite
 {
     protected override async Task<IpBillingDbContext> CreateContextAsync()

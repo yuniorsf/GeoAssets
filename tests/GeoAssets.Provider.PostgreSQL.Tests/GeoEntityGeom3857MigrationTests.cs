@@ -16,6 +16,8 @@ namespace GeoAssets.Provider.PostgreSQL.Tests;
 /// <c>geom_3857</c> backfilled, and back down again).
 /// </summary>
 [Collection(PostgresCollection.Name)]
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "Postgres")]
 public sealed class GeoEntityGeom3857MigrationTests(PostgresContainerFixture fixture)
 {
     private const string PreviousMigration = "20261126185552_AddElectricRolesToSeededAssetTypes";

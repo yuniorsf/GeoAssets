@@ -15,6 +15,8 @@ namespace GeoAssets.Provider.PostgreSQL.Tests;
 /// No behavior change: these assertions only confirm the row-count/elapsed-ms numbers are captured.
 /// </summary>
 [Collection(PostgresCollection.Name)]
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "Postgres")]
 public sealed class PostgresAssetProviderInstrumentationTests(PostgresContainerFixture fixture)
 {
     private sealed class CapturingLogger : ILogger<PostgresAssetProvider>

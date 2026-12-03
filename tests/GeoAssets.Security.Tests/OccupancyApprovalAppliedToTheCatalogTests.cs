@@ -44,6 +44,8 @@ namespace GeoAssets.Security.Tests;
 ///
 /// Each test gets a database of its own in the suite's container.
 /// </summary>
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "ServiceOrder")]
 public sealed class OccupancyApprovalAppliedToTheCatalogTests
 {
     private const string Order = "oac-order";

@@ -9,6 +9,8 @@ using static GeoAssets.Server.Tests.FeatureImport.FeatureImportRequests;
 namespace GeoAssets.Server.Tests.FeatureImport;
 
 [Collection(FeatureImportHost.CollectionName)]
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "Postgres")]
 public sealed class FeatureImportRejectionTests
 {
     private const string Scope = "net/POSTE";

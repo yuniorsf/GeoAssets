@@ -62,6 +62,8 @@ namespace GeoAssets.Security.Tests;
 /// </list>
 /// The database gets its own name in the suite's container.
 /// </summary>
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "Postgres")]
 public sealed class OrganizationScopedAssetReadsEndToEndTests
 {
     private const string Order = "osr-order";

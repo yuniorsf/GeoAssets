@@ -14,6 +14,8 @@ namespace GeoAssets.NeutralOperator.Server.Tests.Migrations;
 /// already holds occupancy; its <c>Down</c> never drops data (it refuses, changing nothing, while a saga is on file or a change set
 /// belongs to one) and goes through on an unused schema; and the saga poles' row-level security holds against a non-owner role.
 /// </summary>
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "Postgres")]
 public sealed class OccupancyApplySagaMigrationTests
 {
     private const string BaselineName = "AdoptOccupancyTables";

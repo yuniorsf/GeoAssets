@@ -17,6 +17,8 @@ namespace GeoAssets.Workflow.EFCore.Tests;
 /// XD01-362: <see cref="IOrderLifecycleHook"/>s of <see cref="EFServiceOrderRepository"/> on a real PostgreSQL — they run in
 /// the transition's transaction, see the instant its targets are released at, and a failing one rolls everything back.
 /// </summary>
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "Postgres")]
 public sealed class EFServiceOrderRepositoryLifecycleHookTests : IAsyncDisposable
 {
     private const string DatabaseName = "order_lifecycle_hooks";

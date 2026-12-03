@@ -13,6 +13,8 @@ namespace GeoAssets.IpBilling.EFCore.Tests;
 /// UTC timestamps through <c>timestamptz</c>, the conditional <c>UPDATE</c> that takes a lease, and two claimers that
 /// really run side by side.
 /// </summary>
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "Postgres")]
 public sealed class EFMunicipioGrantSyncOutboxPostgresTests
 {
     private static readonly TimeSpan Lease = TimeSpan.FromMinutes(2);

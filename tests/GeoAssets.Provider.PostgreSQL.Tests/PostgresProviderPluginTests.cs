@@ -13,6 +13,8 @@ namespace GeoAssets.Provider.PostgreSQL.Tests;
 
 /// <summary>The PostgreSQL provider as an <see cref="IProviderPlugin"/> (XD01-371): settings, connection string lookup, warm-up.</summary>
 [Collection(PostgresCollection.Name)]
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "Postgres")]
 public sealed class PostgresProviderPluginTests(PostgresContainerFixture fixture) : IDisposable
 {
     private sealed class CapturingLoggerFactory : ILoggerFactory

@@ -20,6 +20,8 @@ namespace GeoAssets.Server.Tests.SiloWrites;
 /// <c>GET /features/write-access</c> answers the same decision.
 /// </summary>
 [Collection(SiloWritesHost.CollectionName)]
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "Postgres")]
 public sealed class SiloFeatureWritesEndpointTests
 {
     private const string Features = "/api/geoassets/features";

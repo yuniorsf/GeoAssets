@@ -4,6 +4,8 @@ using GeoAssets.Tools.NeutralOperatorDataMove.Tests.Support;
 namespace GeoAssets.Tools.NeutralOperatorDataMove.Tests;
 
 /// <summary>XD01-391 AC: running the copy twice changes nothing on the second run; a copy that stopped part-way resumes.</summary>
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "Postgres")]
 public sealed class CopyIdempotencyTests
 {
     private const string WithOutbox = "--include-pending-outbox";

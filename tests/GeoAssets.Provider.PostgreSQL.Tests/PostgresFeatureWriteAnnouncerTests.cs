@@ -23,6 +23,8 @@ namespace GeoAssets.Provider.PostgreSQL.Tests;
 /// an import's chunk, a write inside a transaction its caller owns, or a writer without an announcer.
 /// </summary>
 [Collection(PostgresCollection.Name)]
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "Postgres")]
 public sealed class PostgresFeatureWriteAnnouncerTests(PostgresContainerFixture fixture)
 {
     private static readonly DateTimeOffset Now = new(2026, 12, 1, 9, 0, 0, TimeSpan.Zero);

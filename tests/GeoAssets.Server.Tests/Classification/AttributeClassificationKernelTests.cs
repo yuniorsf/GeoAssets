@@ -21,6 +21,8 @@ namespace GeoAssets.Server.Tests.Classification;
 /// them, and a numeric method over a field that is not numeric refused as <c>classification.non-numeric</c>.
 /// </summary>
 [Collection(MembershipOrganizationHost.CollectionName)]
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "Postgres")]
 public sealed class AttributeClassificationKernelTests
 {
     private const double Lon = -38.4812;

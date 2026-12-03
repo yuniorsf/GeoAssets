@@ -23,6 +23,8 @@ namespace GeoAssets.Security.Tests;
 /// inside <see cref="SecurityTestContainerFixture"/>'s container, so rolling a migration back here
 /// can never disturb the schema the row-level-security facts share.
 /// </summary>
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "Postgres")]
 public partial class ServiceOrderMigrationChainTests
 {
     private const string MigrationName = "AddOrderTypeTargetPolicyAndAttributesSchema";

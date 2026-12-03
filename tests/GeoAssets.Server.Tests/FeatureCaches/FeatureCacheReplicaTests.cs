@@ -16,6 +16,8 @@ namespace GeoAssets.Server.Tests.FeatureCaches;
 /// could not read are made up by reconciling every cache it has loaded.
 /// </summary>
 [Collection(FeatureCacheCollection.Name)]
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "Postgres")]
 public sealed class FeatureCacheReplicaTests
 {
     private static readonly Lazy<Task<string>> Database = new(CreateAsync);

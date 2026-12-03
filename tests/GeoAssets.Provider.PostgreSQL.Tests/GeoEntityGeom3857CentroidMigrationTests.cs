@@ -20,6 +20,8 @@ namespace GeoAssets.Provider.PostgreSQL.Tests;
 /// <c>ST_Centroid(geom_3857)</c> of XD01-432/XD01-434 answered.
 /// </summary>
 [Collection(PostgresCollection.Name)]
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "Postgres")]
 public sealed class GeoEntityGeom3857CentroidMigrationTests(PostgresContainerFixture fixture)
 {
     private const string PreviousMigration = "20261126234247_AddGeoEntityTopologyIndex";

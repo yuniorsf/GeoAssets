@@ -55,6 +55,8 @@ public sealed class ApprovalSagaArchitectureTests
     }
 
     [Fact]
+    [Trait("Category", "Integration")]
+    [Trait("SubCategory", "Postgres")]
     public async Task WithEveryModuleDisabled_TheKernelStillHostsTheApplyConsumer_AndNoVerticalSagaConsumer()
     {
         var factory = await ServerHostFixture.GetKernelOnlyFactoryAsync();
@@ -73,6 +75,8 @@ public sealed class ApprovalSagaArchitectureTests
     }
 
     [Fact]
+    [Trait("Category", "Integration")]
+    [Trait("SubCategory", "Postgres")]
     public async Task WithTheNeutralOperatorModule_TheKernelHostsBothHalvesOfTheSaga()
     {
         var services = await ServerHostFixture.GetNeutralOperatorEnabledServicesAsync();
@@ -93,6 +97,8 @@ public sealed class ApprovalSagaArchitectureTests
     }
 
     [Fact]
+    [Trait("Category", "Integration")]
+    [Trait("SubCategory", "Postgres")]
     public async Task WithTheModule_TheRoutesHoldTheApprovalSagasRetryRoute_Exactly_AndTheCutOverSnapshotNone()
     {
         var services = await ServerHostFixture.GetNeutralOperatorEnabledServicesAsync();

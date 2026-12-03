@@ -20,6 +20,8 @@ namespace GeoAssets.Provider.PostgreSQL.Tests;
 /// synchronous, unwarmed <c>PostgresProviderFactory.Create</c>.
 /// </summary>
 [Collection(PostgresCollection.Name)]
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "Postgres")]
 public sealed class PostgresProviderDIWarmupTests(PostgresContainerFixture fixture)
 {
     private sealed class CapturingLogger : ILogger<PostgresAssetProvider>

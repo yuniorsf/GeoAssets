@@ -27,6 +27,8 @@ namespace GeoAssets.Provider.PostgreSQL.Tests;
 /// Each test uses its own organizations, ids and map area, so nothing is truncated.
 /// </summary>
 [Collection(PostgresCollection.Name)]
+[Trait("Category", "Integration")]
+[Trait("SubCategory", "Postgres")]
 public sealed class PostgresTileInvalidationTests(PostgresContainerFixture fixture) : IAsyncLifetime
 {
     private static readonly DateTime SeedTime = new(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
