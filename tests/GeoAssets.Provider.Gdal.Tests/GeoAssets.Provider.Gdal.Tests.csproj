@@ -39,4 +39,11 @@
     <Compile Include="..\GeoAssets.Provider.PMTiles.Tests\TestVectorTile.cs" Link="PMTiles\TestVectorTile.cs" />
   </ItemGroup>
 
+  <!-- XD01-529: the versioned provider fixture datasets (tests/fixtures/providers/, pinned by its SHA256SUMS), copied next to
+       the assembly, and the dataset they hold — read here natively and by scripts/test-providers-linux.sh in a Linux container. -->
+  <ItemGroup>
+    <Compile Include="..\fixtures\providers\ProviderFixtureDataset.cs" Link="Fixtures\ProviderFixtureDataset.cs" />
+    <None Include="..\fixtures\providers\**\*" Exclude="..\fixtures\providers\**\*.cs;..\fixtures\providers\README.md" LinkBase="fixtures\providers" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>

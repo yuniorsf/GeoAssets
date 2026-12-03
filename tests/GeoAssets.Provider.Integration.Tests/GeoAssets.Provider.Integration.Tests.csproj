@@ -1,0 +1,44 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- XD01-529: the provider layer's Level A integration suite (scripts/test-integration.sh providers) — the WFS, WMS and
+       REST providers over the wire against WireMock.Net stubs with fault injection, and the GDAL / Shapefile checks of
+       GeoAssets.Provider.Gdal.Tests and GeoAssets.Provider.Shapefile.Tests run again inside a Linux container
+       (scripts/providers-linux/). Every class is tagged Category=Integration, SubCategory=Providers. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="coverlet.collector" Version="6.0.2">
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+      <PrivateAssets>all</PrivateAssets>
+    </PackageReference>
+    <PackageReference Include="FluentAssertions" Version="7.0.0" />
+    <!-- WireMock.Net's Handlebars helpers take Humanizer [2.14.1, 4.0); GeoAssets.Core's JsonSchema.Net already resolves
+         Humanizer.Core 3.0.10, so the Humanizer meta-package is aligned to it (else its 2.14.1 satellites pin Humanizer.Core
+         = 2.14.1 and the restore fails with NU1608). -->
+    <PackageReference Include="Humanizer" Version="3.0.10" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="10.0.7" />
+    <PackageReference Include="Microsoft.Extensions.Http" Version="10.0.7" />
+    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="10.0.7" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.12.0" />
+    <PackageReference Include="Testcontainers" Version="4.14.0" />
+    <PackageReference Include="WireMock.Net" Version="2.35.0" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2">
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+      <PrivateAssets>all</PrivateAssets>
+    </PackageReference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\core\GeoAssets.Core\GeoAssets.Core.csproj" />
+    <ProjectReference Include="..\..\providers\GeoAssets.Provider.Rest\GeoAssets.Provider.Rest.csproj" />
+    <ProjectReference Include="..\..\providers\GeoAssets.Provider.WFS\GeoAssets.Provider.WFS.csproj" />
+    <ProjectReference Include="..\..\providers\GeoAssets.Provider.WMS\GeoAssets.Provider.WMS.csproj" />
+  </ItemGroup>
+
+</Project>
