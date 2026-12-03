@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using FluentAssertions;
+using GeoAssets.Identity.Authentication;
 using GeoAssets.Shared.Services;
 using Microsoft.Extensions.Configuration;
 using Xunit;
@@ -19,6 +20,8 @@ public sealed class ProductionSettingsTemplateTests
     private const string CiamClientId = "00000000-0000-0000-0000-000000000002";
     private const string ApiScope = "api://00000000-0000-0000-0000-000000000003/access_as_user";
     private const string IpBillingApiScope = "api://00000000-0000-0000-0000-000000000004/access_as_user";
+    private const string NeutralOperatorApiScope = "api://00000000-0000-0000-0000-000000000005/access_as_user";
+    private const string NeutralOperatorRoutePrefix = "/api/v/neutral-operator/";
 
     private static readonly Regex Placeholder = new(@"\$\{(?<name>[A-Z_]+)\}", RegexOptions.CultureInvariant | RegexOptions.ExplicitCapture, TimeSpan.FromSeconds(1));
     private static readonly Regex ConfigurationRead = new("""Configuration\["(?<key>[A-Za-z:]+(?:BaseUrl))"\]""", RegexOptions.CultureInvariant | RegexOptions.ExplicitCapture, TimeSpan.FromSeconds(1));
@@ -36,7 +39,8 @@ public sealed class ProductionSettingsTemplateTests
 
     private const string AppInsightsConnectionString = "InstrumentationKey=00000000-0000-0000-0000-000000000000;IngestionEndpoint=https://ingest.example.test/";
 
-    private static string Rendered(string appInsightsConnectionString = AppInsightsConnectionString, string telemetryExport = "false", string renderMode = "MapLibre", string iconOrigins = "") => Template()
+    private static string Rendered(string appInsightsConnectionString = AppInsightsConnectionString, string telemetryExport = "false", string renderMode = "MapLibre", string iconOrigins = "", string neutralOperatorApiScope = NeutralOperatorApiScope) => Template()
+        .Replace("${GEOASSETS_NEUTRAL_OPERATOR_API_SCOPE}", neutralOperatorApiScope, StringComparison.Ordinal)
         .Replace("${GEOASSETS_MAP_ICON_ORIGINS}", iconOrigins, StringComparison.Ordinal)
         .Replace("${GEOASSETS_TELEMETRY_EXPORT}", telemetryExport, StringComparison.Ordinal)
         .Replace("${GEOASSETS_MAP_RENDER_MODE}", renderMode, StringComparison.Ordinal)
@@ -74,6 +78,7 @@ public sealed class ProductionSettingsTemplateTests
             .Should().BeEquivalentTo(
                 "GEOASSETS_GATEWAY_URL", "GEOASSETS_IPBILLING_SERVER_URL", "GEOASSETS_APPINSIGHTS_CONNECTION_STRING", "GEOASSETS_TELEMETRY_EXPORT",
                 "GEOASSETS_CIAM_AUTHORITY", "GEOASSETS_CIAM_CLIENT_ID", "GEOASSETS_API_SCOPE", "GEOASSETS_IPBILLING_API_SCOPE",
+                "GEOASSETS_NEUTRAL_OPERATOR_API_SCOPE",
                 "GEOASSETS_MAP_RENDER_MODE", "GEOASSETS_MAP_ICON_ORIGINS");
     }
 
@@ -178,6 +183,46 @@ public sealed class ProductionSettingsTemplateTests
         using var document = JsonDocument.Parse(Rendered());
 
         ValueOf(document.RootElement, key).Should().Be(expected);
+    }
+
+    private static ApiScopeRoutes BoundApiScopeRoutes(string rendered)
+    {
+        using var stream = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(rendered));
+        var configuration = new ConfigurationBuilder()
+            .AddJsonFile(Path.Combine(Root(), "apps", "GeoAssets.Web", "wwwroot", "appsettings.json"), optional: false)
+            .AddJsonStream(stream)
+            .Build();
+        return ApiScopeRoutes.FromConfiguration(configuration.GetSection("GeoAssetsServer"), new Uri(GatewayUrl));
+    }
+
+    [Fact]
+    public void TheNeutralOperatorScope_RenderedFromItsVariable_IsTheRouteScopeOfItsGatewayRoutes_OverAppsettings()
+    {
+        var routes = BoundApiScopeRoutes(Rendered());
+
+        routes.Routes.Should().ContainSingle().Which.Should().Be(new ApiScopeRoute(NeutralOperatorRoutePrefix, NeutralOperatorApiScope));
+        routes.AdditionalScopes.Should().Equal(NeutralOperatorApiScope);
+    }
+
+    [Fact]
+    public void TheNeutralOperatorScope_RenderedBlank_LeavesEveryRouteOnTheKernelScope()
+    {
+        var routes = BoundApiScopeRoutes(Rendered(neutralOperatorApiScope: ""));
+
+        routes.HasRouteScopes.Should().BeFalse();
+        routes.AllScopes.Should().Equal(ApiScope);
+    }
+
+    [Fact]
+    public void TheWebContainer_DefaultsTheNeutralOperatorScopeToBlank()
+    {
+        var dockerfile = File.ReadAllText(Path.Combine(Root(), "apps", "GeoAssets.Web", "Dockerfile"));
+        var compose = File.ReadAllText(Path.Combine(Root(), "deploy", "web", "docker-compose.yaml"));
+        var environment = File.ReadAllText(Path.Combine(Root(), "deploy", "web", ".env.example"));
+
+        dockerfile.Should().Contain("GEOASSETS_NEUTRAL_OPERATOR_API_SCOPE= \\");
+        compose.Should().Contain("GEOASSETS_NEUTRAL_OPERATOR_API_SCOPE: ${GEOASSETS_NEUTRAL_OPERATOR_API_SCOPE:-}");
+        environment.Should().Contain("GEOASSETS_NEUTRAL_OPERATOR_API_SCOPE=\n");
     }
 
     [Fact]
