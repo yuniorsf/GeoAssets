@@ -295,5 +295,109 @@
         "ValueType": "string"
       }
     ]
+  },
+  {
+    "SubjectId": "a7000000-0000-4000-8000-000000000532",
+    "Username": "cemar-viewer",
+    "Password": "E2e-Passw0rd!",
+    "Claims": [
+      {
+        "Type": "oid",
+        "Value": "a7000000-0000-4000-8000-000000000532",
+        "ValueType": "string"
+      },
+      {
+        "Type": "tid",
+        "Value": "e2e00000-0000-4000-8000-000000000531",
+        "ValueType": "string"
+      },
+      {
+        "Type": "ver",
+        "Value": "2.0",
+        "ValueType": "string"
+      },
+      {
+        "Type": "name",
+        "Value": "CEMAR Viewer",
+        "ValueType": "string"
+      },
+      {
+        "Type": "preferred_username",
+        "Value": "viewer@cemar.test",
+        "ValueType": "string"
+      },
+      {
+        "Type": "email",
+        "Value": "viewer@cemar.test",
+        "ValueType": "string"
+      },
+      {
+        "Type": "scp",
+        "Value": "access_as_user",
+        "ValueType": "string"
+      },
+      {
+        "Type": "roles",
+        "Value": "ReadOnly",
+        "ValueType": "string"
+      },
+      {
+        "Type": "org_id",
+        "Value": "c0000000-0000-4000-8000-000000000526",
+        "ValueType": "string"
+      }
+    ]
+  },
+  {
+    "SubjectId": "a8000000-0000-4000-8000-000000000532",
+    "Username": "cemar-partner",
+    "Password": "E2e-Passw0rd!",
+    "Claims": [
+      {
+        "Type": "oid",
+        "Value": "a8000000-0000-4000-8000-000000000532",
+        "ValueType": "string"
+      },
+      {
+        "Type": "tid",
+        "Value": "e2e00000-0000-4000-8000-000000000531",
+        "ValueType": "string"
+      },
+      {
+        "Type": "ver",
+        "Value": "2.0",
+        "ValueType": "string"
+      },
+      {
+        "Type": "name",
+        "Value": "CEMAR Partner",
+        "ValueType": "string"
+      },
+      {
+        "Type": "preferred_username",
+        "Value": "operator@partner.test",
+        "ValueType": "string"
+      },
+      {
+        "Type": "email",
+        "Value": "operator@partner.test",
+        "ValueType": "string"
+      },
+      {
+        "Type": "scp",
+        "Value": "access_as_user",
+        "ValueType": "string"
+      },
+      {
+        "Type": "roles",
+        "Value": "Supervisor",
+        "ValueType": "string"
+      },
+      {
+        "Type": "org_id",
+        "Value": "c4000000-0000-4000-8000-000000000532",
+        "ValueType": "string"
+      }
+    ]
   }
 ]

@@ -98,6 +98,7 @@
   - Run against the isolated `deploy/docker-compose.test.yaml` stack in headless Chromium (with WebGL software fallback flags where needed in CI).
   - Validate real Blazor WebAssembly boot, token acquisition from `oidc-server-mock`, MapLibre GL style loading (`/tiles/style.json` and `/silos/{tenantDomain}/tiles/style.json`), feature selection, editing permissions (`XD01-495`), and full UI-driven Service Order workflows.
   - Capture Playwright **Trace Viewer** bundles (`trace: 'retain-on-failure'`), console logs, and network HARs automatically on failure.
+  - *As built (XD01-532):* `tests/e2e/` (`scripts/test-e2e.sh --suite playwright`), project `web` (`specs/web/**`, a `web-setup` project signs each persona in through the IdP once). Specs: sign-in; kernel `/tiles/style.json` + MVT tiles with the bearer, poles rendered (WebGL 2 on SwiftShader, read through a test-only `maplibregl.Map` probe); the `cemar.local` silo's own style/tiles under `geoassets-silo:cemar.local/…`; editing permissions (writer vs ReadOnly member); a silo write refused outside the grant scope (`.map-write-rejected`, overlay released). Trace, screenshot and video of a failed test under `TestResults/e2e/test-results/`, HTML report in `TestResults/e2e/playwright-report/` — see `deploy/test/README.md`. UI-driven service-order workflows are not covered yet.
 
 ### Layer 6 — Performance, Gateway Rate Limiting & Observability
 - **Tools:** **Grafana k6** (JS/TS in `tests/perf/`) + **`OpenTelemetry.Exporter.InMemory`** + optional **`grafana/otel-lgtm`** container.

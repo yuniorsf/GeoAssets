@@ -98,6 +98,8 @@ Password of every user: `E2e-Passw0rd!`.
 | `field-service-contractor` | `a4000000-0000-4000-8000-000000000526` | FieldService contractor `c3000000-0000-4000-8000-000000000526` | FieldTechnician | FieldService `44444444-…` | shared kernel |
 | `unauthorized-caller` | `a5000000-0000-4000-8000-000000000526` | — | (none) | kernel | — |
 | ServiceCaller (app) | client `a6000000-0000-4000-8000-000000000526` | — | GeoAssets.ServiceCaller | kernel (`…/.default`) | — |
+| `cemar-viewer` (XD01-532) | `a7000000-0000-4000-8000-000000000532` | CEMAR `c0000000-…-000000000526` | ReadOnly | kernel | `cemar.local` (reads, writes nothing) |
+| `cemar-partner` (XD01-532) | `a8000000-0000-4000-8000-000000000532` | CEMAR Partner E2E `c4000000-0000-4000-8000-000000000532` | Supervisor | kernel | `cemar.local` through grants: `features:read` unscoped, `features:edit` on scope `e2e-scope-a` |
 
 ### Clients
 
@@ -136,7 +138,10 @@ applies them with psql before any host starts:
    - kernel: the four organizations (CEMAR, COELBA, NeutralOperator, FieldService contractor — one id in the kernel and
      in its silo, ADR-003 D4), every persona's `Users` record with its membership, 3 shared poles near Brasília;
    - each silo: its organization, its operator's membership (`OrganizationFromMembership`), 5 poles of the
-     organization (CEMAR in São Luís, COELBA in Salvador), ids `e2e-<tenant>-pole-00N`, asset type *Poste*.
+     organization (CEMAR in São Luís, COELBA in Salvador), ids `e2e-<tenant>-pole-00N`, asset type *Poste*;
+   - XD01-532's block at the end of `kernel.sql` and `silo-cemar.sql`: the partner organization, the `cemar-viewer` and
+     `cemar-partner` users, the partner's two `OrganizationGrants` on CEMAR (silo database only) and one more CEMAR pole,
+     `e2e-cemar-scoped-001` (custom attribute `scopeId` = `e2e-scope-b`, outside the partner's edit scope).
    Raw SQL rather than the product's APIs: the data is in place before the hosts load their caches, so no host needs a
    restart or a cache refresh, and the bootstrap needs no token. Roles and permissions are seeded by the kernels at
    startup (`GeoIdentitySeeder`); roles travel in the token.
@@ -174,12 +179,19 @@ A suite runs from the repo root, after the stack is healthy, with these variable
 | `E2E_COMPOSE_PROJECT`, `E2E_COMPOSE_FILE` | for `docker compose -p … -f … exec` (psql, rpk) |
 | `E2E_ARTIFACTS_DIR` | `TestResults/e2e` — put traces, screenshots, k6 summaries here |
 
-- **XD01-532 (Playwright)**: `tests/e2e/package.json` (or `tests/e2e/suites/playwright.sh`). Sign in at
-  `http://localhost:18081` through the IdP's login page (`/Account/Login`, username/password above); the browser must
-  accept the stack's CA (`ignoreHTTPSErrors: true`, or trust `E2E_IDP_CA_CERT`). The web client's MSAL is configured
-  with `KnownAuthorities: ["localhost:18085"]` (`web/appsettings.Production.json.template`, the image's template plus
-  that key; the smoke suite fails if it drifts from the image's). The interactive sign-in has **not** been exercised
-  here (no browser in XD01-531).
+- **XD01-532 (Playwright)** — as built: `tests/e2e/` (pinned `@playwright/test`, lockfile, `playwright.config.ts`,
+  specs under `specs/web/`), run by `tests/e2e/suites/playwright.sh` (`npm ci`, `npx playwright install chromium`,
+  `npx playwright test`; extra arguments in `E2E_PLAYWRIGHT_ARGS`). Headless Chromium with SwiftShader WebGL;
+  `ignoreHTTPSErrors` for the IdP. The web client's MSAL is configured with `KnownAuthorities: ["localhost:18085"]`
+  (`web/appsettings.Production.json.template`, the image's template plus that key; the smoke suite fails if it drifts
+  from the image's). Sign-in: the app's `/login` page → MSAL redirect → the IdP's `/Account/Login` → back; msal-browser
+  rewrites the discovered `/connect/*` endpoints to `{tenant}/authorize|token|endsession`, which `idp/nginx.conf` sends
+  back to `/connect/*`. The setup project signs each persona in once and saves its cookies (the IdP session); the specs
+  sign in through that session without the login page. They don't restore MSAL's token cache to boot signed in: a
+  signed-in boot calls NeutralOperator's order types with a token MSAL gets by refresh token, which this IdP (unlike
+  Entra) mints for the sign-in's kernel scope only — NeutralOperator answers 401 and `OrderTypeCatalogLoader.LoadAsync`
+  (Program.cs) doesn't tolerate it, so the app fails to start. Reports and failure traces: `TestResults/e2e/`
+  (`playwright-report/`, `test-results/<test>/trace.zip`).
 - **XD01-533 (orders)**: `tests/e2e/suites/orders.sh` (a script, or one that runs a `Category=E2E` test project).
   NeutralOperator at `/api/v/neutral-operator/**`, silos by `X-Tenant-Domain`; ledger/RLS checks through
   `docker compose … exec postgres psql`; the saga's events on `geoassets.workflow`.

@@ -35,3 +35,16 @@ WHERE e."Id" LIKE 'e2e-%' AND kv.value IS NOT NULL
 ON CONFLICT DO NOTHING;
 
 COMMIT;
+
+-- XD01-532 (Playwright suite): two more personas of deploy/test/idp/users.json — cemar-viewer (ReadOnly, CEMAR) and
+-- cemar-partner (Supervisor of a partner organization that holds grants on the CEMAR silo only, silo-cemar.sql).
+BEGIN;
+INSERT INTO "Organizations" ("Id", "Name", "Slug", "Description", "IsActive", "CreatedAt") VALUES
+    ('c4000000-0000-4000-8000-000000000532', 'CEMAR Partner E2E', 'cemar-partner-e2e', 'Partner organization with scoped grants on the CEMAR silo (test)', true, '2026-01-01T00:00:00Z')
+ON CONFLICT DO NOTHING;
+
+INSERT INTO "Users" ("Id", "ExternalObjectId", "Email", "DisplayName", "IsActive", "CreatedAt", "OrganizationId") VALUES
+    ('b7000000-0000-4000-8000-000000000532', 'a7000000-0000-4000-8000-000000000532', 'viewer@cemar.test', 'CEMAR Viewer', true, '2026-01-01T00:00:00Z', 'c0000000-0000-4000-8000-000000000526'),
+    ('b8000000-0000-4000-8000-000000000532', 'a8000000-0000-4000-8000-000000000532', 'operator@partner.test', 'CEMAR Partner', true, '2026-01-01T00:00:00Z', 'c4000000-0000-4000-8000-000000000532')
+ON CONFLICT DO NOTHING;
+COMMIT;
