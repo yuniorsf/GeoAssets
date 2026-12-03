@@ -1,0 +1,444 @@
+# XD01-531: the isolated end-to-end test stack — its own Compose project (geoassets-test), network, PKI and throwaway
+# PostGIS (tmpfs), next to and independent of the developer's `geoassets` stack. Driven by scripts/test-e2e.sh; see
+# deploy/test/README.md (ports, personas, how the E2E/k6 suites plug in).
+#
+#   docker compose -f deploy/docker-compose.test.yaml up -d --build --wait
+#   docker compose -f deploy/docker-compose.test.yaml down -v --remove-orphans     # leaves nothing behind
+#
+# Published on 127.0.0.1 only: gateway 18090, web 18081, identity provider 18085 (https), Grafana 18300 (profile
+# observability). Nothing here names a dev container, volume or network.
+name: geoassets-test
+
+x-tenant:
+  # The test tenant (tid) and the issuer every token carries — the same for the browser, the test runner and the hosts
+  # (deploy/test/idp/server-options.json IssuerUri). Containers reach the IdP as https://idp:8443/, the host as
+  # https://localhost:18085/.
+  - &tenant-id e2e00000-0000-4000-8000-000000000531
+  - &issuer https://localhost:18085/e2e00000-0000-4000-8000-000000000531/v2.0
+
+x-dotnet-host: &dotnet-host
+  restart: "no"
+  # The IdP's certificate is signed by the stack's own CA (deploy/test/pki/generate.sh); SSL_CERT_FILE points .NET's
+  # OpenSSL trust store at the bundle of the public roots plus that CA.
+  volumes:
+    - pki:/pki:ro
+
+x-kernel-env: &kernel-env
+  ASPNETCORE_ENVIRONMENT: Production
+  SSL_CERT_FILE: /pki/ca-bundle.crt
+  Observability__ExportEnabled: ${E2E_OTLP_EXPORT:-false}
+  Observability__Otlp__Endpoint: http://otel-lgtm:4317
+  Observability__Otlp__Protocol: Grpc
+  GeoAssets__Modules__0: postgres-spatial
+  # Bearer validation against the test IdP (the XD01-526 harness' settings, OidcTestServer.CiamSettings): the kernel API's
+  # registration, the vertical APIs as additional audiences (XD01-390), and the fixed issuer.
+  AzureAdCiam__Instance: https://idp:8443/
+  AzureAdCiam__TenantId: *tenant-id
+  AzureAdCiam__ClientId: 11111111-0000-4000-8000-000000000526
+  AzureAdCiam__TokenValidationParameters__ValidIssuer: *issuer
+  AzureAdCiam__AdditionalAudiences__0: 22222222-0000-4000-8000-000000000526
+  AzureAdCiam__AdditionalAudiences__1: 33333333-0000-4000-8000-000000000526
+  AzureAdCiam__AdditionalAudiences__2: 44444444-0000-4000-8000-000000000526
+  # The broker: the occupancy write-back (AddServerAssetMutationApply) and the order events, one shared topic.
+  Workflow__Outbox__Transport: Kafka
+  WorkflowKafka__BootstrapServers: redpanda:9092
+  WorkflowKafka__TopicName: geoassets.workflow
+  WorkflowKafkaConsumer__BootstrapServers: redpanda:9092
+  WorkflowKafkaConsumer__TopicName: geoassets.workflow
+
+x-host-healthcheck: &host-healthcheck
+  # GET /healthz over bash's /dev/tcp: the runtime images have no curl or wget.
+  test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080 && printf 'GET /healthz HTTP/1.0\\r\\nHost: localhost\\r\\n\\r\\n' >&3 && head -n1 <&3 | grep -q ' 200 '"]
+  interval: 5s
+  timeout: 5s
+  retries: 60
+  start_period: 20s
+
+services:
+  # ── Bootstrap (one-shot) ────────────────────────────────────────────────────────────────────────────────────────────
+  pki:
+    image: geoassets-test/tools:local
+    build:
+      context: ..
+      dockerfile: deploy/test/tools.Dockerfile
+    user: "0"
+    entrypoint: ["bash", "/opt/geoassets-test/pki/generate.sh"]
+    volumes:
+      - ./test/pki:/opt/geoassets-test/pki:ro
+      - pki:/pki
+    restart: "no"
+
+  postgres:
+    # The same PostGIS as deploy/server (amd64 only: emulated on Apple Silicon); data on tmpfs — never a named volume.
+    image: postgis/postgis:16-3.5@sha256:94146ac37bc61e2322f88016056c5920729cb8c64c8542ed590af8fc2abdac07
+    environment:
+      POSTGRES_DB: geoassets
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: geoassets-test
+    # Durability off (a throwaway database); three kernels' pools and LISTEN connections plus the vertical hosts'.
+    command: ["postgres", "-c", "max_connections=300", "-c", "fsync=off", "-c", "synchronous_commit=off", "-c", "full_page_writes=off"]
+    tmpfs:
+      - /var/lib/postgresql/data
+    mem_limit: 1g
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d geoassets"]
+      interval: 2s
+      timeout: 5s
+      retries: 90
+
+  migrate:
+    image: geoassets-test/tools:local
+    pull_policy: never
+    entrypoint: ["bash", "/opt/geoassets-test/db/bootstrap.sh", "migrate"]
+    environment: &pg-client
+      PGHOST: postgres
+      PGUSER: postgres
+      PGPASSWORD: geoassets-test
+    volumes:
+      - ./test/db:/opt/geoassets-test/db:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  seed:
+    image: geoassets-test/tools:local
+    pull_policy: never
+    entrypoint: ["bash", "/opt/geoassets-test/db/bootstrap.sh", "seed"]
+    environment: *pg-client
+    volumes:
+      - ./test/db:/opt/geoassets-test/db:ro
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: "no"
+
+  redpanda:
+    image: docker.redpanda.com/redpandadata/redpanda:v26.3.1@sha256:260532f70fd840bf2159106bd4ef900f199c1f5ca2a23cb362642320513b90f5
+    command:
+      - redpanda
+      - start
+      - --mode=dev-container
+      - --smp=1
+      - --memory=512M
+      - --overprovisioned
+      - --kafka-addr=PLAINTEXT://0.0.0.0:9092
+      - --advertise-kafka-addr=PLAINTEXT://redpanda:9092
+    # The image declares a volume for its data: tmpfs instead, like Postgres (nothing outlives the stack); the broker runs
+    # as an unprivileged user, hence the mode.
+    tmpfs:
+      - /var/lib/redpanda/data:mode=1777
+    mem_limit: 1g
+    healthcheck:
+      test: ["CMD-SHELL", "rpk cluster health | grep -Eq 'Healthy:.+true'"]
+      interval: 3s
+      timeout: 5s
+      retries: 60
+
+  topics:
+    # The shared workflow topic, with 3 partitions so that the per-host consumer groups (kernel, each silo,
+    # NeutralOperator) are exercised as in production (CLAUDE.md: a shared group would split the partitions).
+    image: docker.redpanda.com/redpandadata/redpanda:v26.3.1@sha256:260532f70fd840bf2159106bd4ef900f199c1f5ca2a23cb362642320513b90f5
+    entrypoint: ["bash", "-c", "rpk topic describe geoassets.workflow -X brokers=redpanda:9092 >/dev/null 2>&1 || rpk topic create geoassets.workflow --partitions 3 -X brokers=redpanda:9092"]
+    depends_on:
+      redpanda:
+        condition: service_healthy
+    restart: "no"
+
+  # ── Identity provider: oidc-server-mock behind a TLS front with Entra CIAM paths ───────────────────────────────────
+  oidc:
+    # The amd64 image, pinned by its platform digest: the arm64 image of 0.10.1–0.12.1 segfaults at startup
+    # (FileLoadException on OpenIdConnectServerMock), so Apple Silicon runs it emulated.
+    image: ghcr.io/soluto/oidc-server-mock:0.12.1@sha256:5f835348a2f91aa6a8dff082e25c9e54966be08235430f4fde059c76779eda36
+    platform: linux/amd64
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
+      ASPNETCORE_URLS: http://+:8080
+      ASPNET_SERVICES_OPTIONS_INLINE: '{"ForwardedHeadersOptions": {"ForwardedHeaders": "All"}}'
+      SERVER_OPTIONS_PATH: /idp/server-options.json
+      USERS_CONFIGURATION_PATH: /idp/users.json
+      CLIENTS_CONFIGURATION_PATH: /idp/clients.json
+      API_SCOPES_PATH: /idp/api-scopes.json
+      API_RESOURCES_PATH: /idp/api-resources.json
+      IDENTITY_RESOURCES_PATH: /idp/identity-resources.json
+      OVERRIDE_STANDARD_IDENTITY_RESOURCES: "true"
+    volumes:
+      - ./test/idp:/idp:ro
+    mem_limit: 384m
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:8080/.well-known/openid-configuration"]
+      interval: 3s
+      timeout: 5s
+      retries: 60
+
+  idp:
+    image: nginxinc/nginx-unprivileged:1.31.7-alpine@sha256:b5047b9b76845eac124358373c6852377c52e4b05834a47647e955dd91cb8f1e
+    volumes:
+      - ./test/idp/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - pki:/pki:ro
+    depends_on:
+      pki:
+        condition: service_completed_successfully
+      oidc:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:18085:8443"
+    mem_limit: 64m
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "--cacert", "/pki/ca.crt", "-o", "/dev/null", "https://localhost:8443/e2e00000-0000-4000-8000-000000000531/v2.0/.well-known/openid-configuration"]
+      interval: 3s
+      timeout: 5s
+      retries: 60
+
+  # ── The shared kernel and the two distributor silos (deploy/distributor-silo, one image) ───────────────────────────
+  server:
+    <<: *dotnet-host
+    image: geoassets-test/server:local
+    build:
+      context: ..
+      dockerfile: apps/GeoAssets.Server/Dockerfile
+      # No GDAL drop-in (about 150 MB): the stack configures no PMTiles/COG source.
+      args:
+        INCLUDE_GDAL_PLUGIN: "false"
+    environment:
+      <<: *kernel-env
+      Observability__ServiceName: geoassets-server
+      ConnectionStrings__GeoAssets: Host=postgres;Port=5432;Database=geoassets;Username=postgres;Password=geoassets-test
+      WorkflowKafkaConsumer__GroupId: geoassets-test-kernel
+    depends_on: &host-deps
+      seed:
+        condition: service_completed_successfully
+      topics:
+        condition: service_completed_successfully
+      idp:
+        condition: service_healthy
+    mem_limit: 1g
+    healthcheck: *host-healthcheck
+
+  server-cemar:
+    <<: *dotnet-host
+    image: geoassets-test/server:local
+    pull_policy: never
+    environment:
+      <<: *kernel-env
+      Observability__ServiceName: geoassets-server-cemar
+      ConnectionStrings__GeoAssets: Host=postgres;Port=5432;Database=geoassets_cemar;Username=postgres;Password=geoassets-test
+      GeoAssets__Tenancy__OrganizationFromMembership: "true"
+      GeoAssets__Tenancy__SiloOrganizationId: c0000000-0000-4000-8000-000000000526
+      GeoAssets__Catalog__InstanceId: cemar.local
+      GeoAssets__ForwardedPrefix__TrustedNetworks__0: ${E2E_SUBNET:-10.231.53.0/24}
+      WorkflowKafkaConsumer__GroupId: geoassets-silo-cemar
+    depends_on: *host-deps
+    mem_limit: 768m
+    healthcheck: *host-healthcheck
+
+  server-coelba:
+    <<: *dotnet-host
+    image: geoassets-test/server:local
+    pull_policy: never
+    environment:
+      <<: *kernel-env
+      Observability__ServiceName: geoassets-server-coelba
+      ConnectionStrings__GeoAssets: Host=postgres;Port=5432;Database=geoassets_coelba;Username=postgres;Password=geoassets-test
+      GeoAssets__Tenancy__OrganizationFromMembership: "true"
+      GeoAssets__Tenancy__SiloOrganizationId: c1000000-0000-4000-8000-000000000526
+      GeoAssets__Catalog__InstanceId: coelba.local
+      GeoAssets__ForwardedPrefix__TrustedNetworks__0: ${E2E_SUBNET:-10.231.53.0/24}
+      WorkflowKafkaConsumer__GroupId: geoassets-silo-coelba
+    depends_on: *host-deps
+    mem_limit: 768m
+    healthcheck: *host-healthcheck
+
+  # ── Vertical hosts ──────────────────────────────────────────────────────────────────────────────────────────────────
+  neutral-operator:
+    <<: *dotnet-host
+    image: geoassets-test/neutral-operator:local
+    build:
+      context: ..
+      dockerfile: apps/GeoAssets.NeutralOperator.Server/Dockerfile
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      SSL_CERT_FILE: /pki/ca-bundle.crt
+      Observability__ExportEnabled: ${E2E_OTLP_EXPORT:-false}
+      Observability__Otlp__Endpoint: http://otel-lgtm:4317
+      Observability__Otlp__Protocol: Grpc
+      ConnectionStrings__NeutralOperator: Host=postgres;Port=5432;Database=geoassets_neutral_operator;Username=postgres;Password=geoassets-test
+      GeoCoreServer__BaseUrl: http://server:8080
+      GeoCoreServer__GatewayBaseUrl: http://gateway:8080
+      # Orders on the silos' poles (ADR-003): each silo with the organization that owns it.
+      ServiceOrders__SiloSources__0__TenantDomain: cemar.local
+      ServiceOrders__SiloSources__0__OrganizationId: c0000000-0000-4000-8000-000000000526
+      ServiceOrders__SiloSources__1__TenantDomain: coelba.local
+      ServiceOrders__SiloSources__1__OrganizationId: c1000000-0000-4000-8000-000000000526
+      AzureAdCiam__Instance: https://idp:8443/
+      AzureAdCiam__TenantId: *tenant-id
+      AzureAdCiam__ClientId: 22222222-0000-4000-8000-000000000526
+      AzureAdCiam__TokenValidationParameters__ValidIssuer: *issuer
+      # The GeoAssets.ServiceCaller app identity (client credentials through the IdP's Entra-shaped token path).
+      ServiceAuth__Enabled: "true"
+      ServiceAuth__Instance: https://idp:8443/
+      ServiceAuth__TenantId: *tenant-id
+      ServiceAuth__ClientId: a6000000-0000-4000-8000-000000000526
+      ServiceAuth__ClientSecret: geoassets-service-caller-secret
+      ServiceAuth__Scope: api://11111111-0000-4000-8000-000000000526/.default
+      Workflow__Outbox__Transport: Kafka
+      WorkflowKafka__BootstrapServers: redpanda:9092
+      WorkflowKafka__TopicName: geoassets.workflow
+      WorkflowKafkaConsumer__BootstrapServers: redpanda:9092
+      WorkflowKafkaConsumer__TopicName: geoassets.workflow
+      WorkflowKafkaConsumer__GroupId: geoassets-test-neutral-operator
+    depends_on:
+      seed:
+        condition: service_completed_successfully
+      topics:
+        condition: service_completed_successfully
+      idp:
+        condition: service_healthy
+      server:
+        condition: service_healthy
+    mem_limit: 768m
+    # GET /readyz: 200 only once the kernel has the vertical's order types and permissions — i.e. the ServiceCaller token
+    # from the IdP was accepted by the kernel. A stack whose `up --wait` passes therefore has working machine-to-machine auth.
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080 && printf 'GET /readyz HTTP/1.0\\r\\nHost: localhost\\r\\n\\r\\n' >&3 && head -n1 <&3 | grep -q ' 200 '"]
+      interval: 5s
+      timeout: 5s
+      retries: 60
+      start_period: 20s
+
+  fieldservice:
+    <<: *dotnet-host
+    image: geoassets-test/fieldservice:local
+    build:
+      context: ..
+      dockerfile: apps/GeoAssets.FieldService.Server/Dockerfile
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      SSL_CERT_FILE: /pki/ca-bundle.crt
+      Observability__ExportEnabled: ${E2E_OTLP_EXPORT:-false}
+      Observability__Otlp__Endpoint: http://otel-lgtm:4317
+      Observability__Otlp__Protocol: Grpc
+      ConnectionStrings__FieldService: Host=postgres;Port=5432;Database=geoassets_field_service;Username=postgres;Password=geoassets-test
+      GeoCoreServer__BaseUrl: http://server:8080/api/geoassets
+      OrganizationGrantSync__CoreApiBaseUrl: http://server:8080/api/identity
+      AzureAdCiam__Instance: https://idp:8443/
+      AzureAdCiam__TenantId: *tenant-id
+      AzureAdCiam__ClientId: 44444444-0000-4000-8000-000000000526
+      AzureAdCiam__TokenValidationParameters__ValidIssuer: *issuer
+      ServiceAuth__Enabled: "true"
+      ServiceAuth__Instance: https://idp:8443/
+      ServiceAuth__TenantId: *tenant-id
+      ServiceAuth__ClientId: a6000000-0000-4000-8000-000000000526
+      ServiceAuth__ClientSecret: geoassets-service-caller-secret
+      ServiceAuth__Scope: api://11111111-0000-4000-8000-000000000526/.default
+    depends_on:
+      seed:
+        condition: service_completed_successfully
+      idp:
+        condition: service_healthy
+      server:
+        condition: service_healthy
+    mem_limit: 768m
+    healthcheck: *host-healthcheck
+
+  # ── The one origin of the browser and the test runner ──────────────────────────────────────────────────────────────
+  gateway:
+    image: geoassets-test/gateway:local
+    build:
+      context: ..
+      dockerfile: apps/GeoAssets.Gateway/Dockerfile
+    restart: "no"
+    volumes:
+      - pki:/pki:ro
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      SSL_CERT_FILE: /pki/ca-bundle.crt
+      Observability__ExportEnabled: ${E2E_OTLP_EXPORT:-false}
+      Observability__Otlp__Endpoint: http://otel-lgtm:4317
+      Observability__Otlp__Protocol: Grpc
+      Destinations__GeoAssets__Shared: http://server:8080
+      Destinations__GeoAssets__Silos__cemar.local: http://server-cemar:8080
+      Destinations__GeoAssets__Silos__coelba.local: http://server-coelba:8080
+      Destinations__NeutralOperator__Shared: http://neutral-operator:8080
+      Destinations__FieldService__Shared: http://fieldservice:8080
+      # No IP-billing host in this stack: /api/ip-billing/** answers 502.
+      Destinations__IpBilling__Shared: http://ipbilling-server:8080
+      Cors__AllowedOrigins__0: http://localhost:18081
+      # XD01-398: bucket keys only from a token that validates against the IdP; the organization claim of the test tokens.
+      AzureAdCiam__Instance: https://idp:8443/
+      AzureAdCiam__TenantId: *tenant-id
+      RateLimiting__OrganizationIdClaimType: org_id
+      # The production defaults (docs/perf/gateway-rate-limits.md); a load test (XD01-534) may override them.
+      RateLimiting__Api__TokenLimit: ${E2E_GATEWAY_RATE_LIMIT_API_TOKENS:-500}
+      RateLimiting__Tiles__TokenLimit: ${E2E_GATEWAY_RATE_LIMIT_TILE_TOKENS:-1000}
+    depends_on:
+      idp:
+        condition: service_healthy
+      server:
+        condition: service_healthy
+      server-cemar:
+        condition: service_healthy
+      server-coelba:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:18090:8080"
+    mem_limit: 384m
+    healthcheck: *host-healthcheck
+
+  web:
+    image: geoassets-test/web:local
+    build:
+      context: ..
+      dockerfile: apps/GeoAssets.Web/Dockerfile
+    restart: "no"
+    environment:
+      GEOASSETS_GATEWAY_URL: http://localhost:18090
+      GEOASSETS_IPBILLING_SERVER_URL: http://localhost:18090
+      GEOASSETS_TELEMETRY_EXPORT: "false"
+      GEOASSETS_CIAM_AUTHORITY: https://localhost:18085/e2e00000-0000-4000-8000-000000000531
+      GEOASSETS_CIAM_CLIENT_ID: 55555555-0000-4000-8000-000000000526
+      GEOASSETS_CIAM_KNOWN_AUTHORITY: localhost:18085
+      GEOASSETS_API_SCOPE: api://11111111-0000-4000-8000-000000000526/access_as_user
+      GEOASSETS_IPBILLING_API_SCOPE: ""
+      GEOASSETS_NEUTRAL_OPERATOR_API_SCOPE: api://22222222-0000-4000-8000-000000000526/access_as_user
+      GEOASSETS_MAP_RENDER_MODE: MapLibre
+      GEOASSETS_MAP_ICON_ORIGINS: ""
+    volumes:
+      # The image's template plus AzureAdCiam:KnownAuthorities, which MSAL.js needs for a non-Microsoft authority (no
+      # cloud instance discovery). scripts/test-e2e.sh checks that it still carries every key of the image's template.
+      - ./test/web/appsettings.Production.json.template:/etc/nginx/templates/appsettings.Production.json.template:ro
+    depends_on:
+      gateway:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:18081:8080"
+    mem_limit: 64m
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/"]
+      interval: 3s
+      timeout: 5s
+      retries: 30
+
+  # ── Optional: traces, metrics and logs of every host (scripts/test-e2e.sh --observability) ─────────────────────────
+  otel-lgtm:
+    profiles: ["observability"]
+    image: grafana/otel-lgtm:0.41.2@sha256:79dbbe04d810bfe93fd0310610a1643ba4ed420e7432143a810e71e9cba2541e
+    ports:
+      - "127.0.0.1:18300:3000"
+    mem_limit: 1536m
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS -o /dev/null http://127.0.0.1:3000/api/health"]
+      interval: 5s
+      timeout: 5s
+      retries: 60
+
+networks:
+  default:
+    ipam:
+      config:
+        # Fixed so the silos can trust the gateway's X-Forwarded-Prefix (GeoAssets:ForwardedPrefix:TrustedNetworks).
+        - subnet: ${E2E_SUBNET:-10.231.53.0/24}
+
+volumes:
+  # The PKI of deploy/test/pki/generate.sh — project-scoped, removed by `down -v`.
+  pki:
