@@ -54,6 +54,9 @@ public sealed class OccupancyProblemMapper : IProblemDetailsMapper
         TargetIsNotAPoleException notAPole => WorkflowProblemResults.Create(
             StatusCodes.Status422UnprocessableEntity, OccupancyProblemCodes.NotAPole,
             "The target is not a pole.", notAPole.Message, ("assetTypeId", notAPole.AssetTypeId)),
+        SourceAssetTypesUnavailableException unavailable => WorkflowProblemResults.Create(
+            StatusCodes.Status503ServiceUnavailable, OccupancyProblemCodes.CatalogUnavailable,
+            "The catalog of the order's source cannot say which targets are poles now; retry later.", unavailable.Message),
         InvalidServiceOrderTransitionException transition => WorkflowProblemResults.Create(
             StatusCodes.Status409Conflict, WorkflowProblemCodes.OrderInvalidState,
             "The order's state does not allow this change.", transition.Message,

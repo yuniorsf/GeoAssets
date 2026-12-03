@@ -20,9 +20,7 @@ namespace GeoAssets.E2E.ServiceOrders;
 public sealed class OccupancyApprovalSagaTests
 {
     public const string Defect =
-        "NeutralOperator.Server cannot stage occupancy: (1) it registers no IAssetProvider, so no target is a pole by its " +
-        "'occupiable-support' role (422 occupancy.not-a-pole) unless the deprecated Workflow:Occupancy:PoleAssetTypeIds is set; " +
-        "(2) its HttpTenantContext reads the caller's organization from a token claim no ClaimMapping is configured for " +
+        "NeutralOperator.Server cannot stage occupancy (XD01-565): its HttpTenantContext reads the caller's organization from a token claim no ClaimMapping is configured for " +
         "(never the kernel-resolved organization), so the NeutralOperatorDbContext stores refuse the change set " +
         "(400 validation.failed 'The change set belongs to another organization than the store's').";
 

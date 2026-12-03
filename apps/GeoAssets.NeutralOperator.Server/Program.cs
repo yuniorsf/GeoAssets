@@ -55,6 +55,13 @@ if (string.IsNullOrWhiteSpace(gatewayBaseUrl)
 
 builder.Services.AddKernelServiceCallerClients(kernelBaseAddress.ToString(), gatewayBaseUrl);
 
+// Which targets are poles (XD01-566): this host holds no catalog, so the occupiable-support role is read from the order's
+// source — the kernel's asset types, or the silo's through the gateway — as the service caller, cached per source.
+builder.Services.AddOptions<SourceAssetTypeCacheOptions>()
+    .Bind(builder.Configuration.GetSection(SourceAssetTypeCacheOptions.SectionName))
+    .Validate(o => o.IsValid, $"{SourceAssetTypeCacheOptions.SectionName}: TimeToLive must be positive and MaxSources at least 1.")
+    .ValidateOnStart();
+
 // The caller's own identity, as the kernel answers it for the caller's token (ADR-001 D3): the WorkflowPrincipal every
 // ServiceOrderRules decision is made for, and the RequireAuthorization("…") permission policies.
 builder.Services.AddKernelIdentity(kernelBaseAddress);

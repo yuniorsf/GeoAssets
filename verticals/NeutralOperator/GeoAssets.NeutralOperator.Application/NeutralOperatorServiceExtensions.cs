@@ -25,9 +25,10 @@ public static class NeutralOperatorServiceExtensions
     /// staged preview. Expects <see cref="OrderTypeRegistry"/>, <see cref="ServiceOrderRules"/>,
     /// <see cref="IServiceOrderReader"/>, <see cref="IServiceOrderTargetReader"/>,
     /// <see cref="IPoleOccupancyReader"/> and both change-set ports to be registered by the host.
-    /// A target is a pole when its asset type carries <see cref="OrderOccupancyOptions.PoleRole"/> in the host's
-    /// <see cref="IAssetProvider"/> (XD01-368), or is one of the deprecated
-    /// <see cref="OrderOccupancyOptions.PoleAssetTypeIds"/> <paramref name="configure"/> may still name.
+    /// A target is a pole when its asset type carries <see cref="OrderOccupancyOptions.PoleRole"/> (XD01-368) in the catalog of
+    /// the order's source (XD01-566): the host's <see cref="ISourceAssetTypeReader"/> when it registers one (a host without a
+    /// catalog of its own, which reads the kernel's or the silo's remotely), else its <see cref="IAssetProvider"/>'s — or is one of
+    /// the deprecated <see cref="OrderOccupancyOptions.PoleAssetTypeIds"/> <paramref name="configure"/> may still name.
     /// </summary>
     public static IServiceCollection AddOrderOccupancyStaging(
         this IServiceCollection services,
@@ -49,11 +50,16 @@ public static class NeutralOperatorServiceExtensions
             sp.GetRequiredService<IOccupancyChangeSetWriter>(),
             sp.GetRequiredService<OrderOccupancyOptions>(),
             sp.GetService<TimeProvider>() ?? TimeProvider.System,
-            sp.GetService<IAssetProvider>()));
+            SourceAssetTypes(sp)));
         services.TryAddScoped<IOrderOccupancyStagingService>(sp => sp.GetRequiredService<OrderOccupancyStagingService>());
 
         return services;
     }
+
+    /// <summary>The host's <see cref="ISourceAssetTypeReader"/>, else one over its <see cref="IAssetProvider"/>, else none.</summary>
+    private static ISourceAssetTypeReader? SourceAssetTypes(IServiceProvider sp) =>
+        sp.GetService<ISourceAssetTypeReader>()
+        ?? (sp.GetService<IAssetProvider>() is { } assets ? new AssetProviderSourceAssetTypeReader(assets) : null);
 
     /// <summary>
     /// Registers the shared-use dispatch (XD01-316): one scoped

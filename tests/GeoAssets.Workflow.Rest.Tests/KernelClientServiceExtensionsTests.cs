@@ -212,6 +212,37 @@ public sealed class KernelClientServiceExtensionsTests
         provider.GetRequiredService<IOrganizationGrantClient>().Should().NotBeSameAs(provider.GetRequiredService<IOrganizationGrantClient>());
     }
 
+    // ── The asset types of an order's source (XD01-566) ─────────────────────────
+
+    private const string AssetTypesJson = """[ { "id": "00000000-0000-0000-0000-000000000004", "name": "Poste", "roles": [ "occupiable-support" ] } ]""";
+
+    [Fact]
+    public async Task TheSourceAssetTypeReader_ReadsTheKernelFromItsRoot_AndASiloThroughTheGateway_AsTheServiceCaller_CachedPerSource()
+    {
+        var kernel = new RecordingKernelHandler(_ => RecordingKernelHandler.Json(HttpStatusCode.OK, AssetTypesJson));
+        var gateway = new RecordingKernelHandler(_ => RecordingKernelHandler.Json(HttpStatusCode.OK, AssetTypesJson));
+        var services = new ServiceCollection();
+        services.AddSingleton<IServiceAuthTokenProvider, FakeServiceAuthTokenProvider>();
+        services.AddKernelServiceCallerClients("http://geoassets-server:8080", "http://geoassets-gateway:8080");
+        services.AddHttpClient(KernelClientServiceExtensions.HttpClientName).ConfigurePrimaryHttpMessageHandler(() => kernel);
+        services.AddHttpClient(KernelClientServiceExtensions.GatewayHttpClientName).ConfigurePrimaryHttpMessageHandler(() => gateway);
+        using var provider = services.BuildServiceProvider();
+
+        for (var i = 0; i < 2; i++)
+        {
+            (await provider.GetRequiredService<ISourceAssetTypeReader>().GetAssetTypesAsync(null, CancellationToken.None)).Should().ContainSingle();
+            (await provider.GetRequiredService<ISourceAssetTypeReader>().GetAssetTypesAsync("cemar.local", CancellationToken.None)).Should().ContainSingle();
+        }
+
+        var toKernel = kernel.Requests.Should().ContainSingle("the second read is the cache's").Subject;
+        toKernel.Original.Should().Be("http://geoassets-server:8080/api/geoassets/asset-types");
+        toKernel.Authorization.Should().StartWith("Bearer service-token-");
+        var toSilo = gateway.Requests.Should().ContainSingle().Subject;
+        toSilo.Original.Should().Be("http://geoassets-gateway:8080/api/geoassets/asset-types");
+        toSilo.Headers.GetValueOrDefault("X-Tenant-Domain").Should().Be("cemar.local");
+        provider.GetRequiredService<SourceAssetTypeCache>().Should().BeSameAs(provider.GetRequiredService<SourceAssetTypeCache>());
+    }
+
     [Fact]
     public void TheNamedClient_IsTheOneEveryClientShares()
     {

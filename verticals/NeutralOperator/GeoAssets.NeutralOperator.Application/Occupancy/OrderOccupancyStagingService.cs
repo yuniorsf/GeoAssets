@@ -1,4 +1,3 @@
-using GeoAssets.Core.Interfaces;
 using GeoAssets.NeutralOperator.Domain.Occupancy;
 using GeoAssets.Core.Models;
 using GeoAssets.Workflow.Orders;
@@ -35,10 +34,12 @@ public sealed class OrderOccupancyStagingService : IOrderOccupancyStagingService
     private readonly IOccupancyChangeSetWriter _changeSetWriter;
     private readonly OrderOccupancyOptions _options;
     private readonly TimeProvider _timeProvider;
-    private readonly IAssetProvider? _assets;
+    private readonly ISourceAssetTypeReader? _assetTypes;
 
-    /// <param name="assets">The asset catalog whose types say which targets are poles (<see cref="OrderOccupancyOptions.PoleRole"/>,
-    /// XD01-368). Without it only <see cref="OrderOccupancyOptions.PoleAssetTypeIds"/> are poles.</param>
+    /// <param name="assetTypes">The asset types of each order's source catalog — the kernel's, or the order's silo's
+    /// (<see cref="IServiceOrder.SourceTenantDomain"/>, XD01-566) — whose roles say which targets are poles
+    /// (<see cref="OrderOccupancyOptions.PoleRole"/>, XD01-368). Without it only <see cref="OrderOccupancyOptions.PoleAssetTypeIds"/>
+    /// are poles.</param>
     public OrderOccupancyStagingService(
         IServiceOrderReader orders,
         OrderTypeRegistry orderTypes,
@@ -49,7 +50,7 @@ public sealed class OrderOccupancyStagingService : IOrderOccupancyStagingService
         IOccupancyChangeSetWriter changeSetWriter,
         OrderOccupancyOptions options,
         TimeProvider timeProvider,
-        IAssetProvider? assets = null)
+        ISourceAssetTypeReader? assetTypes = null)
     {
         ArgumentNullException.ThrowIfNull(orders);
         ArgumentNullException.ThrowIfNull(orderTypes);
@@ -70,14 +71,14 @@ public sealed class OrderOccupancyStagingService : IOrderOccupancyStagingService
         _changeSetWriter = changeSetWriter;
         _options = options;
         _timeProvider = timeProvider;
-        _assets = assets;
+        _assetTypes = assetTypes;
     }
 
     public async Task<TargetOccupancyView> GetAsync(string orderId, string targetId, WorkflowPrincipal principal, CancellationToken ct)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(targetId);
-        await AuthorizeAsync(orderId, principal, OrderAction.View, ct).ConfigureAwait(false);
-        var target = await PoleTargetAsync(orderId, targetId, ct).ConfigureAwait(false);
+        var order = await AuthorizeAsync(orderId, principal, OrderAction.View, ct).ConfigureAwait(false);
+        var target = await PoleTargetAsync(order, targetId, ct).ConfigureAwait(false);
 
         return await ViewAsync(target, ct).ConfigureAwait(false);
     }
@@ -107,7 +108,7 @@ public sealed class OrderOccupancyStagingService : IOrderOccupancyStagingService
         if (ServiceOrderTransitions.IsTerminalState(_orderTypes.Find(order.OrderTypeId), order.Status))
             throw new InvalidServiceOrderTransitionException(order.Status, order.Status);
 
-        var target = await PoleTargetAsync(orderId, targetId, ct).ConfigureAwait(false);
+        var target = await PoleTargetAsync(order, targetId, ct).ConfigureAwait(false);
         var live = await _occupancy.GetForPoleAsync(target.FeatureId, ct).ConfigureAwait(false);
         var changeSet = Check(order, target, changes, live, principal);
 
@@ -121,8 +122,8 @@ public sealed class OrderOccupancyStagingService : IOrderOccupancyStagingService
     public async Task<bool> DiscardAsync(string orderId, string targetId, WorkflowPrincipal principal, CancellationToken ct)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(targetId);
-        await AuthorizeAsync(orderId, principal, OrderAction.Annotate, ct).ConfigureAwait(false);
-        await PoleTargetAsync(orderId, targetId, ct).ConfigureAwait(false);
+        var order = await AuthorizeAsync(orderId, principal, OrderAction.Annotate, ct).ConfigureAwait(false);
+        await PoleTargetAsync(order, targetId, ct).ConfigureAwait(false);
 
         return await _changeSetWriter.DiscardAsync(orderId, targetId, ct).ConfigureAwait(false);
     }
@@ -155,12 +156,21 @@ public sealed class OrderOccupancyStagingService : IOrderOccupancyStagingService
         return order;
     }
 
-    private async Task<ServiceOrderTarget> PoleTargetAsync(string orderId, string targetId, CancellationToken ct)
+    /// <summary>
+    /// The target, once it is a pole: of one of the deprecated <see cref="OrderOccupancyOptions.PoleAssetTypeIds"/> (no catalog
+    /// read), else of an asset type carrying <see cref="OrderOccupancyOptions.PoleRole"/> in the catalog of the order's source.
+    /// </summary>
+    private async Task<ServiceOrderTarget> PoleTargetAsync(IServiceOrder order, string targetId, CancellationToken ct)
     {
-        var target = await _targets.GetByIdAsync(orderId, targetId, ct).ConfigureAwait(false)
-            ?? throw new OrderTargetNotFoundException(orderId, targetId);
+        var target = await _targets.GetByIdAsync(order.Id, targetId, ct).ConfigureAwait(false)
+            ?? throw new OrderTargetNotFoundException(order.Id, targetId);
 
-        return _options.IsPole(target.AssetTypeId, _assets?.GetAssetTypes() ?? [])
+        if (_options.PoleAssetTypeIds.Contains(target.AssetTypeId)) return target;
+
+        var assetTypes = _assetTypes is null
+            ? []
+            : await _assetTypes.GetAssetTypesAsync(order.SourceTenantDomain, ct).ConfigureAwait(false);
+        return _options.IsPole(target.AssetTypeId, assetTypes)
             ? target
             : throw new TargetIsNotAPoleException(targetId, target.AssetTypeId);
     }

@@ -215,7 +215,7 @@ public sealed class OrderOccupancyStagingServiceTests
         assets.AddAssetType(plain);
         var sut = new OrderOccupancyStagingService(
             fixture.Orders, fixture.OrderTypes, fixture.Rules, fixture.Targets, fixture.Occupancy, fixture.ChangeSets, fixture.ChangeSets,
-            fixture.Options, fixture.Clock, assets);
+            fixture.Options, fixture.Clock, new AssetProviderSourceAssetTypeReader(assets));
         await fixture.SeedOrderAsync(assetTypeId: support.Id.ToString());
         await fixture.SeedOrderAsync("ord-2", assetTypeId: plain.Id.ToString());
 

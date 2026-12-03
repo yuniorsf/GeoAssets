@@ -4,6 +4,7 @@ using GeoAssets.NeutralOperator.Application.SharedUse;
 using GeoAssets.NeutralOperator.Domain.Occupancy;
 using GeoAssets.Workflow.Orders;
 using GeoAssets.Workflow.Rest;
+using GeoAssets.Workflow.Targets;
 
 namespace GeoAssets.NeutralOperator.Rest;
 
@@ -27,6 +28,7 @@ public sealed class NeutralOperatorProblemMapper : IWorkflowProblemMapper
             OccupancyProblemCodes.EntryNotFound => new OccupancyEntryNotFoundException(problem.Detail),
             OccupancyProblemCodes.NotAPole => new TargetIsNotAPoleException(problem.Detail),
             OccupancyProblemCodes.TargetReleased => new OccupancyTargetReleasedException(problem.Detail),
+            OccupancyProblemCodes.CatalogUnavailable => new SourceAssetTypesUnavailableException(problem.Detail),
             // Approval that commits staged occupancy (XD01-318).
             OccupancyProblemCodes.ConcurrentModification => new OccupancyConflictException(problem.GetStrings("poleFeatureIds")),
             // Approval saga (XD01-383).

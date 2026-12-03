@@ -6,6 +6,7 @@ using GeoAssets.NeutralOperator.Application.SharedUse;
 using GeoAssets.NeutralOperator.Domain.Occupancy;
 using GeoAssets.NeutralOperator.Rest;
 using GeoAssets.Workflow.Orders;
+using GeoAssets.Workflow.Targets;
 using Xunit;
 
 namespace GeoAssets.Workflow.Rest.Tests;
@@ -31,6 +32,7 @@ public sealed class NeutralOperatorProblemMapperTests
         { OccupancyProblemCodes.EntryNotFound, typeof(OccupancyEntryNotFoundException) },
         { OccupancyProblemCodes.NotAPole, typeof(TargetIsNotAPoleException) },
         { OccupancyProblemCodes.TargetReleased, typeof(OccupancyTargetReleasedException) },
+        { OccupancyProblemCodes.CatalogUnavailable, typeof(SourceAssetTypesUnavailableException) },
         { OccupancyProblemCodes.ConcurrentModification, typeof(OccupancyConflictException) },
         { OccupancyProblemCodes.ApplyPending, typeof(OccupancyApplyPendingException) },
         { OccupancyProblemCodes.ApplyNotPending, typeof(OccupancyApplyNotPendingException) },

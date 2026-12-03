@@ -23,6 +23,12 @@ public static class OccupancyProblemCodes
     /// <summary>The target's feature is not of a pole asset type.</summary>
     public const string NotAPole = "occupancy.not-a-pole";
 
+    /// <summary>
+    /// The catalog of the order's source (the kernel's, or the order's silo's) could not say which asset types are poles now
+    /// (XD01-566): unreachable, refusing or failing. Nothing was read or staged; retry later.
+    /// </summary>
+    public const string CatalogUnavailable = "occupancy.catalog-unavailable";
+
     /// <summary>The target was released when its order closed.</summary>
     public const string TargetReleased = "occupancy.target-released";
 
