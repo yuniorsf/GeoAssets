@@ -59,8 +59,9 @@ internal sealed class ServiceOrderTargetRecordConfiguration : IEntityTypeConfigu
          .HasForeignKey(t => t.KernelOrderId)
          .OnDelete(DeleteBehavior.Cascade);
 
-        // An order — of one vertical — holds a feature at most once; also the conflict target of
-        // the repositories' insert-if-absent, and the (vertical, order) lookup of the ledger.
+        // An order — of one vertical — holds a feature at most once; with the primary key, an
+        // arbiter of the repositories' insert-if-absent (XD01-567), and the (vertical, order)
+        // lookup of the ledger.
         b.HasIndex(t => new { t.VerticalId, t.ServiceOrderId, t.FeatureId }).IsUnique();
 
         // "Which open orders hold these features?" — partial, so it stays as small as the set of

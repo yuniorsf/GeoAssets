@@ -147,7 +147,11 @@ public sealed class EFTargetLedgerStore : ITargetLedgerStore
         foreach (var batch in records.Chunk(EFServiceOrderTargetRepository.InsertRowsPerStatement))
         {
             var (sql, parameters) = EFServiceOrderTargetRepository.BuildInsertIfAbsent(_db, batch, returningAll: true);
-            inserted.AddRange(await RunReturningAsync(sql, parameters, ct).ConfigureAwait(false));
+            var written = await RunReturningAsync(sql, parameters, ct).ConfigureAwait(false);
+            if (written.Count < batch.Length)
+                await EFServiceOrderTargetRepository.ThrowIfAnyIdIsTakenAsync(_db, batch, ct).ConfigureAwait(false);
+
+            inserted.AddRange(written);
         }
 
         return inserted;

@@ -75,7 +75,7 @@ public sealed class LedgerExclusivityTests
         {
             var (orderId, poles, results) = await RaceAppliesOfOneOrderAsync(orders, concurrency: 4, ct);
 
-            // Whatever each racing request answered (see the known-defect test below), the reservation is whole and single.
+            // Whatever each racing request answered (see the test below), the reservation is whole and single.
             results.Should().Contain(r => r.Status == HttpStatusCode.OK, string.Join(" | ", results));
             (await LedgerTable.RowsAsync(Stack.Compose, "geoassets_cemar", orderId, ct)).Select(r => r.FeatureId)
                 .Should().BeEquivalentTo(poles, "exactly one row per pole in the silo's ledger");
@@ -84,7 +84,7 @@ public sealed class LedgerExclusivityTests
         }
     }
 
-    [KnownDefectFact(ConcurrentMirrorDefect)]
+    [E2EFact]
     public async Task Concurrent_applies_of_one_order_never_fail_with_a_server_error()
     {
         using var cts = new CancellationTokenSource(TimeSpan.FromMinutes(3));
@@ -99,12 +99,6 @@ public sealed class LedgerExclusivityTests
             results.Should().AllSatisfy(r => r.Status.Should().BeOneOf([HttpStatusCode.OK, HttpStatusCode.Conflict], r.ToString()));
         }
     }
-
-    public const string ConcurrentMirrorDefect =
-        "LedgerOrderTargetSelectionService.MirrorAsync copies the ledger's target ids into NeutralOperator.Server's " +
-        "ServiceOrderTargets with EFServiceOrderTargetRepository.AddRangeAsync, whose INSERT … ON CONFLICT (VerticalId, " +
-        "ServiceOrderId, FeatureId) DO NOTHING does not absorb the primary-key conflict two racing mirrors of the same target " +
-        "id raise: 500 (23505 duplicate key PK_ServiceOrderTargets) for concurrent applies of one order.";
 
     /// <summary><paramref name="concurrency"/> concurrent applies of the same two fresh poles to one new order.</summary>
     private static async Task<(string OrderId, IReadOnlyList<string> Poles, GatewayResponse[] Results)> RaceAppliesOfOneOrderAsync(

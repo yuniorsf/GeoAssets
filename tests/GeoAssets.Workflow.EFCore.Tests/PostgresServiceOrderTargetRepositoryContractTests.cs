@@ -134,6 +134,69 @@ public sealed class PostgresServiceOrderTargetRepositoryContractTests : ServiceO
         (await harness.Reader.CountAsync("ord-1", CancellationToken.None)).Should().Be(Features);
     }
 
+    /// <summary>
+    /// XD01-567: the NeutralOperator host mirrors the ledger's targets with their own ids, so racing applies of one order
+    /// insert the very same rows — same id, same (vertical, order, feature). Both unique keys must absorb that race; a
+    /// conflict clause naming only (vertical, order, feature) let the primary key raise 23505 in most rounds.
+    /// </summary>
+    [Fact]
+    public async Task AddRangeAsync_ConnectionsRacingToAddTheSameTargets_StoreEachOnceAndNoCallFails()
+    {
+        const int Rounds = 12;
+        const int Writers = 8;
+        const int Features = 40;
+        await using var harness = await CreateHarnessAsync();
+        var connectionString = await PostgresTargetStoreDatabase.EnsureCreatedAsync(DatabaseName);
+
+        for (var round = 0; round < Rounds; round++)
+        {
+            var orderId = $"ord-{round:D2}";
+            await harness.Orders.AddAsync(new ServiceOrder { Id = orderId, OrderTypeId = "inspection", OrganizationId = Tenant, CreatedBy = "u1", CreatedAt = Now.UtcDateTime });
+            var targets = Enumerable.Range(0, Features)
+                .Select(feature => new ServiceOrderTargetBuilder()
+                    .WithId(TargetLedger.TargetId("neutral-operator", orderId, $"feat-{feature:D3}"))
+                    .WithOrderId(orderId)
+                    .WithFeatureId($"feat-{feature:D3}")
+                    .WithOrganizationId(Tenant)
+                    .Build())
+                .ToList();
+            var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+            var attempts = Enumerable.Range(0, Writers).Select(async _ =>
+            {
+                await using var context = PostgresTargetStoreDatabase.NewContext(connectionString, new FakeTenantContext(Tenant));
+                await context.Database.OpenConnectionAsync();
+                await start.Task;
+                return await new EFServiceOrderTargetRepository(context).AddRangeAsync(orderId, targets, CancellationToken.None);
+            }).ToList();
+            start.SetResult();
+            var inserted = await Task.WhenAll(attempts);
+
+            inserted.Sum().Should().Be(Features, $"round {round}: each target is inserted by exactly one of the racing calls");
+            (await AllTargetsAsync(harness, orderId)).Select(t => t.Id).Should().BeEquivalentTo(targets.Select(t => t.Id));
+        }
+    }
+
+    [Fact]
+    public async Task AddRangeAsync_TargetWhoseIdAnotherFeatureAlreadyUses_ThrowsAndStoresNothingFromTheCall()
+    {
+        await using var harness = await CreateHarnessAsync();
+        await SeedOrderWithTargetAsync(harness, "ord-1", "tgt-taken");
+        var batch = new[]
+        {
+            new ServiceOrderTargetBuilder().WithId("tgt-new").WithOrderId("ord-1").WithFeatureId("feat-new").WithOrganizationId(Tenant).Build(),
+            new ServiceOrderTargetBuilder().WithId("tgt-taken").WithOrderId("ord-1").WithFeatureId("feat-other").WithOrganizationId(Tenant).Build(),
+        };
+
+        var act = () => harness.Writer.AddRangeAsync("ord-1", batch, CancellationToken.None);
+
+        await act.Should().ThrowAsync<DbUpdateException>();
+        (await harness.Reader.CountAsync("ord-1", CancellationToken.None)).Should().Be(1, "the call's other target was rolled back with it");
+    }
+
+    private static async Task<IReadOnlyList<ServiceOrderTarget>> AllTargetsAsync(TargetStoreContractHarness harness, string orderId) =>
+        (await harness.Reader.GetPageAsync(new OrderTargetQuery(orderId, pageSize: OrderTargetQuery.MaxPageSize), CancellationToken.None)).Items;
+
     [Fact]
     public async Task ClosingAnOrder_StampsItsTargetsWithTheClockAsUtc_AndTheOpenTargetIndexIsPartial()
     {
