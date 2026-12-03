@@ -11,7 +11,9 @@ API's `access_as_user`) are required: unset, sign-in fails. Two scopes are optio
 registration of its own (CIAM model (b)), and each is consented at sign-in:
 
 - `GEOASSETS_IPBILLING_API_SCOPE` (`GeoAssetsIpBillingServer:ApiScope`, XD01-343): the IpBilling API's scope. Blank = the
-  IP-billing client asks for the kernel's scope.
+  IP-billing client asks for the kernel's scope. It is also the `GeoAssetsServer:RouteScopes` entry of `/api/ip-billing/`
+  (XD01-562), so the service-order calls routed there through the gateway — the IP-billing order types' descriptors name
+  `/api/ip-billing/workflow/service-orders` — carry the same token.
 - `GEOASSETS_NEUTRAL_OPERATOR_API_SCOPE` (the `GeoAssetsServer:RouteScopes` entry of `/api/v/neutral-operator/`, XD01-537):
   the NeutralOperator API's scope, sent only on that vertical's gateway routes. Blank = those routes keep the kernel's
   scope.

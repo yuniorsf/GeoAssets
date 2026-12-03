@@ -22,6 +22,7 @@ public sealed class ProductionSettingsTemplateTests
     private const string IpBillingApiScope = "api://00000000-0000-0000-0000-000000000004/access_as_user";
     private const string NeutralOperatorApiScope = "api://00000000-0000-0000-0000-000000000005/access_as_user";
     private const string NeutralOperatorRoutePrefix = "/api/v/neutral-operator/";
+    private const string IpBillingRoutePrefix = "/api/ip-billing/";
 
     private static readonly Regex Placeholder = new(@"\$\{(?<name>[A-Z_]+)\}", RegexOptions.CultureInvariant | RegexOptions.ExplicitCapture, TimeSpan.FromSeconds(1));
     private static readonly Regex ConfigurationRead = new("""Configuration\["(?<key>[A-Za-z:]+(?:BaseUrl))"\]""", RegexOptions.CultureInvariant | RegexOptions.ExplicitCapture, TimeSpan.FromSeconds(1));
@@ -39,7 +40,7 @@ public sealed class ProductionSettingsTemplateTests
 
     private const string AppInsightsConnectionString = "InstrumentationKey=00000000-0000-0000-0000-000000000000;IngestionEndpoint=https://ingest.example.test/";
 
-    private static string Rendered(string appInsightsConnectionString = AppInsightsConnectionString, string telemetryExport = "false", string renderMode = "MapLibre", string iconOrigins = "", string neutralOperatorApiScope = NeutralOperatorApiScope) => Template()
+    private static string Rendered(string appInsightsConnectionString = AppInsightsConnectionString, string telemetryExport = "false", string renderMode = "MapLibre", string iconOrigins = "", string neutralOperatorApiScope = NeutralOperatorApiScope, string ipBillingApiScope = IpBillingApiScope) => Template()
         .Replace("${GEOASSETS_NEUTRAL_OPERATOR_API_SCOPE}", neutralOperatorApiScope, StringComparison.Ordinal)
         .Replace("${GEOASSETS_MAP_ICON_ORIGINS}", iconOrigins, StringComparison.Ordinal)
         .Replace("${GEOASSETS_TELEMETRY_EXPORT}", telemetryExport, StringComparison.Ordinal)
@@ -50,7 +51,7 @@ public sealed class ProductionSettingsTemplateTests
         .Replace("${GEOASSETS_CIAM_AUTHORITY}", CiamAuthority, StringComparison.Ordinal)
         .Replace("${GEOASSETS_CIAM_CLIENT_ID}", CiamClientId, StringComparison.Ordinal)
         .Replace("${GEOASSETS_API_SCOPE}", ApiScope, StringComparison.Ordinal)
-        .Replace("${GEOASSETS_IPBILLING_API_SCOPE}", IpBillingApiScope, StringComparison.Ordinal);
+        .Replace("${GEOASSETS_IPBILLING_API_SCOPE}", ipBillingApiScope, StringComparison.Ordinal);
 
     private static string ValueOf(JsonElement root, string key)
     {
@@ -200,14 +201,47 @@ public sealed class ProductionSettingsTemplateTests
     {
         var routes = BoundApiScopeRoutes(Rendered());
 
-        routes.Routes.Should().ContainSingle().Which.Should().Be(new ApiScopeRoute(NeutralOperatorRoutePrefix, NeutralOperatorApiScope));
-        routes.AdditionalScopes.Should().Equal(NeutralOperatorApiScope);
+        routes.Routes.Should().ContainSingle(r => string.Equals(r.PathPrefix, NeutralOperatorRoutePrefix, StringComparison.Ordinal))
+            .Which.Should().Be(new ApiScopeRoute(NeutralOperatorRoutePrefix, NeutralOperatorApiScope));
+        routes.AdditionalScopes.Should().Contain(NeutralOperatorApiScope);
+        routes.ScopeFor(new Uri($"{GatewayUrl}{NeutralOperatorRoutePrefix}workflow/service-orders")).Should().Be(NeutralOperatorApiScope);
     }
 
     [Fact]
-    public void TheNeutralOperatorScope_RenderedBlank_LeavesEveryRouteOnTheKernelScope()
+    public void TheNeutralOperatorScope_RenderedBlank_LeavesItsRoutesOnTheKernelScope()
     {
         var routes = BoundApiScopeRoutes(Rendered(neutralOperatorApiScope: ""));
+
+        routes.Routes.Should().NotContain(r => string.Equals(r.PathPrefix, NeutralOperatorRoutePrefix, StringComparison.Ordinal));
+        routes.ScopeFor(new Uri($"{GatewayUrl}{NeutralOperatorRoutePrefix}workflow/service-orders")).Should().Be(ApiScope);
+    }
+
+    [Fact]
+    public void TheIpBillingScope_RenderedFromItsVariable_IsTheRouteScopeOfItsGatewayRoutes_OverAppsettings()
+    {
+        var routes = BoundApiScopeRoutes(Rendered());
+
+        routes.Routes.Should().ContainSingle(r => string.Equals(r.PathPrefix, IpBillingRoutePrefix, StringComparison.Ordinal))
+            .Which.Should().Be(new ApiScopeRoute(IpBillingRoutePrefix, IpBillingApiScope));
+        routes.AdditionalScopes.Should().BeEquivalentTo([NeutralOperatorApiScope, IpBillingApiScope]);
+        routes.ScopeFor(new Uri($"{GatewayUrl}{IpBillingRoutePrefix}workflow/service-orders/by-order-type/ip-levantamento"))
+            .Should().Be(IpBillingApiScope, "the descriptor-routed IP-billing order reads go to IpBilling.Server under its own API's token (XD01-562)");
+        routes.ScopeFor(new Uri($"{GatewayUrl}/api/workflow/service-orders")).Should().Be(ApiScope);
+    }
+
+    [Fact]
+    public void TheIpBillingScope_RenderedBlank_LeavesItsRoutesOnTheKernelScope()
+    {
+        var routes = BoundApiScopeRoutes(Rendered(ipBillingApiScope: ""));
+
+        routes.Routes.Should().NotContain(r => string.Equals(r.PathPrefix, IpBillingRoutePrefix, StringComparison.Ordinal));
+        routes.ScopeFor(new Uri($"{GatewayUrl}{IpBillingRoutePrefix}workflow/service-orders/lev-1")).Should().Be(ApiScope);
+    }
+
+    [Fact]
+    public void EveryVerticalScope_RenderedBlank_LeavesEveryRouteOnTheKernelScope()
+    {
+        var routes = BoundApiScopeRoutes(Rendered(neutralOperatorApiScope: "", ipBillingApiScope: ""));
 
         routes.HasRouteScopes.Should().BeFalse();
         routes.AllScopes.Should().Equal(ApiScope);
