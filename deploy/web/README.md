@@ -24,7 +24,9 @@ it is also where the vertical hosts forward the caller's token. NeutralOperator.
 `AzureAdCiam__ClientId` (`deploy/neutral-operator/.env`). Otherwise those requests fail with 401 (kernel) or 502
 `kernel.token-rejected` (vertical host). See `deploy/neutral-operator/README.md` "Token audiences". The scope is rendered
 when the container starts, so after changing `.env` restart the container (`docker compose -f deploy/web/docker-compose.yaml
-up -d`); no rebuild is needed.
+up -d`); no rebuild is needed. To roll this out to an environment that is already serving traffic, follow
+`docs/runbooks/ciam-model-b-rollout.md` (XD01-403). It explains why this variable and NeutralOperator.Server's
+`ClientId` change in the same deploy.
 
 ## Point marker icons (XD01-509)
 

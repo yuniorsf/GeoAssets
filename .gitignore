@@ -69,6 +69,9 @@ deploy/web/.env
 # the public repo; dotnet user-secrets covers the equivalent Server-side values)
 apps/GeoAssets.Web/wwwroot/appsettings.Local.json
 
+# The same for the MAUI app (XD01-403): embedded over appsettings.json only when it exists
+apps/GeoAssets.MAUI/appsettings.Local.json
+
 # Stray caches that land in the repo root when $HOME gets redirected here during a sandboxed run
 /.local/
 /Library/

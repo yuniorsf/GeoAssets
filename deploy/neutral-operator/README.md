@@ -51,6 +51,12 @@ exactly those routes (XD01-397) — every other request keeps the kernel's scope
 5. Set this host's `AzureAdCiam__ClientId` to the NeutralOperator API's client id.
 6. List its audience on the kernel: `AzureAdCiam__AdditionalAudiences__N=<NeutralOperator API client id>`.
 
+The steps above are the settings, not the order in which to apply them. This host accepts only its own audience, so a
+live environment that moves from model (a) to model (b) answers 401 on these routes between the switch of this host's
+`ClientId` and the switch of the clients' scope. MAUI installs that still send the kernel's scope keep failing until
+they update. The rollout order, the checks and the rollback for an environment are in
+`docs/runbooks/ciam-model-b-rollout.md` (XD01-403).
+
 Alternatively (model (a)) set `AzureAdCiam__ClientId` to the kernel's API audience, leave the clients' route scope blank,
 and the kernel needs no extra audience.
 
