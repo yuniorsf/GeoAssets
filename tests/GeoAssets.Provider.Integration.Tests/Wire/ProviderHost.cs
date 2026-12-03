@@ -11,17 +11,19 @@ namespace GeoAssets.Provider.Integration.Tests.Wire;
 /// <summary>
 /// The providers composed as a host composes them (XD01-529): <c>AddGeoAssetsRest</c>, <c>AddGeoAssetsWfs</c> and
 /// <c>AddGeoAssetsWms</c>, with the named <c>GeoAssetsServer</c> client every REST and WFS request goes through given
-/// <see cref="WireStubs.ClientTimeout"/>, and the providers' log kept in <see cref="Log"/>.
+/// <see cref="WireStubs.ClientTimeout"/> (or the case's, <see cref="UseClientTimeoutFor"/>), and the providers' log kept
+/// in <see cref="Log"/>.
 /// </summary>
 internal sealed class ProviderHost : IDisposable
 {
     private readonly ServiceProvider _services;
+    private TimeSpan _clientTimeout = WireStubs.ClientTimeout;
 
     public ProviderHost()
     {
         var services = new ServiceCollection();
         services.AddLogging(logging => logging.AddProvider(Log).SetMinimumLevel(LogLevel.Debug));
-        services.AddHttpClient(WfsProviderFactory.HttpClientName, client => client.Timeout = WireStubs.ClientTimeout);
+        services.AddHttpClient(WfsProviderFactory.HttpClientName, client => client.Timeout = _clientTimeout);
         services.AddGeoAssetsRest();
         services.AddGeoAssetsWfs();
         services.AddGeoAssetsWms();
@@ -29,6 +31,10 @@ internal sealed class ProviderHost : IDisposable
     }
 
     public RecordingLoggerProvider Log { get; } = new();
+
+    /// <summary>Gives the clients of the later connects the timeout of a case injecting <paramref name="fault"/>
+    /// (<see cref="WireStubs.ClientTimeoutFor"/>).</summary>
+    public void UseClientTimeoutFor(WireFault fault) => _clientTimeout = WireStubs.ClientTimeoutFor(fault);
 
     public IProviderPlugin Plugin(string id) =>
         _services.GetServices<IProviderPlugin>().Single(p => string.Equals(p.Id, id, StringComparison.Ordinal));

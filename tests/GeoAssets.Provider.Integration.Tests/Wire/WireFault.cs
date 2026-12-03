@@ -12,7 +12,7 @@ internal enum WireFault
     /// <summary>504 with an empty body.</summary>
     GatewayTimeout,
 
-    /// <summary>A 200 answered well past the client's timeout (<see cref="WireStubs.ClientTimeout"/>).</summary>
+    /// <summary>A 200 answered well past the client's timeout in such a case (<see cref="WireStubs.SlowCaseClientTimeout"/>).</summary>
     SlowPastTimeout,
 
     /// <summary>The TCP connection reset (RST) as soon as the request head arrives — <see cref="ResettingFront"/>.</summary>
