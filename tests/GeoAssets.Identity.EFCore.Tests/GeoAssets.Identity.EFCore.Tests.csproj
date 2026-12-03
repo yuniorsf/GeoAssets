@@ -29,6 +29,8 @@
   <ItemGroup>
     <ProjectReference Include="..\..\core\GeoAssets.Identity\GeoAssets.Identity.csproj" />
     <ProjectReference Include="..\..\apps\GeoAssets.Identity.EFCore\GeoAssets.Identity.EFCore.csproj" />
+    <!-- XD01-539: concurrent seeding runs against a database on the shared PostGIS server (XD01-525). -->
+    <ProjectReference Include="..\GeoAssets.Testing.Postgres\GeoAssets.Testing.Postgres.csproj" />
   </ItemGroup>
 
 </Project>
