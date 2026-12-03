@@ -51,6 +51,9 @@ internal static class SecurityTestContainerFixture
                 .WithDatabase("geoassets_security_test")
                 .WithUsername("geoassets")
                 .WithPassword("geoassets")
+                // XD01-470: dozens of tests migrate a database of their own, and each one's Npgsql pool keeps its idle
+                // connections for the rest of the run; with the classes serialized they outlast the default 100 slots.
+                .WithCommand("-c", "max_connections=500")
                 .Build();
             await _container.StartAsync();
             var connectionString = _container.GetConnectionString();
