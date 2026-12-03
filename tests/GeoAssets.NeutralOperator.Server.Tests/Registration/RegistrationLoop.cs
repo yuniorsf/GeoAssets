@@ -16,7 +16,10 @@ internal sealed class RegistrationLoop : IAsyncDisposable
     private readonly ServiceProvider _provider;
     private readonly VerticalRegistrationService _service;
 
-    public RegistrationLoop(VerticalRegistrationOptions? options = null, IEnumerable<IModulePermissionContributor>? extraContributors = null)
+    public RegistrationLoop(
+        VerticalRegistrationOptions? options = null,
+        IEnumerable<IModulePermissionContributor>? extraContributors = null,
+        IReadOnlyList<string>? silos = null)
     {
         Client = new FakeVerticalRegistrationClient();
         Time = new SchedulingAwareTimeProvider(new DateTimeOffset(2026, 11, 20, 12, 0, 0, TimeSpan.Zero));
@@ -33,7 +36,16 @@ internal sealed class RegistrationLoop : IAsyncDisposable
             State,
             Microsoft.Extensions.Options.Options.Create(Options),
             Time,
-            NullLogger<VerticalRegistrationService>.Instance);
+            NullLogger<VerticalRegistrationService>.Instance,
+            Microsoft.Extensions.Options.Options.Create(SilosOf(silos ?? [])));
+    }
+
+    private static ServiceOrderSourceOptions SilosOf(IReadOnlyList<string> silos)
+    {
+        var options = new ServiceOrderSourceOptions();
+        foreach (var silo in silos)
+            options.SiloSources.Add(new ServiceOrderSiloSource { TenantDomain = silo, OrganizationId = Guid.NewGuid() });
+        return options;
     }
 
     public FakeVerticalRegistrationClient Client { get; }

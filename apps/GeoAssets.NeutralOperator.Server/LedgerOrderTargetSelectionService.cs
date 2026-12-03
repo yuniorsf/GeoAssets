@@ -30,6 +30,8 @@ namespace GeoAssets.NeutralOperator.Server;
 ///   them locally. The add is idempotent on (order, feature): a retried apply re-reserves nothing and re-mirrors safely.</item>
 ///   <item><b>Record</b> the selection on the order and its <see cref="OrderAction.Annotate"/> action-log entry, as the engine does.</item>
 /// </list>
+/// Every ledger call goes to the order's source (ADR-003 D2, XD01-520): the kernel's ledger for a kernel order, the silo's —
+/// through the gateway — for an order on a distributor silo's features.
 /// Release is <see cref="LedgerTargetReleaseLifecycleHook"/>'s, when the order closes.
 /// </summary>
 internal sealed class LedgerOrderTargetSelectionService(
@@ -119,7 +121,8 @@ internal sealed class LedgerOrderTargetSelectionService(
             request.AcceptTruncation,
             request.Page,
             request.PageSize,
-            principal.UserId);
+            principal.UserId,
+            order.SourceTenantDomain);
 
     private async Task MirrorAsync(IServiceOrder order, CancellationToken ct)
     {
@@ -127,7 +130,8 @@ internal sealed class LedgerOrderTargetSelectionService(
         var open = new List<ServiceOrderTarget>();
         for (var skip = 0; ; skip += MirrorPageSize)
         {
-            var page = await ledger.GetUsagesAsync(key, order.OrganizationId, skip, MirrorPageSize, ct).ConfigureAwait(false);
+            var page = await ledger.GetUsagesAsync(key, order.OrganizationId, order.SourceTenantDomain, skip, MirrorPageSize, ct)
+                .ConfigureAwait(false);
             open.AddRange(page.Items
                 .Where(entry => entry.ReleasedAt is null)
                 .Select(entry => entry.Target with { OrderId = order.Id, VerticalId = TargetLedger.KernelVerticalId }));

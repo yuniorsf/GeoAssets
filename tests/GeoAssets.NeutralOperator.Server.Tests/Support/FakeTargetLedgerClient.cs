@@ -14,7 +14,13 @@ internal sealed class FakeTargetLedgerClient : ITargetLedgerClient
 
     public List<(TargetLedgerKey Key, Guid OrganizationId, IReadOnlyCollection<string>? TargetIds, string? Actor)> Releases { get; } = [];
 
+    /// <summary>The source each release went to (null = the kernel's ledger), in call order (XD01-520).</summary>
+    public List<string?> ReleaseSources { get; } = [];
+
     public List<(int Skip, int Take)> UsagePages { get; } = [];
+
+    /// <summary>The source each usages page was read from (null = the kernel's ledger), in call order (XD01-520).</summary>
+    public List<string?> UsageSources { get; } = [];
 
     /// <summary>Thrown by <see cref="ReserveAsync"/> and <see cref="PreviewAsync"/> when set.</summary>
     public Exception? ReserveFailure { get; set; }
@@ -62,21 +68,26 @@ internal sealed class FakeTargetLedgerClient : ITargetLedgerClient
     }
 
     public Task<IReadOnlyList<TargetLedgerEventItem>?> ReleaseAsync(
-        TargetLedgerKey key, Guid organizationId, IReadOnlyCollection<string>? targetIds, string? actor, CancellationToken ct)
+        TargetLedgerKey key, Guid organizationId, string? sourceTenantDomain, IReadOnlyCollection<string>? targetIds, string? actor,
+        CancellationToken ct)
     {
         Releases.Add((key, organizationId, targetIds, actor));
+        ReleaseSources.Add(sourceTenantDomain);
         return ReleaseFailure is not null
             ? Task.FromException<IReadOnlyList<TargetLedgerEventItem>?>(ReleaseFailure)
             : Task.FromResult<IReadOnlyList<TargetLedgerEventItem>?>([]);
     }
 
     public Task<IReadOnlyList<TargetLedgerEventItem>?> CommitAsync(
-        TargetLedgerKey key, Guid organizationId, IReadOnlyCollection<string>? targetIds, string? actor, CancellationToken ct) =>
+        TargetLedgerKey key, Guid organizationId, string? sourceTenantDomain, IReadOnlyCollection<string>? targetIds, string? actor,
+        CancellationToken ct) =>
         throw new NotSupportedException("The NeutralOperator host never commits through the ledger.");
 
-    public Task<PagedResult<TargetLedgerEntry>> GetUsagesAsync(TargetLedgerKey key, Guid organizationId, int skip, int take, CancellationToken ct)
+    public Task<PagedResult<TargetLedgerEntry>> GetUsagesAsync(
+        TargetLedgerKey key, Guid organizationId, string? sourceTenantDomain, int skip, int take, CancellationToken ct)
     {
         UsagePages.Add((skip, take));
+        UsageSources.Add(sourceTenantDomain);
         return Task.FromResult(new PagedResult<TargetLedgerEntry> { Items = [.. Entries.Skip(skip).Take(take)], TotalCount = Entries.Count });
     }
 }

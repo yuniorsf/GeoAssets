@@ -77,7 +77,7 @@ internal sealed class FakeKernel(IReadOnlyDictionary<string, TestIdentity> ident
             .Concat(request.Content?.Headers ?? Enumerable.Empty<KeyValuePair<string, IEnumerable<string>>>())
             .ToDictionary(h => h.Key, h => string.Join(',', h.Value), StringComparer.OrdinalIgnoreCase);
         var uri = request.RequestUri!;
-        var recorded = new RecordedRequest(request.Method, uri.AbsolutePath, uri.Query, headers, body);
+        var recorded = new RecordedRequest(request.Method, uri.AbsolutePath, uri.Query, headers, body, uri.Host);
         _requests.Enqueue(recorded);
 
         return Route(recorded);

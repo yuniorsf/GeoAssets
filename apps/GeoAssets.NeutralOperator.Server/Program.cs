@@ -42,7 +42,18 @@ var kernelBaseAddress = new Uri(kernelBaseUrl.TrimEnd('/') + "/", UriKind.Absolu
 builder.Services.AddServiceAuthTokenProvider(builder.Configuration);
 builder.Services.AddGeoCoreRestClient(new Uri(kernelBaseAddress, "api/geoassets").ToString());
 builder.Services.AddOrganizationScopedGeoCoreClient(new Uri(kernelBaseAddress, "api/geoassets").ToString());
-builder.Services.AddKernelServiceCallerClients(kernelBaseAddress.ToString());
+// A distributor silo's ledger and registry (ADR-003 D2, XD01-520) are reached through the gateway: GeoCoreServer:GatewayBaseUrl,
+// required as soon as ServiceOrders:SiloSources lists a silo.
+var gatewayBaseUrl = builder.Configuration["GeoCoreServer:GatewayBaseUrl"];
+if (string.IsNullOrWhiteSpace(gatewayBaseUrl)
+    && builder.Configuration.GetSection($"{ServiceOrderSourceOptions.SectionName}:SiloSources").GetChildren().Any())
+{
+    throw new InvalidOperationException(
+        "Configuration 'GeoCoreServer:GatewayBaseUrl' not found, but ServiceOrders:SiloSources lists silos: their target ledgers " +
+        "are reached through the gateway. Set it to the gateway's root URL (GeoCoreServer__GatewayBaseUrl).");
+}
+
+builder.Services.AddKernelServiceCallerClients(kernelBaseAddress.ToString(), gatewayBaseUrl);
 
 // The caller's own identity, as the kernel answers it for the caller's token (ADR-001 D3): the WorkflowPrincipal every
 // ServiceOrderRules decision is made for, and the RequireAuthorization("…") permission policies.
