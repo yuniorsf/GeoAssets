@@ -263,6 +263,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "GeoAssets.Observability.Int
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "GeoAssets.Workflow.Messaging.Testing", "tests\GeoAssets.Workflow.Messaging.Testing\GeoAssets.Workflow.Messaging.Testing.csproj", "{D9B484DD-D8AC-4A6D-8CE0-BC188DB2C8BD}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "GeoAssets.Testing.Oidc", "tests\GeoAssets.Testing.Oidc\GeoAssets.Testing.Oidc.csproj", "{8C90A030-742E-4C4F-9AEF-A48B40F8869B}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -1665,6 +1667,18 @@ Global
 		{D9B484DD-D8AC-4A6D-8CE0-BC188DB2C8BD}.Release|x64.Build.0 = Release|Any CPU
 		{D9B484DD-D8AC-4A6D-8CE0-BC188DB2C8BD}.Release|x86.ActiveCfg = Release|Any CPU
 		{D9B484DD-D8AC-4A6D-8CE0-BC188DB2C8BD}.Release|x86.Build.0 = Release|Any CPU
+		{8C90A030-742E-4C4F-9AEF-A48B40F8869B}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{8C90A030-742E-4C4F-9AEF-A48B40F8869B}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{8C90A030-742E-4C4F-9AEF-A48B40F8869B}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{8C90A030-742E-4C4F-9AEF-A48B40F8869B}.Debug|x64.Build.0 = Debug|Any CPU
+		{8C90A030-742E-4C4F-9AEF-A48B40F8869B}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{8C90A030-742E-4C4F-9AEF-A48B40F8869B}.Debug|x86.Build.0 = Debug|Any CPU
+		{8C90A030-742E-4C4F-9AEF-A48B40F8869B}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{8C90A030-742E-4C4F-9AEF-A48B40F8869B}.Release|Any CPU.Build.0 = Release|Any CPU
+		{8C90A030-742E-4C4F-9AEF-A48B40F8869B}.Release|x64.ActiveCfg = Release|Any CPU
+		{8C90A030-742E-4C4F-9AEF-A48B40F8869B}.Release|x64.Build.0 = Release|Any CPU
+		{8C90A030-742E-4C4F-9AEF-A48B40F8869B}.Release|x86.ActiveCfg = Release|Any CPU
+		{8C90A030-742E-4C4F-9AEF-A48B40F8869B}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
@@ -1789,5 +1803,6 @@ Global
 		{2DD8B012-2498-4B63-B971-E5746FDC5FA9} = {CCD3B5E8-ACE5-4F68-9F12-661D411D8BEB}
 		{43718E9B-AA0C-416C-82BA-E814E93CFA81} = {CCD3B5E8-ACE5-4F68-9F12-661D411D8BEB}
 		{D9B484DD-D8AC-4A6D-8CE0-BC188DB2C8BD} = {CCD3B5E8-ACE5-4F68-9F12-661D411D8BEB}
+		{8C90A030-742E-4C4F-9AEF-A48B40F8869B} = {CCD3B5E8-ACE5-4F68-9F12-661D411D8BEB}
 	EndGlobalSection
 EndGlobal
