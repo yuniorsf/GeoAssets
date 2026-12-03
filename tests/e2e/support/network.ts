@@ -27,4 +27,14 @@ export class NetworkLog {
   matching(pattern: RegExp): Exchange[] {
     return this.exchanges.filter(e => pattern.test(new URL(e.url).pathname));
   }
+
+  /** A mark of what is recorded so far, for {@link since}. */
+  mark(): number {
+    return this.exchanges.length;
+  }
+
+  /** The exchanges recorded after `mark` whose path matches — e.g. what the map fetched after an action. */
+  since(mark: number, pattern: RegExp): Exchange[] {
+    return this.exchanges.slice(mark).filter(e => pattern.test(new URL(e.url).pathname));
+  }
 }

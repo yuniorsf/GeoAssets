@@ -18,6 +18,35 @@ export const composeProject = env('E2E_COMPOSE_PROJECT', 'geoassets-test');
 export const composeFile = env('E2E_COMPOSE_FILE', path.join(repoRoot, 'deploy', 'docker-compose.test.yaml'));
 export const artifactsDir = env('E2E_ARTIFACTS_DIR', path.join(repoRoot, 'TestResults', 'e2e'));
 
+/** Whether the suite runs in CI (`CI` set to anything but `false`/`0`): a slower, shared runner gets longer waits. */
+export const isCi = !!process.env.CI && !/^(false|0)$/i.test(process.env.CI.trim());
+
+/** A positive whole number of milliseconds from the environment, else the fallback; anything else fails the run at once. */
+const milliseconds = (name: string, fallback: number): number => {
+  const raw = process.env[name]?.trim();
+  if (!raw) return fallback;
+  const value = Number(raw);
+  if (!Number.isInteger(value) || value <= 0) throw new Error(`${name} must be a positive whole number of milliseconds, not '${raw}'`);
+  return value;
+};
+
+/**
+ * XD01-570: how long a map or tile expectation may take — the map idle, a feature drawn from a tile set or the overlay,
+ * a style or tile request answered, the selection or context menu a map click opens (support/wait.ts, support/map.ts).
+ * Under host load the MapLibre map (SwiftShader WebGL, the WebAssembly client's interop) and the tile hosts take far longer
+ * than an idle machine's few seconds, so the default is generous here and longer in CI (`E2E_MAP_TIMEOUT_MS` overrides).
+ */
+export const mapTimeoutMs = milliseconds('E2E_MAP_TIMEOUT_MS', isCi ? 180_000 : 90_000);
+
+/** Playwright's default for every other expectation (plain UI state): its own 30 s here, longer in CI. */
+export const expectTimeoutMs = isCi ? 60_000 : 30_000;
+
+/**
+ * One test's budget (`E2E_TEST_TIMEOUT_MS` overrides): a web spec signs in, connects its entry and waits for the map a few
+ * times in a row (up to five map waits on its longest path), so it is derived from the map timeout to never cut those short.
+ */
+export const testTimeoutMs = milliseconds('E2E_TEST_TIMEOUT_MS', Math.max(180_000, 5 * mapTimeoutMs));
+
 /** Where the setup project keeps each persona's signed-in browser state (under TestResults/, git-ignored). */
 export const authDir = path.join(artifactsDir, 'playwright-auth');
 

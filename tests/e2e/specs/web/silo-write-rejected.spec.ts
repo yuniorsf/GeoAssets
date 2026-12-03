@@ -1,9 +1,8 @@
-import { gatewayUrl } from '../../support/env';
+import { mapTimeoutMs } from '../../support/env';
 import { expect, test } from '../../support/fixtures';
-import { sourcesDrawing } from '../../support/map';
-import { NetworkLog } from '../../support/network';
-import { personas } from '../../support/personas';
-import { expectDrawnFromSiloTiles, openCemarSilo, selectOnMap, siloTileSource } from '../../support/silo';
+import { expectDrawnFrom, layersFilteringOut } from '../../support/map';
+import { cemarSilo, personas } from '../../support/personas';
+import { expectDrawnFromSiloTiles, openCemarSilo, selectOnMap, siloTilePath, siloTileSource } from '../../support/silo';
 
 /**
  * Spec 5 — a silo write the server refuses (XD01-494/495): the CEMAR partner reads every CEMAR feature (unscoped
@@ -17,19 +16,17 @@ test.use({ persona: personas.cemarPartner });
 
 const scoped = { id: 'e2e-cemar-scoped-001', lon: -44.2998, lat: -2.5310 };
 
-test('a write outside the grant scope is refused by the silo, reported and rolled back on the map', async ({ page, context, persona }) => {
-  const gateway = new NetworkLog(context, url => url.origin === gatewayUrl);
-
+test('a write outside the grant scope is refused by the silo, reported and rolled back on the map', async ({ page, persona, gateway }) => {
   await openCemarSilo(page, persona, scoped);
-  await expectDrawnFromSiloTiles(page, scoped);
+  await expectDrawnFromSiloTiles(page, gateway, scoped);
 
   const panel = await selectOnMap(page, scoped);
-  await expect(panel.getByRole('textbox').first()).toHaveValue('CEMAR scoped pole 001');
+  await expect(panel.getByRole('textbox').first()).toHaveValue('CEMAR scoped pole 001', { timeout: mapTimeoutMs });
   await expect(panel.getByRole('textbox', { name: 'Asset name' })).toBeEnabled();
 
   // Selected, the feature is drawn as the overlay over its hidden tile copy.
-  await expect.poll(() => sourcesDrawing(page, scoped),
-    { message: 'the selected feature is drawn as the overlay' }).toEqual(['geoassets-features']);
+  await expectDrawnFrom(page, scoped, 'the selected feature is drawn as the overlay',
+    sources => sources.length === 1 && sources[0] === 'geoassets-features');
 
   // CustomAttributeEditor: one Key/Value pair of text boxes per attribute.
   const keys = panel.getByRole('textbox', { name: 'Key' });
@@ -42,18 +39,26 @@ test('a write outside the grant scope is refused by the silo, reported and rolle
   await valueInput.press('Tab');
 
   const put = page.waitForResponse(response =>
-    response.request().method() === 'PUT' && new URL(response.url()).pathname === `/api/geoassets/features/${scoped.id}`);
+    response.request().method() === 'PUT' && new URL(response.url()).pathname === `/api/geoassets/features/${scoped.id}`,
+  { timeout: mapTimeoutMs });
+  const saved = gateway.mark();
   await panel.getByRole('button', { name: 'Save', exact: true }).click();
   expect((await put).status(), 'the silo refuses the write').toBe(403);
 
   const notice = page.locator('.map-write-rejected');
-  await expect(notice).toBeVisible();
+  await expect(notice).toBeVisible({ timeout: mapTimeoutMs });
   await expect(notice).toHaveAttribute('role', 'alert');
   await expect(notice).toContainText('The change was not saved: Not authorized to edit this feature. The map shows the saved version again.');
 
   // The overlay is released: the feature is drawn from the silo tiles again, not from the overlay source.
-  await expect.poll(() => sourcesDrawing(page, scoped),
-    { message: 'the tile copy is drawn again and the overlay is gone' }).toEqual([siloTileSource]);
+  const siloRequests = new RegExp(`^/silos/${cemarSilo.replace('.', '\\.')}/tiles/`);
+  await expectDrawnFrom(page, scoped, 'the tile copy is drawn again and the overlay is gone',
+    sources => sources.length === 1 && sources[0] === siloTileSource,
+    async () => ({
+      siloRequestsSinceSave: gateway.since(saved, siloRequests).map(e => `${e.status} ${new URL(e.url).pathname}`),
+      siloTilesAnswered: gateway.matching(siloTilePath).length,
+      siloLayersHidingIt: await layersFilteringOut(page, scoped.id, siloTileSource),
+    }));
   expect(gateway.matching(new RegExp(`^/api/geoassets/features/${scoped.id}$`)).map(e => e.status), 'the silo read the feature, then refused the write')
     .toEqual(expect.arrayContaining([200, 403]));
 
