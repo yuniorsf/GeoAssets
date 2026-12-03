@@ -1,0 +1,57 @@
+﻿{
+  Request: {
+    Method: POST,
+    Target: /api/field-service/inspections,
+    Headers: {
+      Authorization: Bearer eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJjb250cmFjdCJ9.c2lnbmF0dXJl,
+      Origin: https://web.test,
+      X-Custom: kept,
+      X-Forwarded-For: 198.51.100.66,
+      X-Forwarded-Host: evil.test,
+      X-Forwarded-Prefix: /evil,
+      X-Forwarded-Proto: gopher,
+      X-GeoAssets-Organization-Id: Guid_1,
+      X-Organization-Id: Guid_2
+    },
+    Body: {"orderId":"o1"}
+  },
+  Forwarded: [
+    {
+      Backend: field-service,
+      Method: POST,
+      Path: /api/field-service/inspections,
+      Query: ,
+      Headers: {
+        Authorization: Bearer eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJjb250cmFjdCJ9.c2lnbmF0dXJl,
+        Content-Length: 16,
+        Content-Type: application/json; charset=utf-8,
+        Host: field-service.test,
+        Origin: https://web.test,
+        X-Custom: kept,
+        X-Forwarded-For: 203.0.113.10,
+        X-Forwarded-Host: gateway.test,
+        X-Forwarded-Proto: https
+      },
+      Body: {"orderId":"o1"}
+    }
+  ],
+  Response: {
+    Status: 200,
+    Headers: {
+      Access-Control-Allow-Origin: [
+        https://web.test
+      ],
+      Content-Type: [
+        application/json
+      ],
+      Vary: [
+        X-Tenant-Domain, Accept-Encoding,
+        Origin
+      ],
+      X-Backend: [
+        field-service
+      ]
+    },
+    Body: {"backend":"field-service"}
+  }
+}

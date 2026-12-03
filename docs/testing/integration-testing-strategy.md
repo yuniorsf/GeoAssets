@@ -72,6 +72,7 @@
   - **Kafka:** Validate `GeoAssets.Workflow.Messaging.Kafka` producer/consumer groups, `KafkaMessageTypeFilter`, dead-letter handling, and outbox dispatch against a live broker. Use **Redpanda** (`docker.redpanda.com/redpandadata/redpanda`) in `deploy/docker-compose.test.yaml` as a lightweight, JVM-free Kafka-compatible broker.
   - **Azure Service Bus:** Use `Testcontainers.ServiceBus` (backed by Microsoft's official Service Bus Emulator container) to test `GeoAssets.Workflow.Messaging.ServiceBus` topics, subscriptions, and filters without an Azure subscription.
   - **Protobuf Contracts:** Run `buf breaking` (and/or `Verify.Xunit` wire-format snapshots) on `GeoAssets.Workflow.Messaging.Protobuf` (`AssetMutationBatchRequestedV1`, `OrderStateChangedV1`, reply events) so schema changes cannot silently break cross-host consumers.
+    **In place (XD01-528):** `tests/GeoAssets.Workflow.Messaging.Protobuf.Tests/Contracts` (`Category=Contract`, `SubCategory=Messaging`, no Docker, no `buf`) snapshots each `.proto` file's compiled descriptor with `Verify.Xunit` and holds the serializer to committed golden wire bytes of the envelope, `OrderStateChangedV1` and the mutation-batch request/applied/rejected messages (serialize → same bytes; golden bytes → every field read back); `Protos/buf.yaml` (`WIRE_JSON`) carries the `buf breaking` command for Stage 2 (XD01-535).
 
 ### Layer 3 — API Gateway (YARP), Multi-Host Routing & Auth (OIDC/CIAM)
 - **Tools:** **`WireMock.Net`** (in-process JWKS) + **`ghcr.io/soluto/oidc-server-mock`** (Docker Compose IdP) + **`PactNet`** / OpenAPI contract checks.
@@ -79,6 +80,7 @@
   - **In-process Auth (`WebApplicationFactory`):** Host an ephemeral `WireMock.Net` server exposing `/.well-known/openid-configuration` and `/jwks` backed by generated RSA keys. Configure `AzureAdCiam:Instance` / `TenantId` to point to the local WireMock origin so `GatewayTokenValidator`, `KernelAudiences` (`AzureAdCiam:AdditionalAudiences`), and `ForwardedBearerTokenHandler` execute real cryptographic verification.
   - **Compose E2E Auth:** Run `ghcr.io/soluto/oidc-server-mock` with pre-seeded test personas (Kernel admin, CEMAR distributor operator, COELBA distributor operator, NeutralOperator reviewer, FieldService contractor, unauthorized caller).
   - **Cross-Service Contracts:** Verify HTTP contracts between `GeoAssets.Gateway` and downstream hosts (`Server`, `NeutralOperator.Server`, `FieldService.Server`, `IpBilling.Server`), including `X-Tenant-Domain` routing, `/silos/{tenantDomain}/tiles/**` prefix rewriting (`X-Forwarded-Prefix`), `Vary` headers, CORS authority, and `502 kernel.token-rejected` error translation.
+    **In place (XD01-528):** `tests/GeoAssets.Gateway.Tests/Contracts` (`Category=Contract`, `SubCategory=Gateway`, in-process `TestServer` backends, no Docker) snapshots per route what the caller sent, what each backend received and what came back (Verify); the kernel side's `Vary`/trusted `X-Forwarded-Prefix` (`TileSiloPrefixTests`) and problem shapes (`KernelFailureTranslationTests`) carry the same traits. Verify over PactNet: both sides of each call live in this repo and are exercised in one process, so a broker-mediated consumer/provider split adds nothing. `scripts/test-integration.sh contracts` runs `Category=Contract` alone; the fast stage runs it on every PR.
 
 ### Layer 4 — External & OGC Spatial Providers (WFS, WMS, REST, PMTiles, GDAL)
 - **Tools:** **`WireMock.Net`** + **HTTP Range static server (`nginx` / `Testcontainers.Minio`)** + **Linux container fixtures**.
@@ -165,6 +167,7 @@ Apply consistent traits across all `.NET` test projects so fast unit tests and h
 |---|---|---|
 | *(default / untagged)* | Fast unit & architecture tests | None (in-memory only) |
 | `Category=Architecture` | Architecture & ratchet invariants | None |
+| `Category=Contract` | Protobuf descriptor/wire and gateway↔host HTTP contracts (XD01-528; `SubCategory` `Messaging`/`Gateway`) | None (runs in the fast stage) |
 | `Category=Integration` | Component integration tests (Level A) | Docker (`Testcontainers`), `WireMock.Net` |
 | `Category=E2E` | Full-stack black-box suites (Level B) | `deploy/docker-compose.test.yaml` |
 

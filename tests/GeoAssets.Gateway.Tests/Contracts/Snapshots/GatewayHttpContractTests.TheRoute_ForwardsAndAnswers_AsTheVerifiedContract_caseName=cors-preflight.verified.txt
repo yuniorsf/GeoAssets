@@ -1,0 +1,30 @@
+﻿{
+  Request: {
+    Method: OPTIONS,
+    Target: /api/v/neutral-operator/workflow/service-orders,
+    Headers: {
+      Access-Control-Request-Headers: authorization,content-type,
+      Access-Control-Request-Method: POST,
+      Origin: https://web.test
+    }
+  },
+  Forwarded: [],
+  Response: {
+    Status: 204,
+    Headers: {
+      Access-Control-Allow-Headers: [
+        authorization,content-type
+      ],
+      Access-Control-Allow-Methods: [
+        POST
+      ],
+      Access-Control-Allow-Origin: [
+        https://web.test
+      ],
+      Vary: [
+        Origin
+      ]
+    },
+    Body: 
+  }
+}

@@ -1,0 +1,57 @@
+﻿{
+  Request: {
+    Method: POST,
+    Target: /api/v/neutral-operator/workflow/service-orders?dryRun=true,
+    Headers: {
+      Authorization: Bearer eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJjb250cmFjdCJ9.c2lnbmF0dXJl,
+      Origin: https://web.test,
+      X-Custom: kept,
+      X-Forwarded-For: 198.51.100.66,
+      X-Forwarded-Host: evil.test,
+      X-Forwarded-Prefix: /evil,
+      X-Forwarded-Proto: gopher,
+      X-GeoAssets-Organization-Id: Guid_1,
+      X-Organization-Id: Guid_2
+    },
+    Body: {"orderTypeId":"shared-use-pole-work"}
+  },
+  Forwarded: [
+    {
+      Backend: neutral-operator,
+      Method: POST,
+      Path: /api/workflow/service-orders,
+      Query: ?dryRun=true,
+      Headers: {
+        Authorization: Bearer eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJjb250cmFjdCJ9.c2lnbmF0dXJl,
+        Content-Length: 38,
+        Content-Type: application/json; charset=utf-8,
+        Host: neutral-operator.test,
+        Origin: https://web.test,
+        X-Custom: kept,
+        X-Forwarded-For: 203.0.113.10,
+        X-Forwarded-Host: gateway.test,
+        X-Forwarded-Proto: https
+      },
+      Body: {"orderTypeId":"shared-use-pole-work"}
+    }
+  ],
+  Response: {
+    Status: 200,
+    Headers: {
+      Access-Control-Allow-Origin: [
+        https://web.test
+      ],
+      Content-Type: [
+        application/json
+      ],
+      Vary: [
+        X-Tenant-Domain, Accept-Encoding,
+        Origin
+      ],
+      X-Backend: [
+        neutral-operator
+      ]
+    },
+    Body: {"backend":"neutral-operator"}
+  }
+}

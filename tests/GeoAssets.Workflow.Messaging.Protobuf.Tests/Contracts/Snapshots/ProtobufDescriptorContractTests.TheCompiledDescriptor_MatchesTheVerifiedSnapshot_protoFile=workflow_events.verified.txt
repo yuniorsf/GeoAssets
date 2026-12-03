@@ -1,0 +1,51 @@
+﻿file geoassets/messaging/v1/workflow_events.proto
+syntax proto3
+package geoassets.messaging.v1
+import google/protobuf/timestamp.proto
+options { "csharpNamespace": "GeoAssets.Workflow.Messaging.Protobuf.V1" }
+
+message OrderStateChangedEventProto
+  field 1 order_id: String Optional
+  field 2 order_type_id: String Optional
+  field 3 previous_status: String Optional
+  field 4 new_status: String Optional
+  field 5 performed_by: String Optional
+  field 6 occurred_at: Message .google.protobuf.Timestamp Optional
+  field 7 correlation_id: String Optional proto3_optional oneof=_correlation_id
+  field 8 metadata: Message .geoassets.messaging.v1.OrderStateChangedEventProto.MetadataEntry Repeated
+  field 9 has_metadata: Bool Optional
+  field 10 vertical_id: String Optional proto3_optional oneof=_vertical_id
+  field 11 is_terminal: Bool Optional proto3_optional oneof=_is_terminal
+  field 12 organization_id: String Optional proto3_optional oneof=_organization_id
+  field 13 source_tenant_domain: String Optional proto3_optional oneof=_source_tenant_domain
+  oneof _correlation_id (synthetic: proto3 optional)
+  oneof _vertical_id (synthetic: proto3 optional)
+  oneof _is_terminal (synthetic: proto3 optional)
+  oneof _organization_id (synthetic: proto3 optional)
+  oneof _source_tenant_domain (synthetic: proto3 optional)
+  reserved numbers: (none)
+  reserved names: (none)
+
+  message MetadataEntry
+    options { "mapEntry": true }
+    field 1 key: String Optional
+    field 2 value: String Optional
+    reserved numbers: (none)
+    reserved names: (none)
+
+message TargetLedgerEventItemProto
+  field 1 target_id: String Optional
+  field 2 feature_id: String Optional
+  reserved numbers: (none)
+  reserved names: (none)
+
+message TargetLedgerEventProto
+  field 1 vertical_id: String Optional
+  field 2 order_id: String Optional
+  field 3 organization_id: String Optional
+  field 4 targets: Message .geoassets.messaging.v1.TargetLedgerEventItemProto Repeated
+  field 5 occurred_at: Message .google.protobuf.Timestamp Optional
+  field 6 performed_by: String Optional proto3_optional oneof=_performed_by
+  oneof _performed_by (synthetic: proto3 optional)
+  reserved numbers: (none)
+  reserved names: (none)

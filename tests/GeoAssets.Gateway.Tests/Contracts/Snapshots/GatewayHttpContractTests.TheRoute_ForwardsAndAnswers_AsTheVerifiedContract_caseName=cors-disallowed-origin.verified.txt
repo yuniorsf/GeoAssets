@@ -1,0 +1,42 @@
+﻿{
+  Request: {
+    Method: GET,
+    Target: /api/geoassets/features,
+    Headers: {
+      Authorization: Bearer eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJjb250cmFjdCJ9.c2lnbmF0dXJl,
+      Origin: https://evil.test
+    }
+  },
+  Forwarded: [
+    {
+      Backend: kernel,
+      Method: GET,
+      Path: /api/geoassets/features,
+      Query: ,
+      Headers: {
+        Authorization: Bearer eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJjb250cmFjdCJ9.c2lnbmF0dXJl,
+        Host: kernel.test,
+        Origin: https://evil.test,
+        X-Forwarded-For: 203.0.113.10,
+        X-Forwarded-Host: gateway.test,
+        X-Forwarded-Proto: https
+      },
+      Body: 
+    }
+  ],
+  Response: {
+    Status: 200,
+    Headers: {
+      Content-Type: [
+        application/json
+      ],
+      Vary: [
+        X-Tenant-Domain, Accept-Encoding
+      ],
+      X-Backend: [
+        kernel
+      ]
+    },
+    Body: {"backend":"kernel"}
+  }
+}

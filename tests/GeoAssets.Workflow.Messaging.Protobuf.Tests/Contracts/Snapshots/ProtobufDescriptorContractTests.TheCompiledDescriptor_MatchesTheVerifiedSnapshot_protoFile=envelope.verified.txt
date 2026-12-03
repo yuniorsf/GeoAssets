@@ -1,0 +1,37 @@
+﻿file geoassets/messaging/v1/envelope.proto
+syntax proto3
+package geoassets.messaging.v1
+import google/protobuf/timestamp.proto
+options { "csharpNamespace": "GeoAssets.Workflow.Messaging.Protobuf.V1" }
+
+message IntegrationEnvelopeProto
+  field 1 message_id: String Optional
+  field 2 message_type: String Optional
+  field 3 schema_version: Int32 Optional
+  field 4 partition_key: String Optional
+  field 5 content_type: String Optional
+  field 6 payload: Bytes Optional
+  field 7 occurred_at_utc: Message .google.protobuf.Timestamp Optional
+  field 8 source_service: String Optional proto3_optional oneof=_source_service
+  field 9 correlation_id: String Optional proto3_optional oneof=_correlation_id
+  field 10 causation_id: String Optional proto3_optional oneof=_causation_id
+  field 11 trace_parent: String Optional proto3_optional oneof=_trace_parent
+  field 12 trace_state: String Optional proto3_optional oneof=_trace_state
+  field 13 headers: Message .geoassets.messaging.v1.IntegrationEnvelopeProto.HeadersEntry Repeated
+  field 14 has_headers: Bool Optional
+  field 15 catalog_instance_id: String Optional proto3_optional oneof=_catalog_instance_id
+  oneof _source_service (synthetic: proto3 optional)
+  oneof _correlation_id (synthetic: proto3 optional)
+  oneof _causation_id (synthetic: proto3 optional)
+  oneof _trace_parent (synthetic: proto3 optional)
+  oneof _trace_state (synthetic: proto3 optional)
+  oneof _catalog_instance_id (synthetic: proto3 optional)
+  reserved numbers: (none)
+  reserved names: (none)
+
+  message HeadersEntry
+    options { "mapEntry": true }
+    field 1 key: String Optional
+    field 2 value: String Optional
+    reserved numbers: (none)
+    reserved names: (none)

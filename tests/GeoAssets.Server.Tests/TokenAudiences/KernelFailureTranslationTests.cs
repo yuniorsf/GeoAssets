@@ -11,6 +11,8 @@ using Xunit;
 namespace GeoAssets.Server.Tests.TokenAudiences;
 
 /// <summary>XD01-390: <see cref="KernelFailureTranslation"/> — what a failed call to the kernel becomes on a vertical host.</summary>
+[Trait("Category", "Contract")]
+[Trait("SubCategory", "Gateway")]
 public sealed class KernelFailureTranslationTests
 {
     private sealed record LogEntry(LogLevel Level, string Message);

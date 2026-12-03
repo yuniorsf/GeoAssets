@@ -89,3 +89,6 @@ crash.*.log
 # Python bytecode caches
 __pycache__/
 *.py[cod]
+
+# Verify snapshot mismatches (XD01-528) — reviewed, never committed
+*.received.*
