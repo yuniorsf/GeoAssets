@@ -61,17 +61,46 @@ unreachable kernel answers `503 kernel.unavailable`.
 
 ## Running it
 
-Start the kernel stack first (`deploy/server`, see its README): this stack joins its Docker network and reuses its
-Postgres container with a separate database.
+This host is the local stack's NeutralOperator vertical (XD01-551): the gateway's default `NEUTRAL_OPERATOR_DESTINATION`,
+with the kernel hosting no module. Start the broker and the kernel stack first (`deploy/broker`, `deploy/server`, see their
+READMEs). This stack joins their Docker network and reuses the kernel's Postgres container with a separate database.
 
 ```bash
 cd deploy/neutral-operator
-cp .env.example .env    # POSTGRES_PASSWORD = the deploy/server one; ServiceAuth/AzureAdCiam when you have them
+cp .env.example .env    # POSTGRES_PASSWORD = the deploy/server one; ServiceAuth (below) and AzureAdCiam
 docker compose up --build
 ```
 
 Or start everything at once from the repo root: `docker compose -f deploy/docker-compose.yaml up --build -d` (it includes
-`deploy/server`, this file and `deploy/web`; this file still reads its own `.env`).
+`deploy/broker`, `deploy/server`, this file and `deploy/web`; this file still reads its own `.env`). Started that way, this
+host waits for the kernel and the broker to be healthy.
+
+**The broker** (`WORKFLOW_OUTBOX_TRANSPORT`, default `ServiceBus`): `deploy/broker`'s Service Bus Emulator, topic
+`geoassets.workflow`. Approvals stage their asset mutation batch on it, and the saga reads the answers on its own
+subscriptions, `neutral-operator-applied` and `neutral-operator-rejected` (`deploy/broker/README.md`). Without a broker
+(`None`) approvals stay awaiting apply; see [The approval saga](#the-approval-saga-xd01-383).
+
+## Service-caller credentials (XD01-299, XD01-551)
+
+This host calls the kernel (registration, ledger, features) and the silos' ledgers through the gateway as
+`GeoAssets.ServiceCaller`, with client credentials. Its own registration in the CIAM tenant needs no redirect URI and no
+API of its own, only the kernel API's `GeoAssets.ServiceCaller` application role. Create it once, as an Application
+Administrator of the CIAM tenant, following the same steps as the network import CLI
+(`deploy/distributor-silo/README.md` "Credentials: the `GeoAssets.ServiceCaller` registration", steps 1–4). Use its own
+display name, e.g. `GeoAssets NeutralOperator.Server (service caller)`. Then fill in `.env`:
+
+```bash
+SERVICE_AUTH_ENABLED=true
+SERVICE_AUTH_INSTANCE=https://<tenant subdomain>.ciamlogin.com/     # the kernel's AzureAdCiam__Instance (XD01-452)
+SERVICE_AUTH_TENANT_ID=<CIAM tenant id>
+SERVICE_AUTH_CLIENT_ID=<this registration's client id>
+SERVICE_AUTH_CLIENT_SECRET=<its secret — only in this git-ignored file>
+SERVICE_AUTH_SCOPE=api://<kernel API client id>/.default
+```
+
+Any principal holding `GeoAssets.ServiceCaller` works, the network importer's included. A registration of its own keeps
+this host's secret, its rotation and its audit trail apart. `/readyz` answers 200 once the kernel accepted the
+registration ([Health and readiness](#health-and-readiness)).
 
 The one-shot `neutral-operator-db` service waits up to 60 s for the kernel's Postgres, then creates
 `geoassets_neutral_operator` when it does not exist. Both files declare the Compose project **`geoassets`**, so this stack
@@ -170,17 +199,18 @@ reach each order type at its descriptor's route on the gateway's origin — they
   serves the module in process exactly as before — and point `Destinations:NeutralOperator:Shared` at the kernel. The module's
   routes are identical on both hosts, so the same `/api/v/neutral-operator/** → /api/**` rewrite reaches either.
 
-**The local Docker stack keeps the kernel hosting the module** (`deploy/server`: `GeoAssets__Modules__1=neutral-operator` on
-`server`, the gateway's `Destinations__NeutralOperator__Shared=http://server:8080`): it has no `GeoAssets.ServiceCaller`
-credentials (this host's registration stays Degraded, ledger reservations answer 503) and no broker (the approval saga needs
-one). To run the vertical here instead, set in `deploy/server/.env`
+**The local Docker stack runs this host** (XD01-551): the kernel without the module, the gateway's
+`Destinations__NeutralOperator__Shared=http://neutral-operator:8080`, and `deploy/broker` for the saga. The rollback mode
+(the kernel hosting the module) is three lines in `deploy/server/.env`:
 
 ```bash
-KERNEL_NEUTRAL_OPERATOR_MODULE=                       # blank: the kernel without the module
-NEUTRAL_OPERATOR_DESTINATION=http://neutral-operator:8080
+KERNEL_NEUTRAL_OPERATOR_MODULE=neutral-operator
+NEUTRAL_OPERATOR_DESTINATION=http://server:8080
+WORKFLOW_OUTBOX_TRANSPORT=None
 ```
 
-restart `deploy/server`, then start this stack (with `ServiceAuth__*` credentials and a broker in its `.env`).
+Recreate `server` and `gateway` after changing them (`deploy/server/README.md` "NeutralOperator: NeutralOperator.Server or
+the kernel").
 
 Orders the kernel created while it hosted the module stay in the kernel's database until they are moved: see
 [Moving the kernel's NeutralOperator orders](#moving-the-kernels-neutraloperator-orders-xd01-391).

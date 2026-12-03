@@ -1,8 +1,9 @@
-# The whole local GeoAssets stack as one Compose project, "geoassets": the kernel stack (deploy/server: PostGIS, the kernel,
-# GeoAssets.IpBilling.Server, the gateway), GeoAssets.NeutralOperator.Server (deploy/neutral-operator) and the web client
-# (deploy/web), all on the project's network, geoassets_default. Each included file keeps its own directory and reads its
-# own .env for interpolation (deploy/server/.env, deploy/neutral-operator/.env), and each declares the same project name,
-# so it can also be started on its own into the same project.
+# The whole local GeoAssets stack as one Compose project, "geoassets": the workflow broker (deploy/broker: the Azure Service
+# Bus Emulator, XD01-551), the kernel stack (deploy/server: PostGIS, the kernel, GeoAssets.IpBilling.Server, the gateway),
+# GeoAssets.NeutralOperator.Server (deploy/neutral-operator) and the web client (deploy/web), all on the project's network,
+# geoassets_default. Each included file keeps its own directory and reads its own .env for interpolation (deploy/broker/.env,
+# deploy/server/.env, deploy/neutral-operator/.env), and each declares the same project name, so it can also be started on
+# its own into the same project.
 #
 #   docker compose -f deploy/docker-compose.yaml up --build -d
 #
@@ -10,9 +11,12 @@
 name: geoassets
 
 include:
-  - server/docker-compose.yaml
-  # ordering/*.yaml add the cross-file start-up order (Postgres → the database job, the kernel → NeutralOperator.Server,
-  # the gateway → the web client) on top of the standalone files.
+  - broker/docker-compose.yaml
+  # ordering/*.yaml add the cross-file start-up order (the broker → the kernel and NeutralOperator.Server, Postgres → the
+  # database job, the kernel → NeutralOperator.Server, the gateway → the web client) on top of the standalone files.
+  - path:
+      - server/docker-compose.yaml
+      - ordering/server.yaml
   - path:
       - neutral-operator/docker-compose.yaml
       - ordering/neutral-operator.yaml

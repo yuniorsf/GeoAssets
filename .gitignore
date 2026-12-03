@@ -59,6 +59,9 @@ deploy/server/.env
 # Local secrets (Postgres password, service-principal credentials for deploy/neutral-operator, XD01-382)
 deploy/neutral-operator/.env
 
+# Local secrets (the Service Bus emulator's SQL Server password for deploy/broker, XD01-551)
+deploy/broker/.env
+
 # Local secrets (browser Application Insights connection string for deploy/web)
 deploy/web/.env
 
