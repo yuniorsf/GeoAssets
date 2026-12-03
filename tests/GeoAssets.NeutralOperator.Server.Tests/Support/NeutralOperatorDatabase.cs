@@ -1,41 +1,38 @@
+using System.Reflection;
 using GeoAssets.NeutralOperator.Persistence;
+using GeoAssets.Testing.Postgres;
 using GeoAssets.Workflow.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
-using Testcontainers.PostgreSql;
 
 namespace GeoAssets.NeutralOperator.Server.Tests.Support;
 
 /// <summary>
-/// One lazily-started Postgres Testcontainer for the suite (never connects anywhere else), holding a template database that
-/// carries both migration chains the NeutralOperator host owns — the host's <c>ServiceOrderDbContext</c> chain (assembly
-/// <c>GeoAssets.NeutralOperator.Server</c>), then <c>NeutralOperatorDbContext</c>'s — and handing each test a copy of it, so a
-/// test starts on a fully migrated database of its own in milliseconds. The container is torn down with the test process.
+/// The suite's databases on the shared PostGIS server (XD01-525, <see cref="SharedPostgis"/>; never connects anywhere else):
+/// a template carrying both migration chains the NeutralOperator host owns — the host's <c>ServiceOrderDbContext</c> chain
+/// (assembly <c>GeoAssets.NeutralOperator.Server</c>), then <c>NeutralOperatorDbContext</c>'s — and a copy of it for each
+/// test, so a test starts on a fully migrated database of its own in milliseconds.
 /// </summary>
 internal static class NeutralOperatorDatabase
 {
-    private const string TemplateName = "no_template";
-
-    private static readonly SemaphoreSlim _startLock = new(1, 1);
-    private static PostgreSqlContainer? _container;
+    private static readonly DatabaseTemplate Template = new("no-host", async connectionString =>
+    {
+        await using (var serviceOrders = ServiceOrderContext(connectionString))
+            await serviceOrders.Database.MigrateAsync();
+        await using (var vertical = VerticalContext(connectionString))
+            await vertical.Database.MigrateAsync();
+    }, [typeof(ServiceOrderDbContext).Assembly, typeof(NeutralOperatorDbContext).Assembly, Assembly.Load(NeutralOperatorServerPersistence.MigrationsAssembly)]);
 
     /// <summary>A new, fully migrated database; returns its connection string.</summary>
     public static async Task<string> CreateMigratedAsync()
     {
-        var (container, admin) = await EnsureTemplateAsync();
-        var name = $"no_{Guid.NewGuid():N}";
-        var result = await container.ExecScriptAsync($"""CREATE DATABASE "{name}" TEMPLATE "{TemplateName}";""");
-        if (result.ExitCode != 0) throw new InvalidOperationException($"Creating database {name} failed: {result.Stderr}");
-
-        return WithDatabase(admin, name);
+        var database = await (await SharedPostgis.GetServerAsync()).CreateDatabaseAsync("no", Template);
+        return database.UnpooledConnectionString;
     }
 
     /// <summary>The connection string of a database that does not exist yet — the migrator creates it, as it would on a brand-new environment.</summary>
-    public static async Task<string> NewNameOnEmptyServerAsync()
-    {
-        var (_, admin) = await EnsureTemplateAsync();
-        return WithDatabase(admin, $"no_empty_{Guid.NewGuid():N}");
-    }
+    public static async Task<string> NewNameOnEmptyServerAsync() =>
+        (await SharedPostgis.GetServerAsync()).ConnectionStringFor(PostgisServer.NewDatabaseName("no_empty"), pooling: false);
 
     /// <summary>The host's own <c>ServiceOrderDbContext</c>, built the way the host builds it, over <paramref name="connectionString"/>.</summary>
     public static ServiceOrderDbContext ServiceOrderContext(string connectionString) =>
@@ -57,37 +54,4 @@ internal static class NeutralOperatorDatabase
 
     public static string WithDatabase(string connectionString, string database) =>
         new NpgsqlConnectionStringBuilder(connectionString) { Database = database, Pooling = false }.ConnectionString;
-
-    private static async Task<(PostgreSqlContainer Container, string Admin)> EnsureTemplateAsync()
-    {
-        await _startLock.WaitAsync();
-        try
-        {
-            if (_container is not null) return (_container, AdminConnectionString(_container));
-
-            var container = new PostgreSqlBuilder("postgres:16")
-                .WithDatabase("postgres")
-                .WithUsername("geoassets")
-                .WithPassword("geoassets")
-                .Build();
-            await container.StartAsync();
-
-            var admin = AdminConnectionString(container);
-            var template = WithDatabase(admin, TemplateName);
-            await using (var serviceOrders = ServiceOrderContext(template))
-                await serviceOrders.Database.MigrateAsync();
-            await using (var vertical = VerticalContext(template))
-                await vertical.Database.MigrateAsync();
-
-            _container = container;
-            return (container, admin);
-        }
-        finally
-        {
-            _startLock.Release();
-        }
-    }
-
-    private static string AdminConnectionString(PostgreSqlContainer container) =>
-        new NpgsqlConnectionStringBuilder(container.GetConnectionString()) { Database = "postgres", Pooling = false }.ConnectionString;
 }

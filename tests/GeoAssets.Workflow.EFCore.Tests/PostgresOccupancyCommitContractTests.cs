@@ -40,6 +40,24 @@ public sealed class PostgresOccupancyCommitContractTests : OccupancyCommitContra
             TRUNCATE TABLE "ServiceOrders", "WorkflowOutboxMessages", "WorkflowInboxProcessedMessages", neutral_operator.field_pole_occupancies,
                 neutral_operator.occupancy_apply_sagas, neutral_operator.occupancy_apply_saga_poles CASCADE;
             """);
+
+        // The RowVersion trigger every host's migration chain installs (InitialCreate + FixServiceOrderRowVersionInsertTrigger),
+        // which the EnsureCreated schema lacks: an approval that read the order before a concurrent one committed must fail
+        // the order's optimistic-concurrency check (ServiceOrderConcurrencyException, as in production) rather than pass it
+        // by timing — under a slower server (XD01-525's shared PostGIS one) the trigger-less check let such a caller commit too.
+        await db.Database.ExecuteSqlRawAsync(
+            """
+            CREATE OR REPLACE FUNCTION touch_service_orders_row_version() RETURNS trigger AS $$
+            BEGIN
+                NEW."RowVersion" := uuid_send(gen_random_uuid());
+                RETURN NEW;
+            END;
+            $$ LANGUAGE plpgsql;
+
+            CREATE OR REPLACE TRIGGER service_orders_row_version_touch
+            BEFORE INSERT OR UPDATE ON "ServiceOrders"
+            FOR EACH ROW EXECUTE FUNCTION touch_service_orders_row_version();
+            """);
         return connectionString;
     }
 

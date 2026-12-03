@@ -278,10 +278,7 @@ public partial class ServiceOrderMigrationChainTests
     /// </summary>
     private static async Task<ServiceOrderDbContext> NewContextOnEmptyDatabaseAsync()
     {
-        var connectionString = new NpgsqlConnectionStringBuilder(await SecurityTestContainerFixture.EnsureStartedAsync())
-        {
-            Database = $"service_order_chain_{Guid.NewGuid():N}",
-        }.ConnectionString;
+        var connectionString = await SecurityTestContainerFixture.NewDatabaseAsync("service_order_chain");
 
         await using (var identity = new GeoIdentityDbContext(SecurityTestContainerFixture.BuildGeoIdentityOptions(connectionString)))
         {

@@ -253,10 +253,7 @@ public sealed class TileEndpointTenantScopingTests
     /// <summary>A fresh database migrated with the production chain and the three poles; then the production tile wiring.</summary>
     private static async Task<Host> HostAsync(bool rasterTier = false)
     {
-        var connectionString = new NpgsqlConnectionStringBuilder(await SecurityTestContainerFixture.EnsureStartedAsync())
-        {
-            Database = $"tile_scoping_{Guid.NewGuid():N}",
-        }.ConnectionString;
+        var connectionString = await SecurityTestContainerFixture.CreateDatabaseAsync("tile_scoping", SecurityTestContainerFixture.GeoAssetsSchema);
 
         await using (var geoAssets = new GeoAssetsDbContext(SecurityTestContainerFixture.BuildGeoAssetsOptions(connectionString)))
         {

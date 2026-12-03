@@ -140,8 +140,8 @@ public sealed class EFMunicipioGrantSyncOutboxPrunePlanTests(ITestOutputHelper o
 
     private static async Task<string> SeedAsync()
     {
-        var database = IpBillingPostgres.NewDatabaseName();
-        await using var db = await IpBillingPostgres.NewContextAsync(database);
+        var database = await IpBillingPostgres.NewMigratedDatabaseAsync();
+        await using var db = IpBillingPostgres.NewContext(database);
         await db.Database.MigrateAsync();
         (await db.Database.ExecuteSqlRawAsync(SeedSql)).Should().Be(SeededRows);
         await AnalyzeAsync(db);
@@ -151,7 +151,7 @@ public sealed class EFMunicipioGrantSyncOutboxPrunePlanTests(ITestOutputHelper o
     /// <summary>The steady state: what the hourly runs leave once the backlog is gone, vacuumed as autovacuum would.</summary>
     private static async Task PruneToCompletionAsync(string database, DateTimeOffset completedBefore, DateTimeOffset? failedBefore)
     {
-        await using var db = await IpBillingPostgres.NewContextAsync(database);
+        await using var db = IpBillingPostgres.NewContext(database);
         var outbox = new EFMunicipioGrantSyncOutbox(db, new FakeTimeProvider(Now));
         int deleted;
         do
@@ -176,7 +176,7 @@ public sealed class EFMunicipioGrantSyncOutboxPrunePlanTests(ITestOutputHelper o
     private async Task<(int Matched, string Plan)> ExplainPruneSelectAsync(
         string database, DateTimeOffset completedBefore, DateTimeOffset? failedBefore, string scenario)
     {
-        await using var db = await IpBillingPostgres.NewContextAsync(database);
+        await using var db = IpBillingPostgres.NewContext(database);
         var outbox = new EFMunicipioGrantSyncOutbox(db, new FakeTimeProvider(Now));
         var plans = new List<string>();
 

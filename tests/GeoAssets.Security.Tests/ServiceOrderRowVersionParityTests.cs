@@ -25,10 +25,7 @@ public sealed class ServiceOrderRowVersionParityTests
     [Fact]
     public async Task ServiceOrderRowVersion_OnTheSharedDatabaseChain_GuardsConcurrentWriters()
     {
-        var connectionString = new NpgsqlConnectionStringBuilder(await SecurityTestContainerFixture.EnsureStartedAsync())
-        {
-            Database = $"service_order_row_version_{Guid.NewGuid():N}",
-        }.ConnectionString;
+        var connectionString = await SecurityTestContainerFixture.NewDatabaseAsync("service_order_row_version");
         // "ServiceOrders"' policy in this history reads "OrganizationGrants", which GeoIdentityDbContext's chain creates.
         await using (var identity = new GeoIdentityDbContext(SecurityTestContainerFixture.BuildGeoIdentityOptions(connectionString)))
         {
@@ -48,10 +45,7 @@ public sealed class ServiceOrderRowVersionParityTests
     [Fact]
     public async Task ServiceOrderSource_OnTheSharedDatabaseChain_RoundTripsAndStaysFixed()
     {
-        var connectionString = new NpgsqlConnectionStringBuilder(await SecurityTestContainerFixture.EnsureStartedAsync())
-        {
-            Database = $"service_order_source_{Guid.NewGuid():N}",
-        }.ConnectionString;
+        var connectionString = await SecurityTestContainerFixture.NewDatabaseAsync("service_order_source");
         await using (var identity = new GeoIdentityDbContext(SecurityTestContainerFixture.BuildGeoIdentityOptions(connectionString)))
         {
             await identity.Database.MigrateAsync();

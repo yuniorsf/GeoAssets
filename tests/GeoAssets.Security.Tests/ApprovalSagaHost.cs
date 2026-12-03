@@ -102,10 +102,7 @@ internal sealed class ApprovalSagaHost : IAsyncDisposable
     public static async Task<ApprovalSagaHost> StartAsync(
         bool poleInCatalog = true, string? staleCatalogInstanceId = null, int? maxAttempts = null, bool withSecondPole = false)
     {
-        var connectionString = new NpgsqlConnectionStringBuilder(await SecurityTestContainerFixture.EnsureStartedAsync())
-        {
-            Database = $"approval_saga_{Guid.NewGuid():N}",
-        }.ConnectionString;
+        var connectionString = await SecurityTestContainerFixture.CreateDatabaseAsync("approval_saga", SecurityTestContainerFixture.KernelWithNeutralOperatorSchema);
 
         await using (var geoAssets = new GeoAssetsDbContext(SecurityTestContainerFixture.BuildGeoAssetsOptions(connectionString)))
         {

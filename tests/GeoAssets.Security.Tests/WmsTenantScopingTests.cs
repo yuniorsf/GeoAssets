@@ -191,10 +191,7 @@ public sealed class WmsTenantScopingTests
     /// <summary>A fresh database migrated with the production chain and the three poles; then the production WMS wiring.</summary>
     private static async Task<Host> HostAsync()
     {
-        var connectionString = new NpgsqlConnectionStringBuilder(await SecurityTestContainerFixture.EnsureStartedAsync())
-        {
-            Database = $"wms_scoping_{Guid.NewGuid():N}",
-        }.ConnectionString;
+        var connectionString = await SecurityTestContainerFixture.CreateDatabaseAsync("wms_scoping", SecurityTestContainerFixture.GeoAssetsSchema);
 
         await using (var geoAssets = new GeoAssetsDbContext(SecurityTestContainerFixture.BuildGeoAssetsOptions(connectionString)))
         {

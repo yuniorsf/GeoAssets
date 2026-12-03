@@ -343,10 +343,7 @@ public sealed class OrganizationScopedAssetWritesEndToEndTests
     /// </summary>
     private static async Task<Host> HostAsync()
     {
-        var connectionString = new NpgsqlConnectionStringBuilder(await SecurityTestContainerFixture.EnsureStartedAsync())
-        {
-            Database = $"org_scoped_writes_{Guid.NewGuid():N}",
-        }.ConnectionString;
+        var connectionString = await SecurityTestContainerFixture.CreateDatabaseAsync("org_scoped_writes", SecurityTestContainerFixture.GeoAssetsSchema);
 
         await using (var geoAssets = new GeoAssetsDbContext(SecurityTestContainerFixture.BuildGeoAssetsOptions(connectionString)))
             await geoAssets.Database.MigrateAsync();

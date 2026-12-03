@@ -226,10 +226,7 @@ public sealed class RecipientAccessRowLevelSecurityTests
         {
             if (_databaseConnectionString is not null) return _databaseConnectionString;
 
-            var connectionString = new NpgsqlConnectionStringBuilder(await SecurityTestContainerFixture.EnsureStartedAsync())
-            {
-                Database = "recipient_access_rls",
-            }.ConnectionString;
+            var connectionString = await SecurityTestContainerFixture.CreateDatabaseAsync("recipient_access_rls", SecurityTestContainerFixture.ServiceOrderSchema);
 
             await using (var identity = new GeoIdentityDbContext(SecurityTestContainerFixture.BuildGeoIdentityOptions(connectionString)))
                 await identity.Database.MigrateAsync();

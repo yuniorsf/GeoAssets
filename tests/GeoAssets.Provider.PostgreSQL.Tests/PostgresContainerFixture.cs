@@ -1,38 +1,32 @@
 using GeoAssets.Provider.PostgreSQL.Data;
+using GeoAssets.Testing.Postgres;
 using Microsoft.EntityFrameworkCore;
-using Testcontainers.PostgreSql;
-using Xunit;
 
 namespace GeoAssets.Provider.PostgreSQL.Tests;
 
 /// <summary>
-/// Spins up a real PostGIS instance (the <c>InitialCreate</c> migration runs
-/// <c>CREATE EXTENSION postgis</c>, which the plain <c>postgres</c> image can't satisfy) and
-/// applies migrations once for the whole collection. Shared across the collection because
-/// starting the container is the expensive part; individual tests are responsible for their
-/// own row-level isolation (e.g. truncating <c>geo_entity</c> before seeding).
+/// The collection's database (XD01-525): a copy of <see cref="GeoAssetsSchema"/> — <see cref="GeoAssetsDbContext"/>'s whole
+/// migration chain, whose <c>InitialCreate</c> runs <c>CREATE EXTENSION postgis</c> — on the shared PostGIS server
+/// (<see cref="SharedPostgis"/>). Shared across the collection because migrating is the expensive part; individual tests
+/// are responsible for their own row-level isolation (e.g. truncating <c>geo_entity</c> before seeding).
 /// </summary>
-public sealed class PostgresContainerFixture : IAsyncLifetime
+public sealed class PostgresContainerFixture : PostgisDatabaseFixture
 {
-    private readonly PostgreSqlContainer _container = new PostgreSqlBuilder("postgis/postgis:16-3.4")
-        .WithDatabase("geoassets_test")
-        .WithUsername("geoassets")
-        .WithPassword("geoassets")
-        .Build();
-
-    public string ConnectionString => _container.GetConnectionString();
-
-    public DbContextOptions<GeoAssetsDbContext> CreateOptions() =>
-        new DbContextOptionsBuilder<GeoAssetsDbContext>()
-            .UseNpgsql(ConnectionString, npgsql => npgsql.UseNetTopologySuite())
-            .Options;
-
-    public async Task InitializeAsync()
+    /// <summary>A database migrated to the head of <see cref="GeoAssetsDbContext"/>'s chain.</summary>
+    public static readonly DatabaseTemplate GeoAssetsSchema = new("provider-geoassets", async connectionString =>
     {
-        await _container.StartAsync();
-        await using var db = new GeoAssetsDbContext(CreateOptions());
+        await using var db = new GeoAssetsDbContext(CreateOptions(connectionString));
         await db.Database.MigrateAsync();
-    }
+    }, typeof(GeoAssetsDbContext));
 
-    public Task DisposeAsync() => _container.DisposeAsync().AsTask();
+    protected override DatabaseTemplate Template => GeoAssetsSchema;
+
+    protected override string DatabasePrefix => "provider";
+
+    public DbContextOptions<GeoAssetsDbContext> CreateOptions() => CreateOptions(ConnectionString);
+
+    private static DbContextOptions<GeoAssetsDbContext> CreateOptions(string connectionString) =>
+        new DbContextOptionsBuilder<GeoAssetsDbContext>()
+            .UseNpgsql(connectionString, npgsql => npgsql.UseNetTopologySuite())
+            .Options;
 }

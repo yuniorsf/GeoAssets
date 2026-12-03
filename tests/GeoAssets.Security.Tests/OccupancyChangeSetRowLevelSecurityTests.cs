@@ -198,10 +198,7 @@ public sealed class OccupancyChangeSetRowLevelSecurityTests
         {
             if (_databaseConnectionString is not null) return _databaseConnectionString;
 
-            var connectionString = new NpgsqlConnectionStringBuilder(await SecurityTestContainerFixture.EnsureStartedAsync())
-            {
-                Database = "occupancy_change_set_rls",
-            }.ConnectionString;
+            var connectionString = await SecurityTestContainerFixture.CreateDatabaseAsync("occupancy_change_set_rls", SecurityTestContainerFixture.ServiceOrderSchema);
 
             await using (var identity = new GeoIdentityDbContext(SecurityTestContainerFixture.BuildGeoIdentityOptions(connectionString)))
                 await identity.Database.MigrateAsync();

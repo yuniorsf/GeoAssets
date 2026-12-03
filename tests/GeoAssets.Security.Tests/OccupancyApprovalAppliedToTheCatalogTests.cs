@@ -182,10 +182,7 @@ public sealed class OccupancyApprovalAppliedToTheCatalogTests
     /// </summary>
     private static async Task<Host> HostAsync(int? maxAttempts = null)
     {
-        var connectionString = new NpgsqlConnectionStringBuilder(await SecurityTestContainerFixture.EnsureStartedAsync())
-        {
-            Database = $"occupancy_apply_{Guid.NewGuid():N}",
-        }.ConnectionString;
+        var connectionString = await SecurityTestContainerFixture.CreateDatabaseAsync("occupancy_apply", SecurityTestContainerFixture.KernelWithNeutralOperatorSchema);
 
         await using (var geoAssets = new GeoAssetsDbContext(SecurityTestContainerFixture.BuildGeoAssetsOptions(connectionString)))
         {

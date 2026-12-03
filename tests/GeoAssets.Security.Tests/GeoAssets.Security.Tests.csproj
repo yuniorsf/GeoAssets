@@ -15,7 +15,7 @@
     <PackageReference Include="FluentAssertions" Version="7.0.0" />
     <!-- Real Postgres+PostGIS instance — RLS can only be verified against a real Postgres
          engine, and geo_entity's geometry column requires the postgis extension. -->
-    <PackageReference Include="Testcontainers.PostgreSql" Version="4.14.0" />
+    <ProjectReference Include="..\GeoAssets.Testing.Postgres\GeoAssets.Testing.Postgres.csproj" />
     <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.1" />
     <!-- XD01-308: the selection endpoints are run end to end (TestServer over this suite's real
          PostgreSQL schema), which is the only place the HTTP layer, the selection service, the

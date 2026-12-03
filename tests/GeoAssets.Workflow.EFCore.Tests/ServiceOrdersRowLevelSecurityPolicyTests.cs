@@ -1,8 +1,8 @@
 using FluentAssertions;
 using GeoAssets.Workflow.Persistence;
 using Microsoft.EntityFrameworkCore;
+using GeoAssets.Testing.Postgres;
 using Npgsql;
-using Testcontainers.PostgreSql;
 using Xunit;
 
 namespace GeoAssets.Workflow.EFCore.Tests;
@@ -38,8 +38,8 @@ public sealed class ServiceOrdersRowLevelSecurityPolicyTests : IAsyncLifetime
     private static readonly Guid UnrelatedOrg = Guid.Parse("77777777-7777-7777-7777-777777777777");
 
     private static readonly SemaphoreSlim StartLock = new(1, 1);
-    private static PostgreSqlContainer? _container;
     private static string? _connectionString;
+    private static DatabaseReset? _reset;
 
     private static async Task<string> EnsureContainerAsync()
     {
@@ -48,14 +48,11 @@ public sealed class ServiceOrdersRowLevelSecurityPolicyTests : IAsyncLifetime
         {
             if (_connectionString is not null) return _connectionString;
 
-            _container = new PostgreSqlBuilder("postgres:16")
-                .WithDatabase("geoassets_workflow_test")
-                .WithUsername("geoassets")
-                .WithPassword("geoassets")
-                .Build();
-            await _container.StartAsync();
+            // XD01-525: a database of its own on the shared PostGIS server.
+            var database = await (await SharedPostgis.GetServerAsync()).CreateDatabaseAsync("service_orders_rls");
+            var connectionString = database.ConnectionString;
 
-            await using var db = new ServiceOrderDbContext(CreateOptions(_container.GetConnectionString()));
+            await using var db = new ServiceOrderDbContext(CreateOptions(connectionString));
 
             // EnsureCreatedAsync (not MigrateAsync): ServiceOrderDbContext's real migrations
             // live under apps/GeoAssets.Server/Migrations (namespace GeoAssets.Server.Migrations)
@@ -135,7 +132,9 @@ public sealed class ServiceOrdersRowLevelSecurityPolicyTests : IAsyncLifetime
                 GRANT SELECT ON "OrderDispatches", "OrderActionLogs" TO {ScopedRole};
                 """);
 
-            _connectionString = _container.GetConnectionString();
+            // Every fact starts from this state: Respawn empties what the previous one wrote (XD01-525).
+            _reset = await DatabaseReset.CreateAsync(connectionString);
+            _connectionString = connectionString;
             return _connectionString;
         }
         finally
@@ -159,8 +158,8 @@ public sealed class ServiceOrdersRowLevelSecurityPolicyTests : IAsyncLifetime
 
     private static async Task ClearAsync()
     {
-        await using var db = new ServiceOrderDbContext(CreateOptions(await EnsureContainerAsync()));
-        await db.Database.ExecuteSqlRawAsync("""TRUNCATE TABLE "ServiceOrders" CASCADE; TRUNCATE TABLE "OrganizationGrants" CASCADE;""");
+        await EnsureContainerAsync();
+        await _reset!.ResetAsync();
     }
 
     private static async Task SeedServiceOrderAsync(string id, Guid organizationId, string? scopeId = null)

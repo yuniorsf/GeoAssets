@@ -238,10 +238,7 @@ public class UserRoleOrganizationScopeMigrationTests
 
     private static async Task<GeoIdentityDbContext> NewContextOnEmptyDatabaseAsync()
     {
-        var connectionString = new NpgsqlConnectionStringBuilder(await SecurityTestContainerFixture.EnsureStartedAsync())
-        {
-            Database = $"identity_chain_{Guid.NewGuid():N}",
-        }.ConnectionString;
+        var connectionString = await SecurityTestContainerFixture.NewDatabaseAsync("identity_chain");
 
         return new GeoIdentityDbContext(SecurityTestContainerFixture.BuildGeoIdentityOptions(connectionString));
     }

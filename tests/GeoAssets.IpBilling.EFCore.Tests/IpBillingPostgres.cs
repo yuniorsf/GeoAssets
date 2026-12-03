@@ -1,56 +1,43 @@
+using System.Reflection;
 using GeoAssets.IpBilling.Persistence;
+using GeoAssets.Testing.Postgres;
 using Microsoft.EntityFrameworkCore;
-using Npgsql;
-using Testcontainers.PostgreSql;
 
 namespace GeoAssets.IpBilling.EFCore.Tests;
 
 /// <summary>
-/// One lazily started PostgreSQL container for the XD01-395 classes that need the real provider (same pattern as
-/// <see cref="IpBillingMigrationChainTests"/>): each test migrates its own, freshly-named database inside it, and the
-/// container is torn down with the test process. A Testcontainers port is random — never the local compose stack's.
+/// The databases of the XD01-395 classes that need the real provider, on the shared PostGIS server (XD01-525,
+/// <see cref="SharedPostgis"/>; a Testcontainers port is random — never the local compose stack's): for a migration test a
+/// freshly-named database nothing has created yet, otherwise a copy of the migrated <see cref="Schema"/>.
 /// </summary>
 internal static class IpBillingPostgres
 {
-    private static readonly SemaphoreSlim StartLock = new(1, 1);
-    private static PostgreSqlContainer? _container;
+    private const string MigrationsAssembly = "GeoAssets.IpBilling.Server";
 
-    public static string NewDatabaseName() => $"ipbilling_grant_{Guid.NewGuid():N}";
+    /// <summary>A database migrated to the head of <see cref="IpBillingDbContext"/>'s chain.</summary>
+    private static readonly DatabaseTemplate Schema = new("ipbilling", async connectionString =>
+    {
+        await using var db = Context(connectionString);
+        await db.Database.MigrateAsync();
+    }, [typeof(IpBillingDbContext).Assembly, Assembly.Load(MigrationsAssembly)]);
 
     /// <summary>A context on a database that does not exist yet; <c>MigrateAsync</c> creates it.</summary>
-    public static Task<IpBillingDbContext> NewContextOnNewDatabaseAsync() =>
-        NewContextAsync(NewDatabaseName());
+    public static async Task<IpBillingDbContext> NewContextOnNewDatabaseAsync() =>
+        Context((await SharedPostgis.GetServerAsync()).ConnectionStringFor(PostgisServer.NewDatabaseName("ipbilling_grant")));
 
-    public static async Task<IpBillingDbContext> NewContextAsync(string database)
-    {
-        var container = await EnsureContainerAsync();
-        var connectionString = new NpgsqlConnectionStringBuilder(container.GetConnectionString()) { Database = database }.ConnectionString;
-        var options = new DbContextOptionsBuilder<IpBillingDbContext>()
-            .UseNpgsql(connectionString, npgsql => npgsql.MigrationsAssembly("GeoAssets.IpBilling.Server"))
-            .Options;
-        return new IpBillingDbContext(options);
-    }
+    /// <summary>A context on a new copy of the migrated <see cref="Schema"/>.</summary>
+    public static async Task<IpBillingDbContext> NewContextOnMigratedDatabaseAsync() =>
+        Context(await NewMigratedDatabaseAsync());
 
-    private static async Task<PostgreSqlContainer> EnsureContainerAsync()
-    {
-        await StartLock.WaitAsync();
-        try
-        {
-            if (_container is not null) return _container;
+    /// <summary>A new copy of the migrated <see cref="Schema"/>; returns its connection string, for <see cref="NewContext"/>.</summary>
+    public static async Task<string> NewMigratedDatabaseAsync() =>
+        (await (await SharedPostgis.GetServerAsync()).CreateDatabaseAsync("ipbilling_grant", Schema)).ConnectionString;
 
-            var container = new PostgreSqlBuilder("postgres:16")
-                .WithDatabase("geoassets_ipbilling_grant_sync_test")
-                .WithUsername("geoassets")
-                .WithPassword("geoassets")
-                .Build();
-            await container.StartAsync();
+    /// <summary>A context on <paramref name="connectionString"/>'s database.</summary>
+    public static IpBillingDbContext NewContext(string connectionString) => Context(connectionString);
 
-            _container = container;
-            return _container;
-        }
-        finally
-        {
-            StartLock.Release();
-        }
-    }
+    private static IpBillingDbContext Context(string connectionString) =>
+        new(new DbContextOptionsBuilder<IpBillingDbContext>()
+            .UseNpgsql(connectionString, npgsql => npgsql.MigrationsAssembly(MigrationsAssembly))
+            .Options);
 }

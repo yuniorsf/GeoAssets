@@ -23,6 +23,7 @@ namespace GeoAssets.Security.Tests;
 /// </summary>
 [Trait("Category", "Integration")]
 [Trait("SubCategory", "Postgres")]
+[Collection(SecurityTestContainerFixture.SharedDatabaseCollection)]
 public sealed class CrossTenantRowLevelSecurityTests
 {
     private static readonly Guid TenantA = Guid.Parse("aaaaaaaa-0000-0000-0000-000000000001");

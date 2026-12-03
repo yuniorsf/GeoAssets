@@ -98,7 +98,7 @@ public sealed class WfsGetFeatureBboxPostgresTests : IAsyncLifetime
 
             var org = Guid.NewGuid();
             var largeOrg = Guid.NewGuid();
-            var connectionString = await OrganizationGrantsPostgres.CreateDatabaseAsync();
+            var connectionString = await OrganizationGrantsPostgres.CreateGeoAssetsDatabaseAsync();
             await using (var db = new GeoAssetsDbContext(Options(connectionString).Options))
                 await db.Database.MigrateAsync();
 
@@ -124,6 +124,9 @@ public sealed class WfsGetFeatureBboxPostgresTests : IAsyncLifetime
             command.Parameters.AddWithValue("count", Seeded);
             command.Parameters.AddWithValue("largeOrg", largeOrg);
             command.Parameters.AddWithValue("largeCount", WfsEndpointExtensions.MaxNumberMatched + 1);
+            // 125,003 rows and an ANALYZE on the PostGIS server every test class shares (XD01-525): under a full run's load
+            // this one seed can outlast Npgsql's default 30 s command timeout.
+            command.CommandTimeout = 300;
             await command.ExecuteNonQueryAsync();
 
             _seeded = (connectionString, org, largeOrg);

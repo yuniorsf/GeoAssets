@@ -196,10 +196,7 @@ public sealed class TileVersionSharingTests(ITestOutputHelper output)
     /// <summary>A fresh database migrated with the production chain, holding organization A's pole and organization B's.</summary>
     private static async Task<string> DatabaseAsync()
     {
-        var connectionString = new NpgsqlConnectionStringBuilder(await SecurityTestContainerFixture.EnsureStartedAsync())
-        {
-            Database = $"tile_versions_{Guid.NewGuid():N}",
-        }.ConnectionString;
+        var connectionString = await SecurityTestContainerFixture.CreateDatabaseAsync("tile_versions", SecurityTestContainerFixture.GeoAssetsSchema);
 
         await using (var geoAssets = new GeoAssetsDbContext(SecurityTestContainerFixture.BuildGeoAssetsOptions(connectionString)))
         {

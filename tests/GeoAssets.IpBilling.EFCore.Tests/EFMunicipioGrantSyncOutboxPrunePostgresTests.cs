@@ -12,7 +12,7 @@ public sealed class EFMunicipioGrantSyncOutboxPrunePostgresTests : EFMunicipioGr
 {
     protected override async Task<IpBillingDbContext> CreateContextAsync()
     {
-        var db = await IpBillingPostgres.NewContextOnNewDatabaseAsync();
+        var db = await IpBillingPostgres.NewContextOnMigratedDatabaseAsync();
         await db.Database.MigrateAsync();
         return db;
     }

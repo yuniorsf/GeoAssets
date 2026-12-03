@@ -1,10 +1,10 @@
 using FluentAssertions;
+using GeoAssets.Testing.Postgres;
 using GeoAssets.Workflow.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Npgsql;
-using Testcontainers.PostgreSql;
 using Xunit;
 
 namespace GeoAssets.FieldService.Server.Tests;
@@ -22,9 +22,9 @@ namespace GeoAssets.FieldService.Server.Tests;
 /// GeoAssets.Security.Tests). The same is proven for the XD01-306 pair
 /// <c>AddServiceOrderTargets</c> / <c>AddServiceOrderTargetsRowLevelSecurity</c>, whose policy in
 /// this history reads <c>"OrganizationGrantMirror"</c> and is therefore exercised here, as a
-/// non-owner role, rather than in the shared-database security suite. Same container pattern
-/// as <c>IpBillingMigrationChainTests</c>: one lazily-started Postgres shared by the facts, each migrating its own freshly-named database;
-/// the container is torn down with the test process.
+/// non-owner role, rather than in the shared-database security suite. Same pattern as
+/// <c>IpBillingMigrationChainTests</c>: the facts share the test process's PostGIS server (XD01-525), each migrating its own
+/// freshly-named database on it — never a template copy, since the chain itself is under test.
 /// </summary>
 [Trait("Category", "Integration")]
 [Trait("SubCategory", "Postgres")]
@@ -51,8 +51,6 @@ public partial class FieldServiceMigrationChainTests
         WHERE oid = '"OrderTypes"'::regclass
         """;
 
-    private static readonly SemaphoreSlim StartLock = new(1, 1);
-    private static PostgreSqlContainer? _container;
 
     [Fact]
     public async Task MigrateAsync_OnEmptyPostgres_AppliesEveryMigrationInTheChain()
@@ -457,38 +455,10 @@ public partial class FieldServiceMigrationChainTests
     /// </summary>
     private static async Task<ServiceOrderDbContext> NewContextOnEmptyDatabaseAsync()
     {
-        var container = await EnsureContainerAsync();
-        var connectionString = new NpgsqlConnectionStringBuilder(container.GetConnectionString())
-        {
-            Database = $"fieldservice_chain_{Guid.NewGuid():N}",
-        }.ConnectionString;
-
+        var server = await SharedPostgis.GetServerAsync();
         var options = new DbContextOptionsBuilder<ServiceOrderDbContext>()
-            .UseNpgsql(connectionString, npgsql => npgsql.MigrationsAssembly(MigrationsAssemblyName))
+            .UseNpgsql(server.ConnectionStringFor(PostgisServer.NewDatabaseName("fieldservice_chain")), npgsql => npgsql.MigrationsAssembly(MigrationsAssemblyName))
             .Options;
         return new ServiceOrderDbContext(options);
-    }
-
-    private static async Task<PostgreSqlContainer> EnsureContainerAsync()
-    {
-        await StartLock.WaitAsync();
-        try
-        {
-            if (_container is not null) return _container;
-
-            var container = new PostgreSqlBuilder("postgres:16")
-                .WithDatabase("geoassets_fieldservice_test")
-                .WithUsername("geoassets")
-                .WithPassword("geoassets")
-                .Build();
-            await container.StartAsync();
-
-            _container = container;
-            return _container;
-        }
-        finally
-        {
-            StartLock.Release();
-        }
     }
 }

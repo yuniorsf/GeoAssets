@@ -16,6 +16,7 @@ namespace GeoAssets.Security.Tests;
 /// </summary>
 [Trait("Category", "Integration")]
 [Trait("SubCategory", "Postgres")]
+[Collection(SecurityTestContainerFixture.SharedDatabaseCollection)]
 public sealed class JitUserProvisioningConcurrencyTests
 {
     private const int Requests = 24;

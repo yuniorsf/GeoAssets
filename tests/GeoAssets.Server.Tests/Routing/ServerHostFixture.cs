@@ -5,6 +5,7 @@ using GeoAssets.Projects.Persistence;
 using GeoAssets.Server.Catalogs;
 using GeoAssets.Server.Modules;
 using GeoAssets.Server.Tests.Catalogs;
+using GeoAssets.Testing.Postgres;
 using GeoAssets.Provider.PostgreSQL.Data;
 using GeoAssets.Workflow.Persistence;
 using Microsoft.AspNetCore.Hosting;
@@ -12,23 +13,21 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using Testcontainers.PostgreSql;
 
 namespace GeoAssets.Server.Tests.Routing;
 
 /// <summary>
-/// Boots the real <c>GeoAssets.Server</c> <c>Program</c> (XD01-354) against a Postgres+PostGIS Testcontainer with
-/// the production EF Core migrations applied, so the route inventory is read from the host exactly as Program.cs
+/// Boots the real <c>GeoAssets.Server</c> <c>Program</c> (XD01-354) against a database of its own on the shared PostGIS
+/// server (XD01-525) with the production EF Core migrations applied, so the route inventory is read from the host exactly as Program.cs
 /// composes it — including whatever module bootstrap later phases put there — rather than from a hand-built test host.
 /// Program needs a live database before and after <c>Build()</c> (warmed asset provider, registry overlay, seeders).
-/// Same lazily-started, never-disposed static container pattern as <c>SecurityTestContainerFixture</c>.
+/// Same lazily-created static pattern as <c>SecurityTestContainerFixture</c>.
 /// The factory is keyed on <see cref="HttpTenantContext"/> (any type of the Server assembly locates its entry point):
 /// <c>Program</c> itself is ambiguous here, since this project also references <c>GeoAssets.IpBilling.Server</c>.
 /// </summary>
 internal static class ServerHostFixture
 {
     private static readonly SemaphoreSlim StartLock = new(1, 1);
-    private static PostgreSqlContainer? _container;
     private static string? _connectionString;
     private static WebApplicationFactory<HttpTenantContext>? _factory;
     private static WebApplicationFactory<HttpTenantContext>? _neutralOperatorEnabledFactory;
@@ -211,16 +210,9 @@ internal static class ServerHostFixture
             }
         });
 
-    private static async Task<string> StartDatabaseAsync()
+    /// <summary>The production chains the host's <c>Program</c> needs before it starts, on the shared PostGIS server (XD01-525).</summary>
+    private static readonly DatabaseTemplate KernelSchema = new("server-kernel", async connectionString =>
     {
-        _container = new PostgreSqlBuilder("postgis/postgis:16-3.4")
-            .WithDatabase("geoassets_route_inventory_test")
-            .WithUsername("geoassets")
-            .WithPassword("geoassets")
-            .Build();
-        await _container.StartAsync().ConfigureAwait(false);
-        var connectionString = _container.GetConnectionString();
-
         await using (var geoAssets = new GeoAssetsDbContext(new DbContextOptionsBuilder<GeoAssetsDbContext>()
             .UseNpgsql(connectionString, npgsql => npgsql.UseNetTopologySuite())
             .Options))
@@ -242,8 +234,12 @@ internal static class ServerHostFixture
         {
             await projects.Database.MigrateAsync().ConfigureAwait(false);
         }
+    }, typeof(GeoAssetsDbContext), typeof(GeoIdentityDbContext), typeof(ServiceOrderDbContext), typeof(ProjectDbContext), typeof(HttpTenantContext));
 
-        return connectionString;
+    private static async Task<string> StartDatabaseAsync()
+    {
+        var server = await SharedPostgis.GetServerAsync().ConfigureAwait(false);
+        return (await server.CreateDatabaseAsync("route_inventory", KernelSchema).ConfigureAwait(false)).ConnectionString;
     }
 
     private static DbContextOptions<TContext> ServerMigrationsOptions<TContext>(string connectionString)
