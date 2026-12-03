@@ -5,7 +5,8 @@ namespace GeoAssets.Ingestion.Resolution;
 
 /// <summary>
 /// The pass-1 reference index: elements by (namespace, key) — first one indexed wins — an STRtree of
-/// snap-target points and the group-anchor <see cref="Anchors"/>, all in the source's native (projected, metre) CRS.
+/// snap-target points, the group-anchor <see cref="Anchors"/> and the electrical <see cref="Nodes"/> (XD01-455), all in
+/// the source's native (projected, metre) CRS.
 /// </summary>
 internal sealed class ReferenceIndex
 {
@@ -13,6 +14,8 @@ internal sealed class ReferenceIndex
     private readonly STRtree<IndexEntry> _snapTargets = new();
 
     public AnchorIndex Anchors { get; } = new();
+
+    public NodeIndex Nodes { get; } = new();
 
     public void AddKey(IndexKey key, IndexEntry entry) => _byKey.TryAdd(key, entry);
 

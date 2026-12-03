@@ -17,4 +17,13 @@ public static class ImportIssueCodes
     public const string HelmertFallback = "helmert-fallback";
     public const string Rejected = "rejected";
     public const string AmbiguousAnchor = "ambiguous-anchor";
+
+    /// <summary>XD01-455: an electrical node with at most one owner (warning, once per node).</summary>
+    public const string DanglingNode = "dangling-node";
+
+    /// <summary>XD01-455: an electrical node claimed by several structures (warning, once per node).</summary>
+    public const string AmbiguousNode = "ambiguous-node";
+
+    /// <summary>XD01-455: a layer or table the profile expects is not in the delivery's container (warning).</summary>
+    public const string MissingLayer = "missing-layer";
 }

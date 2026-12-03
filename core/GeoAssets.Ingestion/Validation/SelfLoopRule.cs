@@ -3,7 +3,10 @@ using GeoAssets.Ingestion.Pipeline;
 
 namespace GeoAssets.Ingestion.Validation;
 
-/// <summary>Start and End resolved to the same target and local node: <see cref="ImportIssueCodes.SelfLoop"/> (info).</summary>
+/// <summary>
+/// Start and End resolved to the same target, local node and electrical node (XD01-455):
+/// <see cref="ImportIssueCodes.SelfLoop"/> (info).
+/// </summary>
 internal sealed class SelfLoopRule : IReferenceRule
 {
     public void Check(ReferenceRuleContext context, IssueLog issues)
@@ -12,7 +15,8 @@ internal sealed class SelfLoopRule : IReferenceRule
         var end = Find(context.Resolved, ReferenceRole.End);
         if (start is null || end is null
             || !string.Equals(start.TargetFeatureId, end.TargetFeatureId, StringComparison.Ordinal)
-            || start.Reference.LocalNode != end.Reference.LocalNode)
+            || start.Reference.LocalNode != end.Reference.LocalNode
+            || !string.Equals(start.Reference.NodeKey?.Trim(), end.Reference.NodeKey?.Trim(), StringComparison.Ordinal))
         {
             return;
         }

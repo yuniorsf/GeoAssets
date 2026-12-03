@@ -1,10 +1,12 @@
 using System.Globalization;
-using GeoAssets.Ingestion.Shapefile;
 using GeoAssets.Ingestion.Sources;
 
 namespace GeoAssets.Tools.NetworkImport;
 
-/// <summary><c>inventory</c>: inspects the delivery, writes <c>inventory.json</c> and <c>data-request.md</c>, prints a summary.</summary>
+/// <summary>
+/// <c>inventory</c>: inspects the delivery with the profile's adapter (<see cref="DeliveryAdapters"/>), writes
+/// <c>inventory.json</c> and <c>data-request.md</c>, prints a summary.
+/// </summary>
 internal static class InventoryCommand
 {
     public const string InventoryFile = "inventory.json";
@@ -14,7 +16,7 @@ internal static class InventoryCommand
     {
         var profile = NetworkImportInputs.Profile(options.Profile);
         var root = NetworkImportInputs.Root(options.Root);
-        var inventory = await new ShapefileDeliveryInventory().InspectAsync(root, profile, cancellationToken).ConfigureAwait(false);
+        var inventory = await DeliveryAdapters.For(profile).Inventory.InspectAsync(root, profile, cancellationToken).ConfigureAwait(false);
 
         Directory.CreateDirectory(options.OutputDirectory);
         var inventoryPath = Path.Combine(options.OutputDirectory, InventoryFile);

@@ -8,7 +8,9 @@ namespace GeoAssets.Ingestion.Validation;
 /// <summary>
 /// A segment's Start/End resolved by key whose geometry endpoint lies farther than the layer's
 /// <see cref="Profiles.LayerDefinition.MaxEndpointDistanceMeters"/> from the target's indexed point is reported as
-/// <see cref="ImportIssueCodes.EndpointDistance"/> (warning).
+/// <see cref="ImportIssueCodes.EndpointDistance"/> (warning). With
+/// <see cref="Profiles.LayerDefinition.MatchEndpointsByProximity"/> the distance is from the nearer line end, so a
+/// segment digitized in reverse is not reported (XD01-455).
 /// </summary>
 internal sealed class EndpointDistanceRule(ReferenceIndex index) : IReferenceRule
 {
@@ -38,6 +40,12 @@ internal sealed class EndpointDistanceRule(ReferenceIndex index) : IReferenceRul
 
             var endpoint = reference.Role == ReferenceRole.Start ? coordinates[0] : coordinates[^1];
             var distance = target.DistanceTo(endpoint.X, endpoint.Y);
+            if (context.Layer.MatchEndpointsByProximity)
+            {
+                var other = reference.Role == ReferenceRole.Start ? coordinates[^1] : coordinates[0];
+                distance = Math.Min(distance, target.DistanceTo(other.X, other.Y));
+            }
+
             if (distance > context.Layer.MaxEndpointDistanceMeters)
             {
                 issues.Add(

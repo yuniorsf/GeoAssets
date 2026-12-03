@@ -27,6 +27,7 @@
     <ProjectReference Include="..\..\core\GeoAssets.Ingestion\GeoAssets.Ingestion.csproj" />
     <ProjectReference Include="..\..\providers\GeoAssets.Ingestion.Shapefile\GeoAssets.Ingestion.Shapefile.csproj" />
     <ProjectReference Include="..\..\providers\GeoAssets.Ingestion.Proj\GeoAssets.Ingestion.Proj.csproj" />
+    <ProjectReference Include="..\..\providers\GeoAssets.Ingestion.FileGeodatabase\GeoAssets.Ingestion.FileGeodatabase.csproj" />
     <ProjectReference Include="..\..\plugins\ingestion\GeoAssets.Ingestion.Profiles\GeoAssets.Ingestion.Profiles.csproj" />
   </ItemGroup>
 
