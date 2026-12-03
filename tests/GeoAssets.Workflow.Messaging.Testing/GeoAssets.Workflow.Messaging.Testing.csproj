@@ -1,0 +1,40 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- XD01-527: what the live-broker suites of GeoAssets.Workflow.Messaging.Kafka.Tests and …ServiceBus.Tests share — the
+       approval saga's two hosts (the kernel and the NeutralOperator microservice, each on its own database of the shared
+       PostGIS server) composed with the production registrations over whichever broker the suite configures, the outbox
+       dispatch host, thread-safe recorders and a bounded polling helper. A support library, not a test project: each suite
+       keeps its own broker container and its own test classes. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>false</IsTestProject>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="FluentAssertions" Version="7.0.0" />
+    <!-- Pins past an older EFCore version the host references' dependency graph otherwise resolves to (MSB3277), as the
+         other host suites do. -->
+    <PackageReference Include="Microsoft.EntityFrameworkCore" Version="10.0.7" />
+    <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.1" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\GeoAssets.Testing.Postgres\GeoAssets.Testing.Postgres.csproj" />
+    <ProjectReference Include="..\GeoAssets.Workflow.TestKit\GeoAssets.Workflow.TestKit.csproj" />
+    <!-- The kernel: its asset-mutation apply (AddServerAssetMutationApply), organization catalogs and the migrations of its
+         GeoIdentityDbContext/ServiceOrderDbContext chains. Referencing the host only loads types; its Program never runs. -->
+    <ProjectReference Include="..\..\apps\GeoAssets.Server\GeoAssets.Server.csproj" />
+    <!-- The NeutralOperator microservice: the migrations of its own ServiceOrderDbContext chain (assembly
+         GeoAssets.NeutralOperator.Server), as its host applies them. -->
+    <ProjectReference Include="..\..\apps\GeoAssets.NeutralOperator.Server\GeoAssets.NeutralOperator.Server.csproj" />
+    <ProjectReference Include="..\..\providers\GeoAssets.Provider.PostgreSQL\GeoAssets.Provider.PostgreSQL.csproj" />
+    <ProjectReference Include="..\..\providers\GeoAssets.Persistence.Postgres\GeoAssets.Persistence.Postgres.csproj" />
+    <ProjectReference Include="..\..\verticals\NeutralOperator\GeoAssets.NeutralOperator.Modules\GeoAssets.NeutralOperator.Modules.csproj" />
+    <ProjectReference Include="..\..\verticals\NeutralOperator\GeoAssets.NeutralOperator.Persistence\GeoAssets.NeutralOperator.Persistence.csproj" />
+    <ProjectReference Include="..\..\workflow\GeoAssets.Workflow.Hosting\GeoAssets.Workflow.Hosting.csproj" />
+  </ItemGroup>
+
+</Project>
