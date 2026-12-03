@@ -93,6 +93,20 @@ public sealed class EFTargetLedgerStoreTests
     }
 
     [Fact]
+    public async Task ReserveAsync_TargetWhoseIdAnotherFeatureAlreadyUses_ThrowsDbUpdateException()
+    {
+        await using var h = await HarnessAsync();
+        var order = Order("isp", "o1");
+        await h.Store.ReserveAsync(order, [Target(order, "f1")], CancellationToken.None);
+
+        var reused = Target(order, "f2") with { Id = TargetLedger.TargetId("isp", "o1", "f1") };
+        var act = () => h.Store.ReserveAsync(order, [reused], CancellationToken.None);
+
+        await act.Should().ThrowAsync<DbUpdateException>();
+        (await h.RowsAsync()).Select(r => r.Feature).Should().Equal("f1");
+    }
+
+    [Fact]
     public async Task ReserveAsync_ManyTargets_AreInsertedInBatches()
     {
         await using var h = await HarnessAsync();

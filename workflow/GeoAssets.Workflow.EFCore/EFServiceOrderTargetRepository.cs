@@ -32,10 +32,10 @@ namespace GeoAssets.Workflow.Persistence;
 ///
 /// <para><b>Writes bypass the change tracker</b> (one <c>INSERT … ON CONFLICT DO NOTHING</c>,
 /// <c>ExecuteUpdate</c>, <c>ExecuteDelete</c>), so each is atomic in the database rather than a
-/// read-then-save: two connections adding the same feature both succeed with one row stored,
-/// and of two connections updating the same version exactly one wins. The insert's
-/// <c>ON CONFLICT</c> clause is understood by PostgreSQL and SQLite, the two engines this
-/// context runs on.</para>
+/// read-then-save: two connections adding the same feature both succeed with one row stored —
+/// with the same target id or different ones (XD01-567) —, and of two connections updating the
+/// same version exactly one wins. The insert's <c>ON CONFLICT</c> clause is understood by
+/// PostgreSQL and SQLite, the two engines this context runs on.</para>
 /// </summary>
 public sealed class EFServiceOrderTargetRepository : IServiceOrderTargetReader, IServiceOrderTargetWriter
 {
@@ -389,9 +389,10 @@ public sealed class EFServiceOrderTargetRepository : IServiceOrderTargetReader, 
     {
         var batches = records.Chunk(InsertRowsPerStatement).ToList();
 
-        // More than one statement must still be all-or-nothing; a caller's own transaction
-        // already guarantees that, so only open one when there is none.
-        if (batches.Count <= 1 || _db.Database.CurrentTransaction is not null)
+        // The call is all-or-nothing — over several statements, and over a statement whose id
+        // check (ThrowIfAnyIdIsTakenAsync) fails after it ran; a caller's own transaction already
+        // guarantees that, so only open one when there is none.
+        if (_db.Database.CurrentTransaction is not null)
             return await InsertBatchesAsync(batches, ct).ConfigureAwait(false);
 
         var transaction = await _db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
@@ -404,7 +405,8 @@ public sealed class EFServiceOrderTargetRepository : IServiceOrderTargetReader, 
     }
 
     /// <summary>
-    /// One <c>INSERT … VALUES (…), (…) ON CONFLICT (vertical, order, feature) DO NOTHING</c> per batch.
+    /// One <c>INSERT … VALUES (…), (…) ON CONFLICT DO NOTHING</c> per batch, each followed — when it skipped a row — by
+    /// <see cref="ThrowIfAnyIdIsTakenAsync"/>.
     /// </summary>
     private async Task<int> InsertBatchesAsync(List<ServiceOrderTargetRecord[]> batches, CancellationToken ct)
     {
@@ -412,17 +414,32 @@ public sealed class EFServiceOrderTargetRepository : IServiceOrderTargetReader, 
         foreach (var batch in batches)
         {
             var (sql, parameters) = BuildInsertIfAbsent(_db, batch, returningAll: false);
-            inserted += await _db.Database.ExecuteSqlRawAsync(sql, parameters, ct).ConfigureAwait(false);
+            var written = await _db.Database.ExecuteSqlRawAsync(sql, parameters, ct).ConfigureAwait(false);
+            if (written < batch.Length)
+                await ThrowIfAnyIdIsTakenAsync(_db, batch, ct).ConfigureAwait(false);
+
+            inserted += written;
         }
 
         return inserted;
     }
 
     /// <summary>
-    /// The statement inserting <paramref name="batch"/> and skipping any row whose (vertical, order, feature) is already
-    /// stored, optionally followed by <c>RETURNING *</c> (<paramref name="returningAll"/>) — the inserted rows only, on
-    /// PostgreSQL and SQLite alike. Table and column names come from the EF model and every value travels as a
-    /// parameter typed by that column's own mapping, so the statement cannot drift from the schema.
+    /// The statement inserting <paramref name="batch"/> and skipping any row already stored, optionally followed by
+    /// <c>RETURNING *</c> (<paramref name="returningAll"/>) — the inserted rows only, on PostgreSQL and SQLite alike.
+    /// Table and column names come from the EF model and every value travels as a parameter typed by that column's own
+    /// mapping, so the statement cannot drift from the schema.
+    ///
+    /// <para><b>Why the conflict clause names no target (XD01-567).</b> A row is "already stored" when its
+    /// (vertical, order, feature) is — and, since every target id is derived from that triple
+    /// (<see cref="TargetLedger.TargetId"/>; NeutralOperator.Server mirrors the ledger's ids unchanged), when its id is.
+    /// PostgreSQL resolves a race only on the arbiter indexes of the <c>ON CONFLICT</c> clause: with
+    /// <c>ON CONFLICT (vertical, order, feature)</c>, two connections inserting the very same row (same id) both passed
+    /// that check and the loser failed on the primary key (23505 <c>PK_ServiceOrderTargets</c>). Without a target every
+    /// unique key of the table — the primary key and the (vertical, order, feature) index, the only two in all three
+    /// <c>ServiceOrderDbContext</c> chains — is an arbiter, so the loser skips its row. A row skipped for its id alone (a
+    /// stored target of another feature, order or vertical holds that id) is not "already stored": the callers detect
+    /// it with <see cref="ThrowIfAnyIdIsTakenAsync"/> and fail the call, as the primary key did before.</para>
     /// </summary>
     internal static (string Sql, List<object> Parameters) BuildInsertIfAbsent(
         ServiceOrderDbContext db, ServiceOrderTargetRecord[] batch, bool returningAll)
@@ -434,7 +451,6 @@ public sealed class EFServiceOrderTargetRepository : IServiceOrderTargetReader, 
         var columns = InsertColumns.Select(column => entityType.GetProperty(column.Property)).ToList();
 
         string Column(IProperty property) => sql.DelimitIdentifier(property.GetColumnName(table)!);
-        string Named(string property) => Column(entityType.GetProperty(property));
 
         var statement = new StringBuilder(
             $"INSERT INTO {sql.DelimitIdentifier(table.Name, table.Schema)} ({string.Join(", ", columns.Select(Column))}) VALUES ");
@@ -456,13 +472,42 @@ public sealed class EFServiceOrderTargetRepository : IServiceOrderTargetReader, 
             statement.Append(')');
         }
 
-        statement.Append(" ON CONFLICT (")
-            .Append(Named(nameof(ServiceOrderTargetRecord.VerticalId))).Append(", ")
-            .Append(Named(nameof(ServiceOrderTargetRecord.ServiceOrderId))).Append(", ")
-            .Append(Named(nameof(ServiceOrderTargetRecord.FeatureId))).Append(") DO NOTHING");
+        statement.Append(" ON CONFLICT DO NOTHING");
         if (returningAll)
             statement.Append(" RETURNING *");
 
         return (statement.ToString(), parameters);
+    }
+
+    /// <summary>
+    /// Run after an insert of <paramref name="batch"/> (<see cref="BuildInsertIfAbsent"/>) that skipped a row: throws
+    /// <see cref="DbUpdateException"/> when a stored target holds the id of a row of <paramref name="batch"/> for another
+    /// (vertical, order, feature) — that row was skipped for its id alone, so it is not stored and must not count as
+    /// held. The caller's transaction then undoes the rest of the call. A row skipped because its (vertical, order,
+    /// feature) is stored — under the same id or another — passes, and so does one whose holder a concurrent delete
+    /// already removed. On PostgreSQL, a holder row-level security hides from the caller is not seen; a derived id
+    /// (<see cref="TargetLedger.TargetId"/>) names one order's target, so it is never held in another organization.
+    /// </summary>
+    internal static async Task ThrowIfAnyIdIsTakenAsync(ServiceOrderDbContext db, ServiceOrderTargetRecord[] batch, CancellationToken ct)
+    {
+        var ids = batch.Select(r => r.Id).Distinct(StringComparer.Ordinal).ToArray();
+        var holders = await db.ServiceOrderTargets.IgnoreQueryFilters().AsNoTracking()
+            .Where(t => ids.Contains(t.Id))
+            .Select(t => new { t.Id, t.VerticalId, t.ServiceOrderId, t.FeatureId })
+            .ToListAsync(ct).ConfigureAwait(false);
+
+        foreach (var holder in holders)
+        {
+            var refused = batch.FirstOrDefault(r => string.Equals(r.Id, holder.Id, StringComparison.Ordinal)
+                && !(string.Equals(r.VerticalId, holder.VerticalId, StringComparison.Ordinal)
+                    && string.Equals(r.ServiceOrderId, holder.ServiceOrderId, StringComparison.Ordinal)
+                    && string.Equals(r.FeatureId, holder.FeatureId, StringComparison.Ordinal)));
+            if (refused is not null)
+            {
+                throw new DbUpdateException(
+                    $"ServiceOrderTarget id '{refused.Id}' is already used by another target, so the target of feature " +
+                    $"'{refused.FeatureId}' in order '{refused.ServiceOrderId}' cannot be stored.");
+            }
+        }
     }
 }

@@ -1,4 +1,3 @@
-using System.Data.Common;
 using FluentAssertions;
 using GeoAssets.Infrastructure.Observability;
 using GeoAssets.Workflow.Orders;
@@ -146,7 +145,7 @@ public sealed class EFServiceOrderTargetRepositoryTests
         var repository = new EFServiceOrderTargetRepository(fixture.Context);
         await repository.AddRangeAsync("ord-1", [Target("ord-1", "feat-held", Guid.Empty).WithId("tgt-taken").Build()], CancellationToken.None);
         // 150 targets span two insert statements; the last one reuses a stored target's primary
-        // key for a different feature, which no (order, feature) conflict rule can skip.
+        // key for a different feature, which is not "already held", so it fails the call (XD01-567).
         var batch = Enumerable.Range(0, EFServiceOrderTargetRepository.InsertRowsPerStatement + 49)
             .Select(i => Target("ord-1", $"feat-{i:D3}", Guid.Empty).Build())
             .Append(Target("ord-1", "feat-last", Guid.Empty).WithId("tgt-taken").Build())
@@ -154,7 +153,7 @@ public sealed class EFServiceOrderTargetRepositoryTests
 
         var act = () => repository.AddRangeAsync("ord-1", batch, CancellationToken.None);
 
-        await act.Should().ThrowAsync<DbException>();
+        await act.Should().ThrowAsync<DbUpdateException>();
         (await repository.CountAsync("ord-1", CancellationToken.None)).Should().Be(1, "the first statement's rows were rolled back with the failed one");
     }
 
