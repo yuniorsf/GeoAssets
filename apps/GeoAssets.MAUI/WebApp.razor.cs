@@ -1,3 +1,3 @@
 namespace GeoAssets.MAUI;
 
-internal sealed partial class WebApp { }
+public sealed partial class WebApp { }

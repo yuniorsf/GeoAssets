@@ -186,6 +186,11 @@ dotnet_diagnostic.CA1515.severity = none
 # ("conflicting accessibility modifiers"), a hard compile error, not just an analyzer suggestion.
 dotnet_diagnostic.CA1515.severity = none
 
+[apps/GeoAssets.MAUI/{WebApp.razor.cs,Pages/MauiLogin.razor.cs,Pages/FieldWorkChecklist.razor.cs,Pages/FieldWorkExecution.razor.cs,Pages/PoleCensusInspection.razor.cs}]
+# Same rationale as the Web app's components above (XD01-571, once GeoAssets.MAUI compiled its .razor files): the
+# generated half is `public partial class X`, so an `internal` code-behind is CS0262.
+dotnet_diagnostic.CA1515.severity = none
+
 [apps/GeoAssets.MAUI/App.xaml.cs]
 # Same legacy FxCop/CAS-era rationale as the project-wide CA1711 exemption above — App is .NET
 # MAUI's own standard application entry-point class name (App.xaml/App.xaml.cs pairing, wired via
