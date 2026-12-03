@@ -1,0 +1,2 @@
+# XD01-532: npm's install tree. Reports, traces and saved sign-ins go to the repository's TestResults/e2e/ (git-ignored).
+node_modules/
