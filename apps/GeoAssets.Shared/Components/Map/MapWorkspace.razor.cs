@@ -51,6 +51,7 @@ public partial class MapWorkspace
 
     private bool   _contextVisible;
     private string _contextFeatureId = string.Empty;
+    private string? _contextSource;
     private double _contextX;
     private double _contextY;
 
@@ -188,9 +189,9 @@ public partial class MapWorkspace
 
     // The map only reports a selection click while it believes the click tool is armed; if the
     // coordinator disagrees (the tool was just switched off), the click is an ordinary one.
-    private async Task OnSelectionClick((string FeatureId, bool Additive) click)
+    private async Task OnSelectionClick((string FeatureId, bool Additive, string? TileSet) click)
     {
-        if (!_selectionCoordinator.HandleClick(click.FeatureId))
+        if (!_selectionCoordinator.HandleClick(click.FeatureId, MapSelectionHitSource.Of(click.TileSet, Pool.Active)))
             await OnFeatureClicked(click.FeatureId);
     }
 
@@ -235,9 +236,10 @@ public partial class MapWorkspace
 
     // ─── Context menu ─────────────────────────────────────────────────────
 
-    private void OnFeatureContextMenu((string FeatureId, double X, double Y) ctx)
+    private void OnFeatureContextMenu((string FeatureId, double X, double Y, string? TileSet) ctx)
     {
         _contextFeatureId = ctx.FeatureId;
+        _contextSource    = MapSelectionHitSource.Of(ctx.TileSet, Pool.Active);
         _contextX         = ctx.X;
         _contextY         = ctx.Y;
         _contextVisible   = true;
@@ -256,7 +258,7 @@ public partial class MapWorkspace
     {
         if (string.IsNullOrEmpty(_contextFeatureId)) return;
 
-        SelectionSet.Replace([_contextFeatureId]);
+        SelectionSet.Replace([new MapSelectionEntry(_contextFeatureId, _contextSource)]);
         Navigation.NavigateTo(GeoAssets.Shared.Pages.ServiceOrders.CreateFromSelectionForOrderType(action.OrderTypeId));
     }
 

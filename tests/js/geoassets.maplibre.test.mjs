@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import {
     planStyleUpdate, tileVersionOf, tokenScopeOf, isUnder, stateGroups, stateExpression, dashArrayOf, effectiveStyle,
     toSourceFeature, wmsTileUrl, expandSubdomains, boundsOf, nearestVertex, featureIdOf, roundGeometry, toMapLibreZoom,
-    fromMapLibreZoom, LIBRARIES, rasterTierOf, tileStyleInfo, withoutHiddenIds, tileBoundsOf, tileVertices, isTileSource,
+    fromMapLibreZoom, LIBRARIES, rasterTierOf, tileStyleInfo, withoutHiddenIds, tileBoundsOf, tileVertices, isTileSource, tileSetKeyOfHit,
     LOCAL_LIBRARIES, librariesFor, PACK_PROTOCOL, packTileTemplate, parsePackTileUrl, mvtLayerNames, packVectorLayers,
     toArrayBuffer, isRepeatedContextMenu, SILO_ID_PREFIX, isTenantDomain, tileSetKeyOf, scopedTileId, unscopeTileId,
     scopeTileStyle, siloTilesScope, siloStyleUrl, tokenSetFor, createTileSet, isTileLayerOff, wmsTokenScope,
@@ -1261,4 +1261,14 @@ test('compileTileSetScope: each tile set draws only its own tenant\'s labels', (
         [['geoassets-silo:coelba.local/b-label', ['to-string', ['get', 'silo']]]]);
     const other = compileTileSetScope(tileSetScopeOf(payload, 'cemig.local'), layers, 'cemig.local');
     assert.deepEqual(other.labels, []);
+});
+
+test('tileSetKeyOfHit: a tile hit names its tile set, a provider-drawn feature none (XD01-522)', () => {
+    assert.equal(tileSetKeyOfHit({ source: 'geoassets' }), '');
+    assert.equal(tileSetKeyOfHit({ source: 'geoassets-raster' }), '');
+    assert.equal(tileSetKeyOfHit({ source: 'geoassets-silo:coelba.local/geoassets' }), 'coelba.local');
+    assert.equal(tileSetKeyOfHit({ source: 'geoassets-silo:cemar.local/geoassets-source-mvt-basemap' }), 'cemar.local');
+    assert.equal(tileSetKeyOfHit({ source: 'geoassets-features' }), null);
+    assert.equal(tileSetKeyOfHit({}), null);
+    assert.equal(tileSetKeyOfHit(undefined), null);
 });

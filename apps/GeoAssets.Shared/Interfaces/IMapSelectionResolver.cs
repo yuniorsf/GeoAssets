@@ -8,11 +8,12 @@ namespace GeoAssets.Shared.Interfaces;
 public interface IMapSelectionResolver
 {
     /// <summary>
-    /// Resolves <paramref name="gesture"/> to feature ids. Throws
+    /// Resolves <paramref name="gesture"/> to feature ids, each with the source it was found in (XD01-522: the kernel or a
+    /// distributor silo; an id found in several sources is reported once, with the first). Throws
     /// <see cref="GeoAssets.Core.Services.InvalidSelectionFenceException"/> for an unusable area,
     /// <see cref="GeoAssets.Workflow.Targets.SelectionTooLargeException"/> when it matches more
     /// features than one selection may hold, and <see cref="NotSupportedException"/> when the host
     /// cannot resolve areas at all.
     /// </summary>
-    Task<IReadOnlyList<string>> ResolveAsync(MapSelectionGesture gesture, CancellationToken ct);
+    Task<IReadOnlyList<MapSelectionEntry>> ResolveAsync(MapSelectionGesture gesture, CancellationToken ct);
 }

@@ -10,7 +10,7 @@ namespace GeoAssets.Shared.Services;
 /// </summary>
 public sealed class UnavailableMapSelectionResolver : IMapSelectionResolver
 {
-    public Task<IReadOnlyList<string>> ResolveAsync(MapSelectionGesture gesture, CancellationToken ct) =>
-        Task.FromException<IReadOnlyList<string>>(
+    public Task<IReadOnlyList<MapSelectionEntry>> ResolveAsync(MapSelectionGesture gesture, CancellationToken ct) =>
+        Task.FromException<IReadOnlyList<MapSelectionEntry>>(
             new NotSupportedException("This host has no map selection resolver registered."));
 }

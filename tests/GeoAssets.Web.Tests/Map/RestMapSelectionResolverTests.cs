@@ -65,7 +65,7 @@ public class RestMapSelectionResolverTests
 
         var ids = await sut.ResolveAsync(Box(), CancellationToken.None);
 
-        ids.Should().Equal("a", "b");
+        ids.Should().Equal(new MapSelectionEntry("a"), new MapSelectionEntry("b"));
         var request = handler.Requests.Should().ContainSingle().Subject;
         request.Method.Should().Be(HttpMethod.Post);
         request.Uri.Should().Be(new Uri("https://server.test/api/workflow/selection/resolve"));

@@ -1,5 +1,6 @@
 using System.ComponentModel.DataAnnotations;
 using GeoAssets.Shared.Components.Assets;
+using GeoAssets.Shared.Interfaces;
 using GeoAssets.Shared.Services.OrderTargets;
 using GeoAssets.Workflow.Orders;
 using GeoAssets.Workflow.Rules;
@@ -40,6 +41,18 @@ public partial class ServiceOrderCreateForm
     private OrderTargetSelectionPlan? _plan;
     private int _plannedSelectionCount;
 
+    // ─── The selection's sources (XD01-522, ADR-003 D3) ───────────────────
+    private IReadOnlyList<MapSelectionSourceIds> _sources = [];
+    private string? _sourceKey;
+    private string? _sourceProblem;
+
+    /// <summary>The source the order is for: the only one, or the one picked among several.</summary>
+    private MapSelectionSourceIds? PickedSource =>
+        _sources.FirstOrDefault(source => string.Equals(SourceKey(source.SourceTenantDomain), _sourceKey, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>The ids the order is planned from: the picked source's.</summary>
+    private IReadOnlyCollection<string> PickedIds => PickedSource?.Ids ?? [];
+
     /// <summary>The fit of the chosen order type, while the selection is used.</summary>
     private SelectionOrderTypeFit? SelectedFit =>
         _useSelection ? _fits.FirstOrDefault(f => string.Equals(f.Type.Id, _model.OrderTypeId, StringComparison.Ordinal)) : null;
@@ -76,6 +89,30 @@ public partial class ServiceOrderCreateForm
             if (!string.IsNullOrEmpty(InitialOrderTypeId)) _model.OrderTypeId = InitialOrderTypeId;
         }
 
+        RefreshSources();
+        RefreshOrderTypes();
+    }
+
+    /// <summary>
+    /// Reads the selection's sources and keeps the picked one while it is still among them; otherwise picks the one with
+    /// the most selected features (the first of those, kernel before silos), which is the only one when there is one.
+    /// </summary>
+    private void RefreshSources()
+    {
+        _sources = SelectionSet.BySource();
+        if (PickedSource is not null) return;
+
+        _sourceKey = _sources.Count == 0 ? null : SourceKey(_sources.MaxBy(source => source.Ids.Count)!.SourceTenantDomain);
+    }
+
+    /// <summary>A source as the picker's value: <c>""</c> for the kernel, else its tenant domain.</summary>
+    private static string SourceKey(string? sourceTenantDomain) => sourceTenantDomain ?? string.Empty;
+
+    private void OnSourceChanged(ChangeEventArgs e)
+    {
+        _sourceKey = e.Value as string ?? string.Empty;
+        _planProblemKey = null;
+        _sourceProblem = null;
         RefreshOrderTypes();
     }
 
@@ -90,7 +127,7 @@ public partial class ServiceOrderCreateForm
     private void RefreshOrderTypes()
     {
         _fits = _useSelection
-            ? SelectionOrderTypes.Evaluate(_allowedTypes, SelectionSet.Ids, AssetTypeOf, AssetProvider.GetAssetTypes())
+            ? SelectionOrderTypes.Evaluate(_allowedTypes, PickedIds, AssetTypeOf, AssetProvider.GetAssetTypes())
             : [];
 
         IReadOnlyList<OrderType> offered = _useSelection ? [.. _fits.Select(f => f.Type)] : _allowedTypes;
@@ -114,24 +151,10 @@ public partial class ServiceOrderCreateForm
         _attributeErrors = SelectedType is { } selectedType ? ServiceOrderAttributeValidator.Validate(selectedType, attributes) : [];
         if (_attributeErrors.Count > 0) return;
 
-        OrderTargetSelectionPlan? plan = null;
-        if (_useSelection)
-        {
-            var policy = OrderTypes.Find(_model.OrderTypeId)?.TargetPolicy;
-            var planned = policy is null
-                ? OrderTargetSelectionPlanResult.Failed(OrderTargetSelectionPlanProblem.NoEligibleFeature)
-                : OrderTargetSelectionPlanner.Plan(policy, SelectionSet.Ids, FenceMemory.Rings, AssetTypeOf, AssetProvider.GetAssetTypes());
-
-            if (planned.Problem is { } problem)
-            {
-                _planProblemKey = OrderTargetMessages.PlanProblemKey(problem);
-                return;
-            }
-
-            plan = planned.Plan;
-        }
+        if (!TryPlanSelection(out var plan)) return;
 
         _planProblemKey = null;
+        _sourceProblem = null;
         var order = new ServiceOrder
         {
             Title       = _model.Title,
@@ -144,6 +167,8 @@ public partial class ServiceOrderCreateForm
             // same value on a body that omits it and refuses any other.
             OrganizationId = Guid.TryParse(Principal.OrganizationId, out var organizationId) ? organizationId : Guid.Empty,
             Attributes     = attributes,
+            // XD01-522 (ADR-003 D1): an order on the selection is on the picked source's features — its ledger and write-back.
+            SourceTenantDomain = plan is null ? null : PickedSource?.SourceTenantDomain,
         };
 
         try
@@ -155,6 +180,11 @@ public partial class ServiceOrderCreateForm
             _attributeErrors = ex.Errors;
             return;
         }
+        catch (ServiceOrderSourceException ex)
+        {
+            _sourceProblem = SourceProblemMessage(ex);
+            return;
+        }
 
         if (plan is null)
         {
@@ -164,8 +194,48 @@ public partial class ServiceOrderCreateForm
 
         // XD01-312: targets can only be previewed against an existing order, so the order is
         // created first and the preview panel takes over.
-        (_createdOrder, _plan, _plannedSelectionCount) = (order, plan, SelectionSet.Ids.Count);
+        (_createdOrder, _plan, _plannedSelectionCount) = (order, plan, PickedIds.Count);
     }
+
+    /// <summary>
+    /// The targets run for the picked source's selection (XD01-312), <paramref name="plan"/> null when the selection is not
+    /// used; false — with the problem shown — when the selection gives none.
+    /// </summary>
+    private bool TryPlanSelection(out OrderTargetSelectionPlan? plan)
+    {
+        plan = null;
+        if (!_useSelection) return true;
+
+        var policy = OrderTypes.Find(_model.OrderTypeId)?.TargetPolicy;
+        var planned = policy is null
+            ? OrderTargetSelectionPlanResult.Failed(OrderTargetSelectionPlanProblem.NoEligibleFeature)
+            : OrderTargetSelectionPlanner.Plan(policy, PickedIds, FenceMemory.Rings, AssetTypeOf, AssetProvider.GetAssetTypes());
+
+        if (planned.Problem is { } problem)
+        {
+            _planProblemKey = OrderTargetMessages.PlanProblemKey(problem);
+            return false;
+        }
+
+        plan = planned.Plan;
+        return true;
+    }
+
+    /// <summary>The notice for a source the server refused (XD01-519's problems).</summary>
+    private string SourceProblemMessage(ServiceOrderSourceException ex)
+    {
+        var key = ex.Code switch
+        {
+            ServiceOrderSource.NotOwnedCode => "orders.source.notOwned",
+            ServiceOrderSource.UnsupportedCode => "orders.source.unsupported",
+            _ => "orders.source.invalid",
+        };
+        return L.GetString(key, SourceName(ex.SourceTenantDomain));
+    }
+
+    /// <summary>A source as the user reads it: the silo's tenant domain, or the shared map.</summary>
+    private string SourceName(string? sourceTenantDomain) =>
+        sourceTenantDomain ?? L["orders.fromSelection.sourceKernel"];
 
     /// <summary>The selection became the order's targets: it is used up, and the map shows the order instead.</summary>
     private async Task OnTargetsApplied(TargetSelectionResult _)

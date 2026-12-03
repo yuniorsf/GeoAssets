@@ -108,6 +108,10 @@ public sealed class OrderTargetMessagesTests
         "orders.fromSelection.previewPager", "orders.fromSelection.apply", "orders.fromSelection.applying", "orders.fromSelection.skip",
         "orders.fromSelection.use", "orders.fromSelection.noType", "orders.fromSelection.typeOption", "orders.fromSelection.otherTypes",
         "orders.fromSelection.limitWarning", "orders.fromSelection.save",
+        // the selection's sources (XD01-522)
+        "orders.fromSelection.source", "orders.fromSelection.sourcePicker", "orders.fromSelection.sourceOption",
+        "orders.fromSelection.sourceKernel", "orders.fromSelection.sourceHint",
+        "orders.source.notOwned", "orders.source.unsupported", "orders.source.invalid",
         // reused from the occupancy and assets-table strings
         "occupancy.targets.target", "occupancy.targets.pager", "occupancy.targets.empty", "occupancy.targets.loadError",
         "occupancy.targets.caption", "occupancy.table.status", "occupancy.table.actions", "occupancy.editor.loading",
@@ -173,5 +177,9 @@ public sealed class OrderTargetMessagesTests
         strings["orders.fromSelection.typeOption"].Should().Contain("{0}").And.Contain("{1}").And.Contain("{2}");
         strings["orders.fromSelection.otherTypes"].Should().Contain("{0}");
         strings["orders.fromSelection.limitWarning"].Should().Contain("{0}");
+        strings["orders.fromSelection.source"].Should().Contain("{0}");
+        strings["orders.fromSelection.sourceOption"].Should().Contain("{0}").And.Contain("{1}");
+        strings["orders.source.notOwned"].Should().Contain("{0}");
+        strings["orders.source.unsupported"].Should().Contain("{0}");
     }
 }

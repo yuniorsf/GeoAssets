@@ -10,6 +10,7 @@
 @inject Microsoft.Extensions.Logging.ILogger<MapSelectionCoordinator> SelectionLogger
 @inject MapSelectionFenceMemory SelectionFence
 @inject NavigationManager Navigation
+@inject IProviderPool Pool
 
 <main class="map-area" style="@(Hidden ? "display:none" : null)">
     @if (CanEditActive)
