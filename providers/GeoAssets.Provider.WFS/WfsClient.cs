@@ -29,13 +29,22 @@ internal sealed class WfsClient
     /// <summary>
     /// Fetches and parses the WFS GetCapabilities document.
     /// Returns a lightweight model with the service title and available feature types.
+    /// A failure of the service or the wire is an <see cref="InvalidOperationException"/> (XD01-545).
     /// </summary>
     public async Task<WfsCapabilities> GetCapabilitiesAsync(CancellationToken ct = default)
     {
-        var xml = await _http.GetStringAsync(
-            new Uri("?SERVICE=WFS&VERSION=2.0.0&REQUEST=GetCapabilities", UriKind.RelativeOrAbsolute), ct).ConfigureAwait(false);
+        XDocument doc;
+        try
+        {
+            var xml = await _http.GetStringAsync(
+                new Uri("?SERVICE=WFS&VERSION=2.0.0&REQUEST=GetCapabilities", UriKind.RelativeOrAbsolute), ct).ConfigureAwait(false);
+            doc = XDocument.Parse(xml);
+        }
+        catch (Exception ex) when (WfsProviderFailure.IsTranslatable(ex, ct))
+        {
+            throw WfsProviderFailure.Of("GetCapabilities", _http.BaseAddress, ex);
+        }
 
-        var doc  = XDocument.Parse(xml);
         var root = doc.Root!;
 
         var title = root
@@ -109,7 +118,21 @@ internal sealed class WfsClient
         return url;
     }
 
+    /// <summary>A GetFeature answer's features; a failure of the service or the wire is an
+    /// <see cref="InvalidOperationException"/>, a cancellation of <paramref name="ct"/> stays one (XD01-545).</summary>
     private async Task<GeoFeature[]> FetchFeaturesAsync(string url, CancellationToken ct)
+    {
+        try
+        {
+            return await ReadFeaturesAsync(url, ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (WfsProviderFailure.IsTranslatable(ex, ct))
+        {
+            throw WfsProviderFailure.Of("GetFeature", _http.BaseAddress, ex);
+        }
+    }
+
+    private async Task<GeoFeature[]> ReadFeaturesAsync(string url, CancellationToken ct)
     {
         var response = await _http.GetAsync(new Uri(url, UriKind.RelativeOrAbsolute), ct).ConfigureAwait(false);
         response.EnsureSuccessStatusCode();

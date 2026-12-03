@@ -4,6 +4,7 @@ using System.Xml;
 using FluentAssertions;
 using GeoAssets.Core.Interfaces;
 using GeoAssets.Core.Models.Geometry;
+using GeoAssets.Core.Rendering;
 using WireMock.RequestBuilders;
 using WireMock.Server;
 using Xunit;
@@ -13,10 +14,11 @@ namespace GeoAssets.Provider.Integration.Tests.Wire;
 /// <summary>
 /// XD01-529 — the WFS provider (<c>wfs</c> plugin) over the wire against a WireMock OGC WFS 2.0 server: a deterministic
 /// <c>GetCapabilities</c> document (XML) and <c>GetFeature</c> GeoJSON, the <c>BBOX</c> viewport request, the
-/// <c>X-Tenant-Domain</c> header of a silo's entry (XD01-477), and each injected fault. Characterisation: the provider has
-/// no retry and no translation — faults surface as the raw <see cref="HttpRequestException"/>, timeout, <see cref="XmlException"/>
-/// or <see cref="JsonException"/>, though <see cref="IProviderPlugin.CreateAsync"/> asks for an
-/// <see cref="InvalidOperationException"/> with a user-friendly message (reported by XD01-529).
+/// <c>X-Tenant-Domain</c> header of a silo's entry (XD01-477), and each injected fault. The provider has no retry; a fault
+/// surfaces as the <see cref="InvalidOperationException"/> <see cref="IProviderPlugin.CreateAsync"/> asks for, naming the
+/// service, the operation and the kind of failure, the raw <see cref="HttpRequestException"/>, timeout,
+/// <see cref="XmlException"/> or <see cref="JsonException"/> its inner one (XD01-545); a caller's own cancellation as an
+/// <see cref="OperationCanceledException"/>.
 /// </summary>
 [Trait("Category", "Integration")]
 [Trait("SubCategory", "Providers")]
@@ -151,20 +153,22 @@ public sealed class WfsProviderWireTests : IAsyncDisposable
 
     // ── Faults ────────────────────────────────────────────────────────────────
 
-    public static TheoryData<string, Type> CapabilitiesFaults => new()
+    /// <summary>Each GetCapabilities fault, the raw exception it raises, and the kind of failure the translated message
+    /// names (XD01-545).</summary>
+    public static TheoryData<string, Type, string> CapabilitiesFaults => new()
     {
-        { nameof(WireFault.TooManyRequests), typeof(HttpRequestException) },
-        { nameof(WireFault.BadGateway), typeof(HttpRequestException) },
-        { nameof(WireFault.GatewayTimeout), typeof(HttpRequestException) },
-        { nameof(WireFault.SlowPastTimeout), typeof(TaskCanceledException) },
-        { nameof(WireFault.ConnectionReset), typeof(HttpRequestException) },
-        { nameof(WireFault.TruncatedResponse), typeof(XmlException) },
-        { nameof(WireFault.MalformedBody), typeof(XmlException) },
+        { nameof(WireFault.TooManyRequests), typeof(HttpRequestException), "rate-limited (HTTP 429)" },
+        { nameof(WireFault.BadGateway), typeof(HttpRequestException), "unavailable (HTTP 502)" },
+        { nameof(WireFault.GatewayTimeout), typeof(HttpRequestException), "timed out (HTTP 504)" },
+        { nameof(WireFault.SlowPastTimeout), typeof(TaskCanceledException), "timed out" },
+        { nameof(WireFault.ConnectionReset), typeof(HttpRequestException), "unavailable" },
+        { nameof(WireFault.TruncatedResponse), typeof(XmlException), "invalid response" },
+        { nameof(WireFault.MalformedBody), typeof(XmlException), "invalid response" },
     };
 
     [Theory]
     [MemberData(nameof(CapabilitiesFaults))]
-    public async Task AFaultOnGetCapabilities_FailsTheConnect_WithTheRawException_BeforeAnyGetFeature(string faultName, Type expected)
+    public async Task AFaultOnGetCapabilities_FailsTheConnect_Translated_BeforeAnyGetFeature(string faultName, Type inner, string kind)
     {
         var fault = Enum.Parse<WireFault>(faultName);
         _host.UseClientTimeoutFor(fault);
@@ -172,26 +176,29 @@ public sealed class WfsProviderWireTests : IAsyncDisposable
 
         var connect = () => ConnectAsync();
 
-        (await connect.Should().ThrowAsync<Exception>()).Which.Should().BeAssignableTo(expected);
+        var thrown = (await connect.Should().ThrowAsync<InvalidOperationException>()).Which;
+        AssertTranslated(thrown, "GetCapabilities", kind, inner, fault);
         (await WireStubs.CountSentAsync(() => Sent("GetCapabilities"))).Should().Be(1, "the provider never retries");
         Sent("GetFeature").Should().Be(0);
     }
 
-    public static TheoryData<string, Type> GetFeatureFaults => new()
+    /// <summary>Each GetFeature fault, the raw exception it raises, and the kind of failure the translated message names
+    /// (XD01-545).</summary>
+    public static TheoryData<string, Type, string> GetFeatureFaults => new()
     {
-        { nameof(WireFault.TooManyRequests), typeof(HttpRequestException) },
-        { nameof(WireFault.BadGateway), typeof(HttpRequestException) },
-        { nameof(WireFault.GatewayTimeout), typeof(HttpRequestException) },
-        { nameof(WireFault.SlowPastTimeout), typeof(TaskCanceledException) },
-        { nameof(WireFault.ConnectionReset), typeof(HttpRequestException) },
-        { nameof(WireFault.TruncatedResponse), typeof(JsonException) },
-        { nameof(WireFault.MalformedBody), typeof(JsonException) },
-        { nameof(WireFault.WrongContentType), typeof(JsonException) },
+        { nameof(WireFault.TooManyRequests), typeof(HttpRequestException), "rate-limited (HTTP 429)" },
+        { nameof(WireFault.BadGateway), typeof(HttpRequestException), "unavailable (HTTP 502)" },
+        { nameof(WireFault.GatewayTimeout), typeof(HttpRequestException), "timed out (HTTP 504)" },
+        { nameof(WireFault.SlowPastTimeout), typeof(TaskCanceledException), "timed out" },
+        { nameof(WireFault.ConnectionReset), typeof(HttpRequestException), "unavailable" },
+        { nameof(WireFault.TruncatedResponse), typeof(JsonException), "invalid response" },
+        { nameof(WireFault.MalformedBody), typeof(JsonException), "invalid response" },
+        { nameof(WireFault.WrongContentType), typeof(JsonException), "invalid response" },
     };
 
     [Theory]
     [MemberData(nameof(GetFeatureFaults))]
-    public async Task AFaultOnTheInitialGetFeature_FailsTheConnect_WithTheRawException(string faultName, Type expected)
+    public async Task AFaultOnTheInitialGetFeature_FailsTheConnect_Translated(string faultName, Type inner, string kind)
     {
         var fault = Enum.Parse<WireFault>(faultName);
         _host.UseClientTimeoutFor(fault);
@@ -199,13 +206,14 @@ public sealed class WfsProviderWireTests : IAsyncDisposable
 
         var connect = () => ConnectAsync();
 
-        (await connect.Should().ThrowAsync<Exception>()).Which.Should().BeAssignableTo(expected);
+        var thrown = (await connect.Should().ThrowAsync<InvalidOperationException>()).Which;
+        AssertTranslated(thrown, "GetFeature", kind, inner, fault);
         (await WireStubs.CountSentAsync(() => Sent("GetFeature"))).Should().Be(1);
     }
 
     [Theory]
     [MemberData(nameof(GetFeatureFaults))]
-    public async Task AFaultOnAViewportGetFeature_ThrowsTheRawException(string faultName, Type expected)
+    public async Task AFaultOnAViewportGetFeature_IsTranslated(string faultName, Type inner, string kind)
     {
         var fault = Enum.Parse<WireFault>(faultName);
         _host.UseClientTimeoutFor(fault);
@@ -214,18 +222,62 @@ public sealed class WfsProviderWireTests : IAsyncDisposable
 
         var read = () => provider.GetInBoundsAsync(-39, -13, -38, -12);
 
-        (await read.Should().ThrowAsync<Exception>()).Which.Should().BeAssignableTo(expected);
+        AssertTranslated((await read.Should().ThrowAsync<InvalidOperationException>()).Which, "GetFeature", kind, inner, fault);
         (await WireStubs.CountSentAsync(() => _server.LogEntries.Count(e => e.Query("BBOX") != null) + (_front?.ResetRequests.Count ?? 0))).Should().Be(1);
     }
 
+    /// <summary>The cancellable viewport read the map's viewport pass makes (<c>GetInBoundsJsonAsync</c>): translated alike
+    /// (XD01-545) — what the pass logs and skips.</summary>
+    [Theory]
+    [MemberData(nameof(GetFeatureFaults))]
+    public async Task AFaultOnTheMapsViewportRead_IsTranslated(string faultName, Type inner, string kind)
+    {
+        var fault = Enum.Parse<WireFault>(faultName);
+        _host.UseClientTimeoutFor(fault);
+        Inject(fault, GetFeature().WithParam("BBOX"), "BBOX=", Features, "application/json");
+        var provider = await ConnectAsync();
+
+        var read = () => provider.GetInBoundsJsonAsync(new ViewportQuery(new BoundingBox(-39, -13, -38, -12), 14));
+
+        AssertTranslated((await read.Should().ThrowAsync<InvalidOperationException>()).Which, "GetFeature", kind, inner, fault);
+    }
+
+    /// <summary>A caller cancelling its connect or a viewport read in flight: an <see cref="OperationCanceledException"/>,
+    /// never translated (XD01-545).</summary>
     [Fact]
-    public Task AGetFeatureAnsweredInGml_FailsTheConnect_AsJson()
+    public async Task ACallerCancellingTheConnect_SurfacesAsACancellation_NotTranslated()
+    {
+        Inject(WireFault.SlowPastTimeout, GetCapabilities(), "unused", Capabilities, "text/xml; charset=utf-8");
+        using var caller = new CancellationTokenSource(TimeSpan.FromMilliseconds(300));
+
+        var connect = () => _host.ConnectAsync("wfs", caller.Token, ("url", Url), ("typeName", "coelba:poste"));
+
+        await connect.Should().ThrowAsync<OperationCanceledException>();
+        caller.IsCancellationRequested.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task ACallerCancellingAViewportRead_SurfacesAsACancellation_NotTranslated()
+    {
+        Inject(WireFault.SlowPastTimeout, GetFeature().WithParam("BBOX"), "unused", Features, "application/json");
+        var provider = await ConnectAsync();
+        using var caller = new CancellationTokenSource(TimeSpan.FromMilliseconds(300));
+
+        var read = () => provider.GetInBoundsJsonAsync(new ViewportQuery(new BoundingBox(-39, -13, -38, -12), 14), caller.Token);
+
+        await read.Should().ThrowAsync<OperationCanceledException>();
+        caller.IsCancellationRequested.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task AGetFeatureAnsweredInGml_FailsTheConnect_AsAnInvalidResponse()
     {
         _server.Given(GetFeature()).AtPriority(1).RespondWith(WireStubs.Xml(GmlFeatures));
 
         var connect = () => ConnectAsync();
 
-        return connect.Should().ThrowAsync<JsonException>("the provider asks for and reads only GeoJSON");
+        var thrown = (await connect.Should().ThrowAsync<InvalidOperationException>("the provider asks for and reads only GeoJSON")).Which;
+        AssertTranslated(thrown, "GetFeature", "invalid response", typeof(JsonException), WireFault.MalformedBody);
     }
 
     /// <summary>A 200 HTML error page (well-formed XML) as the capabilities: not refused — the provider goes on to GetFeature.</summary>
@@ -262,6 +314,15 @@ public sealed class WfsProviderWireTests : IAsyncDisposable
         }
 
         _server.Given(request).AtPriority(1).RespondWith(WireStubs.Fault(fault, okBody, okContentType));
+    }
+
+    private void AssertTranslated(InvalidOperationException thrown, string operation, string kind, Type inner, WireFault fault)
+    {
+        thrown.Should().BeOfType<InvalidOperationException>();
+        thrown.Message.Should().StartWith($"The WFS service at {Url}/wfs/ failed {operation}: {kind}");
+        thrown.InnerException.Should().BeAssignableTo(inner);
+        if (fault == WireFault.SlowPastTimeout)
+            thrown.InnerException!.InnerException.Should().BeOfType<TimeoutException>("the client's own timeout, not a caller's cancellation");
     }
 
     private int Sent(string operation) =>
