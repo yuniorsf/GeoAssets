@@ -1,0 +1,40 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- XD01-533: the service-order lifecycle end to end (ADR-003 silo orders, ledger per source, cross-tenant isolation, the
+       write-back over the broker, W3C trace context) against the running Compose test stack (deploy/docker-compose.test.yaml,
+       XD01-531). A black box: it talks to the stack over HTTP only (the gateway, the IdP's token endpoint) and inspects the
+       databases and the broker read-only through `docker compose exec` (psql, rpk) — plus, for the broker half of the saga,
+       producing a batch the way NeutralOperator.Server's outbox does. No host runs in process, nothing is mocked.
+       Every test is Category=E2E, SubCategory=ServiceOrder; without E2E_GATEWAY_URL each one skips. Run it with
+       the orders suite of scripts/test-e2e.sh (tests/e2e/suites/orders.sh). -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="coverlet.collector" Version="6.0.2">
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+      <PrivateAssets>all</PrivateAssets>
+    </PackageReference>
+    <PackageReference Include="FluentAssertions" Version="7.0.0" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.12.0" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2">
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+      <PrivateAssets>all</PrivateAssets>
+    </PackageReference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The shared personas and audiences the stack's IdP is seeded from (XD01-526). -->
+    <ProjectReference Include="..\GeoAssets.Testing.Oidc\GeoAssets.Testing.Oidc.csproj" />
+    <!-- The integration events and their wire codec: a batch is produced exactly as NeutralOperator.Server's outbox writes it,
+         and the silos' replies are read back with the same codec. -->
+    <ProjectReference Include="..\..\core\GeoAssets.Core\GeoAssets.Core.csproj" />
+    <ProjectReference Include="..\..\workflow\GeoAssets.Workflow.Messaging.Protobuf\GeoAssets.Workflow.Messaging.Protobuf.csproj" />
+  </ItemGroup>
+
+</Project>
