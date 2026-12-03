@@ -212,12 +212,7 @@
           "apps/GeoAssets.MAUI/Components/",
           "apps/GeoAssets.MAUI/Pages/"
         ],
-        "exceptions": [
-          "apps/GeoAssets.MAUI/Pages/MauiLogin.razor",
-          "apps/GeoAssets.MAUI/Pages/FieldWorkChecklist.razor",
-          "apps/GeoAssets.MAUI/Pages/FieldWorkExecution.razor",
-          "apps/GeoAssets.MAUI/Pages/PoleCensusInspection.razor"
-        ]
+        "exceptions": []
       }
     ],
     "metrics": {

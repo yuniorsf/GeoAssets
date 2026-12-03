@@ -1,4 +1,4 @@
-<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk.Razor">
 
   <PropertyGroup>
     <TargetFrameworks>net10.0-android</TargetFrameworks>
@@ -81,11 +81,12 @@
     <MauiAsset Include="wwwroot\**" LogicalName="%(RecursiveDir)%(Filename)%(Extension)" />
   </ItemGroup>
 
-  <!-- Explicitly import the StaticWebAssets SDK so that StaticWebAssetsPrepareForRun,
-       StaticWebAssetsPrepareForPublish and LoadStaticWebAssetsPublishManifest are defined
-       for every TFM (including net9.0-android where the Razor SDK skips this import).
-       All task-based work in the SDK is guarded by StaticWebAssetsSdkBuildTasksAssembly
-       so it is a safe no-op when the tasks assembly is absent on mobile platforms. -->
-  <Sdk Name="Microsoft.NET.Sdk.StaticWebAssets" />
+  <!-- XD01-571: the app's components (WebApp and its pages) exist only if the Razor SDK compiles its .razor files. Under
+       plain Microsoft.NET.Sdk they are listed as RazorComponent items but never generated, the app ships with no
+       component at all and renders nothing ("WebApp does not implement IComponent"), with no build error. -->
+  <Target Name="GeoAssetsRequireRazorCompilation" BeforeTargets="CoreCompile" Condition="'@(RazorComponent)' != ''">
+    <Error Condition="'$(UsingMicrosoftNETSdkRazor)' != 'true'"
+           Text="GeoAssets.MAUI has .razor components but is not built with the Razor SDK (Sdk=&quot;Microsoft.NET.Sdk.Razor&quot;), so none of them would be compiled (XD01-571)." />
+  </Target>
 
 </Project>

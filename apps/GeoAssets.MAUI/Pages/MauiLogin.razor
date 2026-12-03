@@ -1,8 +1,6 @@
 @* Rendered inline inside WebApp.razor's <NotAuthorized> block — not a routed @page, since MAUI's
    sign-in is a direct MSAL call (see MauiMsalAuthenticationStateProvider), not a URL to navigate
    to like Web's routed Pages/Login.razor. Visual style mirrors that page's login card. *@
-@using GeoAssets.MAUI.Services.Identity
-@inject MauiMsalAuthenticationStateProvider AuthStateProvider
 
 <div class="login-root">
 
@@ -89,26 +87,3 @@
     .login-error  { color: var(--danger); font-size: .85rem; margin-top: 1rem; }
     .login-footer { color: var(--text-secondary); font-size: .78rem; margin-top: 1.75rem; line-height: 1.5; opacity: .7; }
 </style>
-
-@code {
-    private bool _signingIn;
-    private string? _errorMessage;
-
-    private async Task SignInAsync()
-    {
-        _signingIn = true;
-        _errorMessage = null;
-        try
-        {
-            await AuthStateProvider.SignInInteractiveAsync();
-        }
-        catch (Exception ex)
-        {
-            _errorMessage = $"Error al iniciar sesión: {ex.Message}";
-        }
-        finally
-        {
-            _signingIn = false;
-        }
-    }
-}
