@@ -185,6 +185,15 @@ public sealed class RestServiceOrderRepository(HttpClient http, IEnumerable<IWor
         return new ServiceOrderConcurrencyException(orderId);
     }
 
+    /// <summary>The <see cref="ServiceOrderSourceException"/> a response's problem names, or null for any other answer.</summary>
+    private static async Task<ServiceOrderSourceException?> SourceRefusalAsync(HttpResponseMessage response, string orderId)
+    {
+        var problem = await WorkflowProblemTranslator.ReadAsync(response, CancellationToken.None).ConfigureAwait(false);
+        return problem?.Code is ServiceOrderSource.InvalidCode or ServiceOrderSource.UnsupportedCode or ServiceOrderSource.NotOwnedCode
+            ? new ServiceOrderSourceException(orderId, problem.Code, problem.GetString("sourceTenantDomain"), problem.Detail)
+            : null;
+    }
+
     /// <summary>
     /// Translates a failed write response into the same domain exceptions
     /// <c>EFServiceOrderRepository</c>/<c>ValidatingServiceOrderRepository</c> throw server-side,
@@ -194,6 +203,13 @@ public sealed class RestServiceOrderRepository(HttpClient http, IEnumerable<IWor
     private async Task EnsureWriteSuccessAsync(HttpResponseMessage response, string orderId)
     {
         if (response.IsSuccessStatusCode) return;
+
+        // XD01-522: a refused source (XD01-519) is a 400, 403 or 422 problem naming one of ServiceOrderSource's codes.
+        if (response.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.Forbidden or HttpStatusCode.UnprocessableEntity
+            && await SourceRefusalAsync(response, orderId).ConfigureAwait(false) is { } refused)
+        {
+            throw refused;
+        }
 
         switch (response.StatusCode)
         {

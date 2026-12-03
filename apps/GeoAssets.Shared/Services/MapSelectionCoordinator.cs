@@ -83,16 +83,17 @@ public sealed class MapSelectionCoordinator : IDisposable
 
     /// <summary>
     /// A feature was clicked. With <see cref="MapSelectionTool.ClickToggle"/> armed the feature is
-    /// toggled in the selection and <c>true</c> is returned; with any other tool nothing happens
+    /// toggled in the selection — from <paramref name="sourceTenantDomain"/>, the source the clicked feature is drawn from
+    /// (XD01-522; <c>null</c> = the kernel) — and <c>true</c> is returned; with any other tool nothing happens
     /// and <c>false</c> tells the caller to run its normal feature-click behaviour.
     /// </summary>
-    public bool HandleClick(string featureId)
+    public bool HandleClick(string featureId, string? sourceTenantDomain = null)
     {
         ArgumentNullException.ThrowIfNull(featureId);
         if (_disposed || Tool != MapSelectionTool.ClickToggle) return false;
 
         Notice = null;
-        Report(_selection.Toggle(featureId));
+        Report(_selection.Toggle(new MapSelectionEntry(featureId, sourceTenantDomain)));
         return true;
     }
 
@@ -117,16 +118,16 @@ public sealed class MapSelectionCoordinator : IDisposable
 
         try
         {
-            var ids = await _resolver.ResolveAsync(gesture, cts.Token);
+            var entries = await _resolver.ResolveAsync(gesture, cts.Token);
             if (cts.IsCancellationRequested) return;
 
             if (gesture.Additive)
             {
-                Report(_selection.Add(ids));
+                Report(_selection.Add(entries));
                 return;
             }
 
-            var change = _selection.Replace(ids);
+            var change = _selection.Replace(entries);
             if (change.Overflow == 0) RememberFence(gesture);
             Report(change);
         }

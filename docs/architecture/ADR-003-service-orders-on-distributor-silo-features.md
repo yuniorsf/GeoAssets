@@ -133,6 +133,8 @@ The map selection keeps each id's source:
 
 The map selection itself is not changed by the pick.
 
+*As built (XD01-522):* the set holds an id once, with the source it entered with; when two sources answer the same id in one gesture, the first in pool order (the kernel before the silos) keeps it. With several sources the form preselects the one with the most selected features. Click and context-menu selections take the hit's tile set from the map script (`""` the kernel's tiles, a silo's domain); a feature the providers drew (the GeoJSON overlay, and every feature in the Leaflet modes) is the active entry's, and an entry that is neither the kernel nor a silo counts as the kernel, as before. `orders.source-invalid`, `orders.source-unsupported` and `orders.source-not-owned` reach the form as `ServiceOrderSourceException` notices.
+
 ### D4 — One organization id per distributor
 
 A distributor is created **once, in the kernel**. Its silo is provisioned with that organization's id as `SILO_ORGANIZATION_ID`, and the silo's identity database gets an `Organizations` row with the same id.

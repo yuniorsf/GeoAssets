@@ -43,7 +43,7 @@ public class MapSelectionSetTests
     {
         var (set, events) = Sut();
 
-        var act = () => set.Add(null!);
+        var act = () => set.Add((IReadOnlyCollection<string>)null!);
 
         act.Should().Throw<ArgumentNullException>().WithParameterName("ids");
         events.Should().BeEmpty();
@@ -64,7 +64,7 @@ public class MapSelectionSetTests
     {
         var (set, events) = Sut(initial: "a");
 
-        var act = () => set.Replace(null!);
+        var act = () => set.Replace((IReadOnlyCollection<string>)null!);
 
         act.Should().Throw<ArgumentNullException>().WithParameterName("ids");
         set.Ids.Should().BeEquivalentTo("a");
@@ -76,7 +76,7 @@ public class MapSelectionSetTests
     {
         var (set, _) = Sut();
 
-        var act = () => set.Toggle(null!);
+        var act = () => set.Toggle((string)null!);
 
         act.Should().Throw<ArgumentNullException>().WithParameterName("id");
     }
@@ -236,7 +236,7 @@ public class MapSelectionSetTests
     {
         var (set, events) = Sut(initial: ["a", "b"]);
 
-        var change = set.Replace([]);
+        var change = set.Replace(Array.Empty<string>());
 
         change.Removed.Should().BeEquivalentTo("a", "b");
         events.Should().ContainSingle();
@@ -330,5 +330,172 @@ public class MapSelectionSetTests
         change.Added.Should().HaveCount(10_000);
         change.Overflow.Should().Be(50);
         set.Ids.Should().HaveCount(10_000);
+    }
+
+    // ── Sources (XD01-522, ADR-003 D3) ─────────────────────────────────────
+
+    private const string Coelba = "coelba.local";
+    private const string Cemar = "cemar.local";
+
+    [Fact]
+    public void PlainIds_AreTheKernels()
+    {
+        var (set, _) = Sut(initial: ["a", "b"]);
+
+        set.SourceOf("a").Should().BeNull();
+        set.BySource().Should().ContainSingle().Which.Should().BeEquivalentTo(new MapSelectionSourceIds(null, ["a", "b"]));
+    }
+
+    [Fact]
+    public void Add_KeepsEachIdsSource_AndRaisesTheIdsAsBefore()
+    {
+        var (set, events) = Sut();
+
+        var change = set.Add([new MapSelectionEntry("c1", Coelba), new MapSelectionEntry("k1"), new MapSelectionEntry("m1", Cemar)]);
+
+        change.Added.Should().Equal("c1", "k1", "m1");
+        events.Should().ContainSingle();
+        set.SourceOf("c1").Should().Be(Coelba);
+        set.SourceOf("k1").Should().BeNull();
+        set.SourceOf("m1").Should().Be(Cemar);
+    }
+
+    [Fact]
+    public void Add_AnIdAlreadySelected_KeepsTheSourceItEnteredWith()
+    {
+        var (set, _) = Sut();
+        set.Add([new MapSelectionEntry("x", Coelba)]);
+
+        set.Add([new MapSelectionEntry("x", Cemar)]).Should().Be(MapSelectionChange.None);
+
+        set.SourceOf("x").Should().Be(Coelba);
+    }
+
+    [Fact]
+    public void Add_TheSameIdTwiceInOneCall_TakesTheFirstSource_AndABlankSourceIsTheKernel()
+    {
+        var (set, _) = Sut();
+
+        set.Add([new MapSelectionEntry("x", " coelba.local "), new MapSelectionEntry("x", Cemar), new MapSelectionEntry("y", "  "), null!]);
+
+        set.SourceOf("x").Should().Be(Coelba, "the source is trimmed");
+        set.SourceOf("y").Should().BeNull();
+        set.Ids.Should().BeEquivalentTo("x", "y");
+    }
+
+    [Fact]
+    public void Replace_AnIdKept_TakesItsNewSource_WithoutReportingItAsAChange()
+    {
+        var (set, events) = Sut();
+        set.Add([new MapSelectionEntry("x", Coelba), new MapSelectionEntry("y")]);
+        events.Clear();
+
+        var change = set.Replace([new MapSelectionEntry("x", Cemar), new MapSelectionEntry("z", Coelba)]);
+
+        change.Added.Should().Equal("z");
+        change.Removed.Should().Equal("y");
+        set.SourceOf("x").Should().Be(Cemar);
+        set.SourceOf("z").Should().Be(Coelba);
+        set.SourceOf("y").Should().BeNull();
+    }
+
+    [Fact]
+    public void Replace_AnIdMovedFromASiloToTheKernel_LosesItsSource()
+    {
+        var (set, _) = Sut();
+        set.Add([new MapSelectionEntry("x", Coelba)]);
+
+        set.Replace([new MapSelectionEntry("x")]);
+
+        set.SourceOf("x").Should().BeNull();
+        set.BySource().Should().ContainSingle().Which.SourceTenantDomain.Should().BeNull();
+    }
+
+    [Fact]
+    public void Replace_OverTheCap_KeepsTheSourcesOfTheIdsItHolds()
+    {
+        var (set, _) = Sut(maxCount: 1);
+
+        var change = set.Replace([new MapSelectionEntry("a", Coelba), new MapSelectionEntry("b", Cemar)]);
+
+        change.Overflow.Should().Be(1);
+        set.SourceOf("a").Should().Be(Coelba);
+        set.SourceOf("b").Should().BeNull("it was left out");
+    }
+
+    [Fact]
+    public void Toggle_AnEntry_AddsItWithItsSource_AndRemovesItWhateverSourceItNames()
+    {
+        var (set, _) = Sut();
+
+        set.Toggle(new MapSelectionEntry("x", Coelba)).Added.Should().Equal("x");
+        set.SourceOf("x").Should().Be(Coelba);
+
+        set.Toggle(new MapSelectionEntry("x", Cemar)).Removed.Should().Equal("x");
+        set.Ids.Should().BeEmpty();
+        set.SourceOf("x").Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("  ")]
+    public void Toggle_ABlankEntry_ChangesNothing(string id)
+    {
+        var (set, events) = Sut();
+
+        set.Toggle(new MapSelectionEntry(id, Coelba)).Should().Be(MapSelectionChange.None);
+
+        events.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void RemoveAndClear_ForgetTheSources()
+    {
+        var (set, _) = Sut();
+        set.Add([new MapSelectionEntry("x", Coelba), new MapSelectionEntry("y", Cemar)]);
+
+        set.Remove(["x"]);
+        set.SourceOf("x").Should().BeNull();
+        set.Clear();
+
+        set.SourceOf("y").Should().BeNull();
+        set.BySource().Should().BeEmpty();
+    }
+
+    [Fact]
+    public void BySource_GroupsTheIds_KernelFirst_ThenSilosInOrdinalOrder_IgnoringCase()
+    {
+        var (set, _) = Sut();
+        set.Add([
+            new MapSelectionEntry("c2", Coelba), new MapSelectionEntry("m1", Cemar), new MapSelectionEntry("k1"),
+            new MapSelectionEntry("c1", "COELBA.local")]);
+
+        var groups = set.BySource();
+
+        groups.Select(g => g.SourceTenantDomain).Should().Equal(
+            [null, Cemar, Coelba], (actual, expected) => string.Equals(actual, expected, StringComparison.OrdinalIgnoreCase));
+        groups[2].Ids.Should().Equal("c1", "c2");
+        groups[0].Ids.Should().Equal("k1");
+    }
+
+    [Fact]
+    public void SourceOf_AnIdNotSelected_IsNull_AndNullIsRefused()
+    {
+        var (set, _) = Sut();
+
+        set.SourceOf("nope").Should().BeNull();
+        ((Action)(() => set.SourceOf(null!))).Should().Throw<ArgumentNullException>();
+    }
+
+    [Fact]
+    public void EntryOverloads_RefuseNull()
+    {
+        var (set, events) = Sut();
+
+        ((Action)(() => set.Add((IReadOnlyCollection<MapSelectionEntry>)null!))).Should().Throw<ArgumentNullException>();
+        ((Action)(() => set.Replace((IReadOnlyCollection<MapSelectionEntry>)null!))).Should().Throw<ArgumentNullException>();
+        ((Action)(() => set.Toggle((MapSelectionEntry)null!))).Should().Throw<ArgumentNullException>();
+        ((Action)(() => set.Toggle(new MapSelectionEntry(null!)))).Should().Throw<ArgumentNullException>();
+        events.Should().BeEmpty();
     }
 }

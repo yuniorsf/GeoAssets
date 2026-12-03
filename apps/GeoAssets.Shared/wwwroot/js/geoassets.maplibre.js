@@ -2248,6 +2248,15 @@ export function isTileSource(id) {
 /** Whether the map source `id` is one of the tile set `key`'s. */
 function isTileSourceOf(key, id) { return isTileSource(id) && unscopeTileId(id).key === key; }
 
+/**
+ * The tile set a hit feature was drawn from, as .NET reads a click's source (XD01-522): '' the kernel's tiles, a silo's
+ * tenant domain for its tiles, null for a feature the providers drew (the GeoJSON overlay).
+ */
+export function tileSetKeyOfHit(feature) {
+    const source = feature?.source;
+    return isTileSource(source) ? unscopeTileId(source).key : null;
+}
+
 /** The tile set a map source belongs to, or null. */
 function tileSetOfSource(state, sourceId) {
     if (!isTileSource(sourceId)) return null;
@@ -3068,7 +3077,7 @@ function bindPointerEvents(state) {
         const hit = hitTest(state, e.point);
         if (!hit) return;
         if (state.selectionTool === 'click') {
-            invoke(state, 'OnSelectionClickFromJs', hit.id, !!e.originalEvent?.shiftKey);
+            invoke(state, 'OnSelectionClickFromJs', hit.id, !!e.originalEvent?.shiftKey, tileSetKeyOfHit(hit.feature));
             return;
         }
         invoke(state, 'OnFeatureClickedFromJs', hit.id);
@@ -3120,7 +3129,7 @@ function openContextMenu(state, hit, clientX, clientY) {
     const now = Date.now();
     if (state.longPressContextMenu && isRepeatedContextMenu(state.lastContextMenuAt, now)) return;
     state.lastContextMenuAt = now;
-    invoke(state, 'OnFeatureContextMenuFromJs', hit.id, clientX, clientY);
+    invoke(state, 'OnFeatureContextMenuFromJs', hit.id, clientX, clientY, tileSetKeyOfHit(hit.feature));
 }
 
 /**

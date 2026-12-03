@@ -120,16 +120,20 @@ public sealed class RestMapSelectionResolverSourcesTests : IDisposable
     // ── Merge ────────────────────────────────────────────────────────────────
 
     [Fact]
-    public async Task Ids_AreMerged_OrdinalDeDuplicated_AndOrdinalSorted()
+    public async Task Ids_AreMerged_OrdinalDeDuplicated_AndOrdinalSorted_EachKeepingItsSource_TheFirstSourceWinningADuplicate()
     {
         ShowKernelAndSilos();
         _handler.Responses[""] = (HttpStatusCode.OK, Ids("b", "a"));
         _handler.Responses[Cemar] = (HttpStatusCode.OK, Ids("c", "a"));
         _handler.Responses[Coelba] = (HttpStatusCode.OK, Ids("A"));
 
-        var ids = await Sut().ResolveAsync(Box(), CancellationToken.None);
+        var entries = await Sut().ResolveAsync(Box(), CancellationToken.None);
 
-        ids.Should().Equal("A", "a", "b", "c");
+        entries.Should().Equal(
+            new MapSelectionEntry("A", Coelba),
+            new MapSelectionEntry("a", null),
+            new MapSelectionEntry("b", null),
+            new MapSelectionEntry("c", Cemar));
     }
 
     // ── All or nothing ───────────────────────────────────────────────────────
@@ -203,7 +207,7 @@ public sealed class RestMapSelectionResolverSourcesTests : IDisposable
 
         var ids = await Sut(ceiling: 3).ResolveAsync(Box(), CancellationToken.None);
 
-        ids.Should().Equal("a", "b", "c");
+        ids.Select(e => e.FeatureId).Should().Equal("a", "b", "c");
     }
 
     // ── Cancellation ─────────────────────────────────────────────────────────

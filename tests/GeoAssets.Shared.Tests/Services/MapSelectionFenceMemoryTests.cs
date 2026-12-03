@@ -26,15 +26,19 @@ public sealed class MapSelectionFenceMemoryTests
     }
 
     /// <summary>Each call gets its own completion source, so a test decides when every resolve finishes.</summary>
+    /// <summary>The ids a test completes a resolve with, as the kernel's entries (XD01-522).</summary>
+    private static async Task<IReadOnlyList<MapSelectionEntry>> AsKernelEntriesAsync(Task<IReadOnlyList<string>> ids) =>
+        [.. (await ids).Select(id => new MapSelectionEntry(id))];
+
     private sealed class ControllableResolver : IMapSelectionResolver
     {
         public List<TaskCompletionSource<IReadOnlyList<string>>> Calls { get; } = [];
 
-        public Task<IReadOnlyList<string>> ResolveAsync(MapSelectionGesture gesture, CancellationToken ct)
+        public Task<IReadOnlyList<MapSelectionEntry>> ResolveAsync(MapSelectionGesture gesture, CancellationToken ct)
         {
             var completion = new TaskCompletionSource<IReadOnlyList<string>>();
             Calls.Add(completion);
-            return completion.Task;
+            return AsKernelEntriesAsync(completion.Task);
         }
     }
 

@@ -24,13 +24,16 @@ public partial class MapContainer
     [Parameter] public EventCallback<GeoFeature> OnFeatureDrawn { get; set; }
     [Parameter] public EventCallback<GeoFeature> OnFeatureEdited { get; set; }
     [Parameter] public EventCallback<string> OnFeatureClicked { get; set; }
-    [Parameter] public EventCallback<(string FeatureId, double X, double Y)> OnFeatureContextMenu { get; set; }
+    /// <summary>A feature's context menu was asked for: its id, the pointer, and the tile set it was drawn from (XD01-522:
+    /// <c>""</c> the kernel's tiles, a silo's tenant domain, <c>null</c> a feature the providers drew).</summary>
+    [Parameter] public EventCallback<(string FeatureId, double X, double Y, string? TileSet)> OnFeatureContextMenu { get; set; }
 
     /// <summary>A box or fence selection gesture was completed on the map (XD01-310).</summary>
     [Parameter] public EventCallback<MapSelectionGesture> OnSelectionGesture { get; set; }
 
-    /// <summary>A feature was clicked while the click-toggle selection tool was armed (XD01-310).</summary>
-    [Parameter] public EventCallback<(string FeatureId, bool Additive)> OnSelectionClick { get; set; }
+    /// <summary>A feature was clicked while the click-toggle selection tool was armed (XD01-310), with the tile set it was
+    /// drawn from (XD01-522, as for <see cref="OnFeatureContextMenu"/>).</summary>
+    [Parameter] public EventCallback<(string FeatureId, bool Additive, string? TileSet)> OnSelectionClick { get; set; }
 
     // Use DotNetObjectReference<object> to avoid generic covariance issue
     private DotNetObjectReference<object>? _dotNetRef;
@@ -288,8 +291,8 @@ public partial class MapContainer
         OnFeatureClicked.InvokeAsync(featureId);
 
     [JSInvokable("OnFeatureContextMenuFromJs")]
-    public Task OnFeatureContextMenuFromJs(string featureId, double x, double y) =>
-        OnFeatureContextMenu.InvokeAsync((featureId, x, y));
+    public Task OnFeatureContextMenuFromJs(string featureId, double x, double y, string? tileSet) =>
+        OnFeatureContextMenu.InvokeAsync((featureId, x, y, tileSet));
 
     /// <summary>
     /// A selection box or fence was drawn (XD01-310). Unlike <see cref="OnFeatureDrawnFromJs"/> this
@@ -309,9 +312,10 @@ public partial class MapContainer
         return OnSelectionGesture.InvokeAsync(gesture);
     }
 
-    /// <summary>A feature was clicked while the click-toggle selection tool was armed (XD01-310).</summary>
+    /// <summary>A feature was clicked while the click-toggle selection tool was armed (XD01-310); <paramref name="tileSet"/>
+    /// is the tile set it was drawn from (XD01-522).</summary>
     [JSInvokable("OnSelectionClickFromJs")]
-    public Task OnSelectionClickFromJs(string featureId, bool additive)
+    public Task OnSelectionClickFromJs(string featureId, bool additive, string? tileSet)
     {
         if (string.IsNullOrWhiteSpace(featureId))
         {
@@ -319,7 +323,7 @@ public partial class MapContainer
             return Task.CompletedTask;
         }
 
-        return OnSelectionClick.InvokeAsync((featureId, additive));
+        return OnSelectionClick.InvokeAsync((featureId, additive, tileSet));
     }
 
     /// <summary>

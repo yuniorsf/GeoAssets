@@ -863,8 +863,9 @@ window.GeoAssets = (function () {
             // feature click; with the click tool armed it toggles the feature in the selection.
             if (_isAreaTool(state.selectionTool)) return;
             if (state.selectionTool === 'click') {
+                // XD01-522: no tile set — Leaflet draws only the active entry's features.
                 state.dotNetRef.invokeMethodAsync(
-                    'OnSelectionClickFromJs', id, !!(e.originalEvent && e.originalEvent.shiftKey));
+                    'OnSelectionClickFromJs', id, !!(e.originalEvent && e.originalEvent.shiftKey), null);
                 return;
             }
             state.dotNetRef.invokeMethodAsync('OnFeatureClickedFromJs', id);
@@ -873,7 +874,7 @@ window.GeoAssets = (function () {
             L.DomEvent.stop(e);
             state.dotNetRef && state.dotNetRef.invokeMethodAsync(
                 'OnFeatureContextMenuFromJs', id,
-                e.originalEvent.clientX, e.originalEvent.clientY);
+                e.originalEvent.clientX, e.originalEvent.clientY, null);
         });
     }
 

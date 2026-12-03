@@ -55,6 +55,25 @@
                 </div>
             }
 
+            @if (_useSelection && _sources.Count == 1 && _sources[0].SourceTenantDomain is { } onlySource)
+            {
+                <div class="form-text order-from-selection-source">@L.GetString("orders.fromSelection.source", onlySource)</div>
+            }
+            else if (_useSelection && _sources.Count > 1)
+            {
+                <div class="form-group order-from-selection-sources">
+                    <label for="order-source-select">@L["orders.fromSelection.sourcePicker"]</label>
+                    <select id="order-source-select" class="form-select" value="@_sourceKey" @onchange="OnSourceChanged"
+                            aria-describedby="order-source-hint">
+                        @foreach (var source in _sources)
+                        {
+                            <option value="@SourceKey(source.SourceTenantDomain)">@L.GetString("orders.fromSelection.sourceOption", SourceName(source.SourceTenantDomain), source.Ids.Count)</option>
+                        }
+                    </select>
+                    <div id="order-source-hint" class="form-text">@L["orders.fromSelection.sourceHint"]</div>
+                </div>
+            }
+
             @if (_useSelection && _fits.Count == 0)
             {
                 <p class="occupancy-notice" role="status">@L["orders.fromSelection.noType"]</p>
@@ -68,7 +87,7 @@
                         {
                             @foreach (var fit in _fits)
                             {
-                                <option value="@fit.Type.Id">@L.GetString("orders.fromSelection.typeOption", fit.Type.DisplayName, fit.EligibleCount + fit.UnknownCount, SelectionSet.Ids.Count)</option>
+                                <option value="@fit.Type.Id">@L.GetString("orders.fromSelection.typeOption", fit.Type.DisplayName, fit.EligibleCount + fit.UnknownCount, PickedIds.Count)</option>
                             }
                         }
                         else
@@ -128,6 +147,11 @@
             @if (_planProblemKey is not null)
             {
                 <p class="occupancy-notice occupancy-notice-error" role="alert">@L[_planProblemKey]</p>
+            }
+
+            @if (_sourceProblem is not null)
+            {
+                <p class="occupancy-notice occupancy-notice-error order-source-problem" role="alert">@_sourceProblem</p>
             }
 
             <div class="form-actions">

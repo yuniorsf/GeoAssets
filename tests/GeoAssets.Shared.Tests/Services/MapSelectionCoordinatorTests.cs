@@ -43,15 +43,19 @@ public class MapSelectionCoordinatorTests
 
     /// <summary>Each call gets its own completion source, so a test decides when — and how — every
     /// resolve finishes.</summary>
+    /// <summary>The ids a test completes a resolve with, as the kernel's entries (XD01-522).</summary>
+    private static async Task<IReadOnlyList<MapSelectionEntry>> AsKernelEntriesAsync(Task<IReadOnlyList<string>> ids) =>
+        [.. (await ids).Select(id => new MapSelectionEntry(id))];
+
     private sealed class ControllableResolver : IMapSelectionResolver
     {
         public List<(MapSelectionGesture Gesture, CancellationToken Token, TaskCompletionSource<IReadOnlyList<string>> Completion)> Calls { get; } = [];
 
-        public Task<IReadOnlyList<string>> ResolveAsync(MapSelectionGesture gesture, CancellationToken ct)
+        public Task<IReadOnlyList<MapSelectionEntry>> ResolveAsync(MapSelectionGesture gesture, CancellationToken ct)
         {
             var completion = new TaskCompletionSource<IReadOnlyList<string>>();
             Calls.Add((gesture, ct, completion));
-            return completion.Task;
+            return AsKernelEntriesAsync(completion.Task);
         }
     }
 
@@ -323,7 +327,7 @@ public class MapSelectionCoordinatorTests
 
     private sealed class ThrowingResolver : IMapSelectionResolver
     {
-        public Task<IReadOnlyList<string>> ResolveAsync(MapSelectionGesture gesture, CancellationToken ct) =>
+        public Task<IReadOnlyList<MapSelectionEntry>> ResolveAsync(MapSelectionGesture gesture, CancellationToken ct) =>
             throw new InvalidSelectionFenceException(SelectionFenceDefect.ZeroArea);
     }
 
@@ -490,5 +494,44 @@ public class MapSelectionCoordinatorTests
         ((Action)(() => _ = new MapSelectionCoordinator(set, resolver, null!, logger, DivId))).Should().Throw<ArgumentNullException>();
         ((Action)(() => _ = new MapSelectionCoordinator(set, resolver, interop, null!, DivId))).Should().Throw<ArgumentNullException>();
         ((Action)(() => _ = new MapSelectionCoordinator(set, resolver, interop, logger, " "))).Should().Throw<ArgumentException>();
+    }
+
+    // ── Sources (XD01-522) ───────────────────────────────────────────────────
+
+    [Fact]
+    public async Task AClick_SelectsTheFeatureFromTheSourceItWasDrawnFrom()
+    {
+        using var h = new Harness();
+        await h.Sut.SetToolAsync(MapSelectionTool.ClickToggle);
+
+        h.Sut.HandleClick("pole-1", "coelba.local").Should().BeTrue();
+        h.Sut.HandleClick("pole-2").Should().BeTrue();
+
+        h.Set.SourceOf("pole-1").Should().Be("coelba.local");
+        h.Set.SourceOf("pole-2").Should().BeNull();
+    }
+
+    [Fact]
+    public async Task AGesture_KeepsEachResolvedIdsSource_ReplacingOrAdding()
+    {
+        var resolver = new EntriesResolver();
+        var set = new MapSelectionSet();
+        using var sut = new MapSelectionCoordinator(set, resolver, new RecordingSelectionInterop(), NullLogger<MapSelectionCoordinator>.Instance, DivId);
+
+        resolver.Next = [new MapSelectionEntry("c1", "coelba.local"), new MapSelectionEntry("k1")];
+        await sut.HandleGestureAsync(Gesture());
+        resolver.Next = [new MapSelectionEntry("m1", "cemar.local")];
+        await sut.HandleGestureAsync(Gesture(additive: true));
+
+        set.SourceOf("c1").Should().Be("coelba.local");
+        set.SourceOf("k1").Should().BeNull();
+        set.SourceOf("m1").Should().Be("cemar.local");
+    }
+
+    private sealed class EntriesResolver : IMapSelectionResolver
+    {
+        public IReadOnlyList<MapSelectionEntry> Next { get; set; } = [];
+
+        public Task<IReadOnlyList<MapSelectionEntry>> ResolveAsync(MapSelectionGesture gesture, CancellationToken ct) => Task.FromResult(Next);
     }
 }
