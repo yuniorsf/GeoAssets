@@ -1,0 +1,50 @@
+﻿{
+  Request: {
+    Method: GET,
+    Target: /api/v/neutral-operator/workflow/service-orders/token-rejected,
+    Headers: {
+      Authorization: Bearer eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJjb250cmFjdCJ9.c2lnbmF0dXJl,
+      Origin: https://web.test,
+      X-Custom: kept,
+      X-Forwarded-For: 198.51.100.66,
+      X-Forwarded-Host: evil.test,
+      X-Forwarded-Prefix: /evil,
+      X-Forwarded-Proto: gopher,
+      X-GeoAssets-Organization-Id: Guid_1,
+      X-Organization-Id: Guid_2
+    }
+  },
+  Forwarded: [
+    {
+      Backend: neutral-operator,
+      Method: GET,
+      Path: /api/workflow/service-orders/token-rejected,
+      Query: ,
+      Headers: {
+        Authorization: Bearer eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJjb250cmFjdCJ9.c2lnbmF0dXJl,
+        Host: neutral-operator.test,
+        Origin: https://web.test,
+        X-Custom: kept,
+        X-Forwarded-For: 203.0.113.10,
+        X-Forwarded-Host: gateway.test,
+        X-Forwarded-Proto: https
+      },
+      Body: 
+    }
+  ],
+  Response: {
+    Status: 502,
+    Headers: {
+      Access-Control-Allow-Origin: [
+        https://web.test
+      ],
+      Content-Type: [
+        application/problem+json
+      ],
+      Vary: [
+        Origin
+      ]
+    },
+    Body: {"type":"https://tools.ietf.org/html/rfc9110#section-15.6.3","title":"The GeoAssets kernel rejected the caller's token.","status":502,"detail":"The kernel does not accept this token's audience — add it to the kernel's AzureAdCiam:AdditionalAudiences, or use the kernel's API audience. The kernel said: The audience 'api://neutral-operator' is invalid","code":"kernel.token-rejected"}
+  }
+}

@@ -1,0 +1,17 @@
+# XD01-528: the cross-host Protobuf contracts (geoassets/messaging/v1) as a buf module, so CI (Stage 2, XD01-535) can refuse a
+# change that breaks a consumer built from an earlier commit. Run from the repository root (buf ≥ 1.32, v2 config):
+#
+#   git fetch origin develop
+#   buf breaking workflow/GeoAssets.Workflow.Messaging.Protobuf/Protos \
+#     --against '.git#ref=refs/remotes/origin/develop,subdir=workflow/GeoAssets.Workflow.Messaging.Protobuf/Protos'
+#
+# (locally, with a develop branch checked out: --against '.git#branch=develop,subdir=…'). WIRE_JSON: the binary wire and the
+# JSON mapping must stay compatible — no renumbered, retyped or deleted-but-unreserved field, no changed label or enum
+# number; renaming a field is allowed on the wire but not in JSON. buf is not needed for the local suite: the same contracts are
+# pinned without it by tests/GeoAssets.Workflow.Messaging.Protobuf.Tests/Contracts (Category=Contract, SubCategory=Messaging).
+version: v2
+modules:
+  - path: .
+breaking:
+  use:
+    - WIRE_JSON

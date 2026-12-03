@@ -1,0 +1,30 @@
+﻿{
+  Request: {
+    Method: GET,
+    Target: /silos/unknown.local/tiles/style.json,
+    Headers: {
+      Authorization: Bearer eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJjb250cmFjdCJ9.c2lnbmF0dXJl,
+      Origin: https://web.test,
+      X-Custom: kept,
+      X-Forwarded-For: 198.51.100.66,
+      X-Forwarded-Host: evil.test,
+      X-Forwarded-Prefix: /evil,
+      X-Forwarded-Proto: gopher,
+      X-GeoAssets-Organization-Id: Guid_1,
+      X-Organization-Id: Guid_2
+    }
+  },
+  Forwarded: [],
+  Response: {
+    Status: 404,
+    Headers: {
+      Access-Control-Allow-Origin: [
+        https://web.test
+      ],
+      Vary: [
+        Origin
+      ]
+    },
+    Body: 
+  }
+}

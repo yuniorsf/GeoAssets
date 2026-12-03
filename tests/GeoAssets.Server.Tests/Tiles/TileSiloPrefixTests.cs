@@ -18,6 +18,8 @@ namespace GeoAssets.Server.Tests.Tiles;
 /// a trusted peer only (<see cref="ForwardedPrefixTrust"/>); without a prefix, or from an untrusted peer, the style is
 /// byte for byte what it was; and every answer of the tile routes varies by <c>X-Tenant-Domain</c>.
 /// </summary>
+[Trait("Category", "Contract")]
+[Trait("SubCategory", "Gateway")]
 public sealed class TileSiloPrefixTests
 {
     private const string GatewayPeer = "10.1.2.3";

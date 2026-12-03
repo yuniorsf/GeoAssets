@@ -1,0 +1,54 @@
+﻿{
+  Request: {
+    Method: GET,
+    Target: /api/identity/me,
+    Headers: {
+      Authorization: Bearer eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJjb250cmFjdCJ9.c2lnbmF0dXJl,
+      Origin: https://web.test,
+      X-Custom: kept,
+      X-Forwarded-For: 198.51.100.66,
+      X-Forwarded-Host: evil.test,
+      X-Forwarded-Prefix: /evil,
+      X-Forwarded-Proto: gopher,
+      X-GeoAssets-Organization-Id: Guid_1,
+      X-Organization-Id: Guid_2
+    }
+  },
+  Forwarded: [
+    {
+      Backend: kernel,
+      Method: GET,
+      Path: /api/identity/me,
+      Query: ,
+      Headers: {
+        Authorization: Bearer eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJjb250cmFjdCJ9.c2lnbmF0dXJl,
+        Host: kernel.test,
+        Origin: https://web.test,
+        X-Custom: kept,
+        X-Forwarded-For: 203.0.113.10,
+        X-Forwarded-Host: gateway.test,
+        X-Forwarded-Proto: https
+      },
+      Body: 
+    }
+  ],
+  Response: {
+    Status: 200,
+    Headers: {
+      Access-Control-Allow-Origin: [
+        https://web.test
+      ],
+      Content-Type: [
+        application/json
+      ],
+      Vary: [
+        X-Tenant-Domain, Accept-Encoding,
+        Origin
+      ],
+      X-Backend: [
+        kernel
+      ]
+    },
+    Body: {"backend":"kernel"}
+  }
+}

@@ -1,0 +1,203 @@
+﻿file geoassets/messaging/v1/asset_events.proto
+syntax proto3
+package geoassets.messaging.v1
+import google/protobuf/timestamp.proto
+options { "csharpNamespace": "GeoAssets.Workflow.Messaging.Protobuf.V1" }
+
+enum AssetMutationKindProto
+  value 0 ASSET_MUTATION_KIND_PROTO_UNSPECIFIED
+  value 1 ASSET_MUTATION_KIND_PROTO_UPSERT_FEATURE
+  value 2 ASSET_MUTATION_KIND_PROTO_UPDATE_ATTRIBUTES
+  value 3 ASSET_MUTATION_KIND_PROTO_ADD_TOPOLOGY_EDGE
+  value 4 ASSET_MUTATION_KIND_PROTO_REMOVE_TOPOLOGY_EDGE
+  value 5 ASSET_MUTATION_KIND_PROTO_DECOMMISSION
+  reserved numbers: (none)
+  reserved names: (none)
+
+enum WireGeometryKindProto
+  value 0 WIRE_GEOMETRY_KIND_PROTO_UNSPECIFIED
+  value 1 WIRE_GEOMETRY_KIND_PROTO_POINT
+  value 2 WIRE_GEOMETRY_KIND_PROTO_LINE_STRING
+  value 3 WIRE_GEOMETRY_KIND_PROTO_POLYGON
+  reserved numbers: (none)
+  reserved names: (none)
+
+message Rfc7946BoundingBoxProto
+  field 1 min_longitude: Double Optional
+  field 2 min_latitude: Double Optional
+  field 3 max_longitude: Double Optional
+  field 4 max_latitude: Double Optional
+  reserved numbers: (none)
+  reserved names: (none)
+
+message CoordinatePositionProto
+  field 1 values: Double Repeated
+  reserved numbers: (none)
+  reserved names: (none)
+
+message CoordinateRingProto
+  field 1 positions: Message .geoassets.messaging.v1.CoordinatePositionProto Repeated
+  reserved numbers: (none)
+  reserved names: (none)
+
+message AssetGeometrySnapshotProto
+  field 1 kind: Enum .geoassets.messaging.v1.WireGeometryKindProto Optional
+  field 2 srid: Int32 Optional
+  field 3 point_coordinates: Double Repeated
+  field 4 line_coordinates: Message .geoassets.messaging.v1.CoordinatePositionProto Repeated
+  field 5 polygon_rings: Message .geoassets.messaging.v1.CoordinateRingProto Repeated
+  reserved numbers: (none)
+  reserved names: (none)
+
+message TopoEdgeSnapshotProto
+  field 1 target_id: String Optional
+  field 2 kind: String Optional
+  field 3 weight: Double Optional
+  field 4 metadata: Message .geoassets.messaging.v1.TopoEdgeSnapshotProto.MetadataEntry Repeated
+  field 5 has_metadata: Bool Optional
+  reserved numbers: (none)
+  reserved names: (none)
+
+  message MetadataEntry
+    options { "mapEntry": true }
+    field 1 key: String Optional
+    field 2 value: String Optional
+    reserved numbers: (none)
+    reserved names: (none)
+
+message AssetFeatureMutationItemProto
+  field 1 feature_id: String Optional
+  field 2 mutation_kind: Enum .geoassets.messaging.v1.AssetMutationKindProto Optional
+  field 3 name: String Optional
+  field 4 asset_type_id: String Optional
+  field 5 description: String Optional
+  field 6 layer_id: String Optional
+  field 7 geometry: Message .geoassets.messaging.v1.AssetGeometrySnapshotProto Optional
+  field 8 topology_edges: Message .geoassets.messaging.v1.TopoEdgeSnapshotProto Repeated
+  field 9 custom_attributes: Message .geoassets.messaging.v1.AssetFeatureMutationItemProto.CustomAttributesEntry Repeated
+  field 10 expected_row_version: Bytes Optional proto3_optional oneof=_expected_row_version
+  oneof _expected_row_version (synthetic: proto3 optional)
+  reserved numbers: (none)
+  reserved names: (none)
+
+  message CustomAttributesEntry
+    options { "mapEntry": true }
+    field 1 key: String Optional
+    field 2 value: String Optional
+    reserved numbers: (none)
+    reserved names: (none)
+
+message AssetMutationBatchRequestedEventProto
+  field 1 batch_id: String Optional
+  field 2 catalog_instance_id: String Optional
+  field 3 organization_id: String Optional
+  field 4 requested_by_service: String Optional
+  field 5 performed_by_user_id: String Optional
+  field 6 source_order_id: String Optional proto3_optional oneof=_source_order_id
+  field 7 source_order_type_id: String Optional proto3_optional oneof=_source_order_type_id
+  field 8 scope_id: String Optional proto3_optional oneof=_scope_id
+  field 9 mutations: Message .geoassets.messaging.v1.AssetFeatureMutationItemProto Repeated
+  field 10 requested_at_utc: Message .google.protobuf.Timestamp Optional
+  field 11 correlation_id: String Optional proto3_optional oneof=_correlation_id
+  field 12 source_vertical_id: String Optional proto3_optional oneof=_source_vertical_id
+  oneof _source_order_id (synthetic: proto3 optional)
+  oneof _source_order_type_id (synthetic: proto3 optional)
+  oneof _scope_id (synthetic: proto3 optional)
+  oneof _correlation_id (synthetic: proto3 optional)
+  oneof _source_vertical_id (synthetic: proto3 optional)
+  reserved numbers: (none)
+  reserved names: (none)
+
+message AssetBatchAppliedItemProto
+  field 1 feature_id: String Optional
+  field 2 mutation_kind: Enum .geoassets.messaging.v1.AssetMutationKindProto Optional
+  field 3 asset_type_id: String Optional
+  field 4 row_version: Bytes Optional
+  reserved numbers: (none)
+  reserved names: (none)
+
+message AssetBatchAppliedEventProto
+  field 1 batch_id: String Optional
+  field 2 catalog_instance_id: String Optional
+  field 3 organization_id: String Optional
+  field 4 requested_by_service: String Optional
+  field 5 applied_by_user_id: String Optional
+  field 6 source_order_id: String Optional proto3_optional oneof=_source_order_id
+  field 7 source_order_type_id: String Optional proto3_optional oneof=_source_order_type_id
+  field 8 scope_id: String Optional proto3_optional oneof=_scope_id
+  field 9 applied_items: Message .geoassets.messaging.v1.AssetBatchAppliedItemProto Repeated
+  field 10 affected_bounds: Message .geoassets.messaging.v1.Rfc7946BoundingBoxProto Optional
+  field 11 applied_at_utc: Message .google.protobuf.Timestamp Optional
+  field 12 correlation_id: String Optional proto3_optional oneof=_correlation_id
+  field 13 source_vertical_id: String Optional proto3_optional oneof=_source_vertical_id
+  oneof _source_order_id (synthetic: proto3 optional)
+  oneof _source_order_type_id (synthetic: proto3 optional)
+  oneof _scope_id (synthetic: proto3 optional)
+  oneof _correlation_id (synthetic: proto3 optional)
+  oneof _source_vertical_id (synthetic: proto3 optional)
+  reserved numbers: (none)
+  reserved names: (none)
+
+message AssetMutationBatchRejectedEventProto
+  field 1 batch_id: String Optional
+  field 2 catalog_instance_id: String Optional
+  field 3 organization_id: String Optional
+  field 4 requested_by_service: String Optional
+  field 5 source_order_id: String Optional proto3_optional oneof=_source_order_id
+  field 6 source_order_type_id: String Optional proto3_optional oneof=_source_order_type_id
+  field 7 scope_id: String Optional proto3_optional oneof=_scope_id
+  field 8 reason_code: String Optional
+  field 9 reason: String Optional
+  field 10 conflicting_feature_ids: String Repeated
+  field 11 rejected_at_utc: Message .google.protobuf.Timestamp Optional
+  field 12 correlation_id: String Optional proto3_optional oneof=_correlation_id
+  field 13 source_vertical_id: String Optional proto3_optional oneof=_source_vertical_id
+  oneof _source_order_id (synthetic: proto3 optional)
+  oneof _source_order_type_id (synthetic: proto3 optional)
+  oneof _scope_id (synthetic: proto3 optional)
+  oneof _correlation_id (synthetic: proto3 optional)
+  oneof _source_vertical_id (synthetic: proto3 optional)
+  reserved numbers: (none)
+  reserved names: (none)
+
+message FeatureCatalogMutatedEventProto
+  field 1 catalog_instance_id: String Optional
+  field 2 organization_id: String Optional
+  field 3 scope_id: String Optional proto3_optional oneof=_scope_id
+  field 4 feature_id: String Optional
+  field 5 mutation_kind: Enum .geoassets.messaging.v1.AssetMutationKindProto Optional
+  field 6 name: String Optional
+  field 7 asset_type_id: String Optional
+  field 8 layer_id: String Optional
+  field 9 geometry: Message .geoassets.messaging.v1.AssetGeometrySnapshotProto Optional
+  field 10 custom_attributes: Message .geoassets.messaging.v1.FeatureCatalogMutatedEventProto.CustomAttributesEntry Repeated
+  field 11 affected_bounds: Message .geoassets.messaging.v1.Rfc7946BoundingBoxProto Optional
+  field 12 row_version: Bytes Optional
+  field 13 mutated_at_utc: Message .google.protobuf.Timestamp Optional
+  field 14 correlation_id: String Optional proto3_optional oneof=_correlation_id
+  oneof _scope_id (synthetic: proto3 optional)
+  oneof _correlation_id (synthetic: proto3 optional)
+  reserved numbers: (none)
+  reserved names: (none)
+
+  message CustomAttributesEntry
+    options { "mapEntry": true }
+    field 1 key: String Optional
+    field 2 value: String Optional
+    reserved numbers: (none)
+    reserved names: (none)
+
+message TopologyInvalidatedEventProto
+  field 1 catalog_instance_id: String Optional
+  field 2 organization_id: String Optional
+  field 3 scope_id: String Optional proto3_optional oneof=_scope_id
+  field 4 affected_feature_ids: String Repeated
+  field 5 affected_edge_kinds: String Repeated
+  field 6 affected_bounds: Message .geoassets.messaging.v1.Rfc7946BoundingBoxProto Optional
+  field 7 reason: String Optional
+  field 8 invalidated_at_utc: Message .google.protobuf.Timestamp Optional
+  field 9 correlation_id: String Optional proto3_optional oneof=_correlation_id
+  oneof _scope_id (synthetic: proto3 optional)
+  oneof _correlation_id (synthetic: proto3 optional)
+  reserved numbers: (none)
+  reserved names: (none)
