@@ -21,7 +21,7 @@ public sealed class PostgresHostImageGssEncryptionTests
         var hosts = PostgresHostImages().ToList();
 
         hosts.Select(h => h.Host).Should().Contain(
-            ["GeoAssets.Server", "GeoAssets.NeutralOperator.Server", "GeoAssets.FieldService.Server"],
+            ["GeoAssets.Server", "GeoAssets.IpBilling.Server", "GeoAssets.NeutralOperator.Server", "GeoAssets.FieldService.Server"],
             "the kernel and the vertical hosts with an image all reach PostgreSQL through Npgsql");
         foreach (var (host, dockerfile) in hosts)
         {

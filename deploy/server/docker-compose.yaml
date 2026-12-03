@@ -96,8 +96,9 @@ services:
       # The kernel while it hosts the module (the default here, see the server service); http://neutral-operator:8080 for
       # deploy/neutral-operator's GeoAssets.NeutralOperator.Server (same network, geoassets_default).
       Destinations__NeutralOperator__Shared: ${NEUTRAL_OPERATOR_DESTINATION:-http://server:8080}
-      # Not part of this stack: requests under these prefixes answer 502 until such a host runs at these addresses.
+      # /api/ip-billing/** → the ipbilling-server service below (XD01-536).
       Destinations__IpBilling__Shared: ${IPBILLING_DESTINATION:-http://ipbilling-server:8080}
+      # Not part of this stack: requests under this prefix answer 502 until such a host runs at this address.
       Destinations__FieldService__Shared: ${FIELDSERVICE_DESTINATION:-http://fieldservice-server:8080}
       Cors__AllowedOrigins__0: ${WEB_ORIGIN:-http://localhost:8081}
       Cors__AllowedOrigins__1: http://localhost:5012
@@ -114,6 +115,11 @@ services:
     depends_on:
       server:
         condition: service_healthy
+      # Started with the gateway, but never a reason for the gateway not to start: IP billing is optional here, and until
+      # it answers, /api/ip-billing/** answers 502.
+      ipbilling-server:
+        condition: service_started
+        required: false
     ports:
       - "127.0.0.1:8090:8080"
     # GET /healthz over bash's /dev/tcp: the runtime image has no curl or wget.
@@ -123,6 +129,88 @@ services:
       timeout: 5s
       retries: 10
       start_period: 10s
+
+  # XD01-536: one-shot — creates the geoassets_ipbilling database in this stack's Postgres when it does not exist yet (the
+  # data volume is external and long-lived, so an init script would never run on it). Tables come from the manual
+  # IpBillingDbContext migration, see README.md "IP billing (GeoAssets.IpBilling.Server)".
+  ipbilling-server-db:
+    image: postgis/postgis:16-3.5@sha256:94146ac37bc61e2322f88016056c5920729cb8c64c8542ed590af8fc2abdac07
+    environment:
+      PGPASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in deploy/server/.env}
+    entrypoint:
+      - sh
+      - -c
+      - >-
+        psql -h postgres -U postgres -tAc "SELECT 1 FROM pg_database WHERE datname = 'geoassets_ipbilling'" | grep -q 1
+        || psql -h postgres -U postgres -c "CREATE DATABASE geoassets_ipbilling"
+    # The image declares VOLUME /var/lib/postgresql/data, unused by this client-only run: a tmpfs keeps each run from
+    # leaving an anonymous volume behind.
+    tmpfs:
+      - /var/lib/postgresql/data
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  # XD01-536: GeoAssets.IpBilling.Server — the IP-billing vertical (municípios, levantamento/fiscalização/ofício/faturamento,
+  # the município grant bridge) over its own database, geoassets_ipbilling, reaching the kernel only over REST. Behind the
+  # gateway at /api/ip-billing/**. Without IPBILLING_* settings in .env it still starts: /healthz 200, /readyz 503 (its
+  # permissions are never registered without ServiceCaller credentials) and every API call 401 (no CIAM client id).
+  ipbilling-server:
+    container_name: geoasset-ipbilling-server
+    restart: unless-stopped
+    build:
+      context: ../..
+      dockerfile: apps/GeoAssets.IpBilling.Server/Dockerfile
+    # Only the vendor credentials of ../otel/.env: this stack's .env holds the kernel's own AzureAdCiam__ClientId and
+    # AdditionalAudiences, which are not this host's — its settings are named below.
+    env_file:
+      - path: ../otel/.env
+        required: false
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      # Telemetry export to the vendors of ../otel/.env stays off until you start the stack with
+      # GEOASSETS_TELEMETRY_EXPORT=true (e.g. `GEOASSETS_TELEMETRY_EXPORT=true docker compose up -d`).
+      Observability__ExportEnabled: ${GEOASSETS_TELEMETRY_EXPORT:-false}
+      # The same OTLP target as the server service when .env sets one (e.g. the local Collector of deploy/otel).
+      Observability__Otlp__Endpoint: ${Observability__Otlp__Endpoint:-https://otlp.nr-data.net:4317}
+      Observability__Otlp__Protocol: ${Observability__Otlp__Protocol:-Grpc}
+      ConnectionStrings__IpBilling: Host=postgres;Port=5432;Database=geoassets_ipbilling;Username=postgres;Password=${POSTGRES_PASSWORD}
+      # The kernel's root URL on the project's network (the server service).
+      GeoCoreServer__BaseUrl: http://server:8080
+      # Bearer-token validation: the same CIAM tenant as the kernel, this host's own API registration as the audience
+      # (XD01-390, model (b)) — or the kernel's client id for model (a). The kernel must accept that audience
+      # (AzureAdCiam__AdditionalAudiences__N in .env, README "Token audiences of the vertical hosts"). Unset, the defaults are
+      # appsettings.json's placeholders, never blank: Microsoft.Identity.Web refuses a blank Instance/ClientId on every
+      # request — /healthz included — while a placeholder only makes every bearer token fail validation (401).
+      AzureAdCiam__Instance: ${AzureAdCiam__Instance:-https://YOUR_TENANT_SUBDOMAIN.ciamlogin.com/}
+      AzureAdCiam__TenantId: ${AzureAdCiam__TenantId:-YOUR_CIAM_TENANT_ID}
+      AzureAdCiam__ClientId: ${IPBILLING_API_CLIENT_ID:-YOUR_IPBILLING_API_CLIENT_ID}
+      # GeoAssets.ServiceCaller client credentials (XD01-299). Off by default: the kernel's machine-to-machine routes answer
+      # 401, so the vertical registration stays Degraded (/healthz 200, /readyz 503) and the município grant sync retries
+      # until it fails.
+      ServiceAuth__Enabled: ${IPBILLING_SERVICE_AUTH_ENABLED:-false}
+      # The CIAM instance tokens are asked from (XD01-452); empty = AzureAdCiam__Instance.
+      ServiceAuth__Instance: ${IPBILLING_SERVICE_AUTH_INSTANCE:-}
+      ServiceAuth__TenantId: ${IPBILLING_SERVICE_AUTH_TENANT_ID:-}
+      ServiceAuth__ClientId: ${IPBILLING_SERVICE_AUTH_CLIENT_ID:-}
+      ServiceAuth__ClientSecret: ${IPBILLING_SERVICE_AUTH_CLIENT_SECRET:-}
+      ServiceAuth__Scope: ${IPBILLING_SERVICE_AUTH_SCOPE:-api://geoassets-server/.default}
+    depends_on:
+      ipbilling-server-db:
+        condition: service_completed_successfully
+      server:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8083:8080"
+    # GET /healthz (liveness, 200 even while the registration is Degraded) over bash's /dev/tcp: the runtime image has no
+    # curl or wget.
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080 && printf 'GET /healthz HTTP/1.0\\r\\nHost: localhost\\r\\n\\r\\n' >&3 && head -n1 <&3 | grep -q ' 200 '"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
 
 volumes:
   # The live local database, created outside Compose so that no `down -v` can delete it (the name it had when this was the

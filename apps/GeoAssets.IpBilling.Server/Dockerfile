@@ -1,0 +1,52 @@
+# syntax=docker/dockerfile:1.29.0@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
+# Build context must be the repo root (GeoAssets.IpBilling.Server references sibling projects under core/, ipbilling/,
+# providers/ and workflow/) — see deploy/server/docker-compose.yaml (service "ipbilling-server", XD01-536). Same shape as
+# apps/GeoAssets.NeutralOperator.Server/Dockerfile.
+FROM mcr.microsoft.com/dotnet/sdk:10.0.404@sha256:bef136a371963aaa46ec97882845ef6f54dec15728bb4b128b1c2a400ffbc9b4 AS build
+ARG TARGETARCH
+# The protoc that Grpc.Tools 2.71.0 bundles for linux-arm64 (libprotoc 29.0) segfaults (exit 139) whenever it reads its
+# arguments from a response file — which is how Grpc.Tools' ProtoCompile task always invokes it — on current Docker
+# Desktop VM kernels, failing GeoAssets.Workflow.Messaging.Protobuf's build (referenced through GeoAssets.Workflow.Hosting).
+# Compile the .proto files with the distro's protoc instead; the well-known types still come from Grpc.Tools' include path.
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends protobuf-compiler && \
+    rm -rf /var/lib/apt/lists/*
+WORKDIR /src
+# Restore from the solution-level build files and every project file only (their directory layout kept), so the restore
+# layer is reused until a .csproj or Directory.Build.props changes; packages live in the BuildKit cache mount. The
+# restore RID matches the publish RID; publish restores again (a no-op while the cache mount is warm) instead of
+# --no-restore, so an evicted cache mount re-downloads the packages rather than failing (NETSDK1064).
+COPY --parents GeoAssets.sln Directory.Build.props BannedSymbols.txt .editorconfig global.json **/*.csproj ./
+RUN --mount=type=cache,id=nuget,target=/root/.nuget/packages,sharing=locked \
+    case "$TARGETARCH" in \
+      amd64) RID=linux-x64 ;; \
+      arm64) RID=linux-arm64 ;; \
+      *) echo "unsupported TARGETARCH: $TARGETARCH" >&2; exit 1 ;; \
+    esac && \
+    dotnet restore apps/GeoAssets.IpBilling.Server/GeoAssets.IpBilling.Server.csproj -r $RID
+COPY . .
+RUN --mount=type=cache,id=nuget,target=/root/.nuget/packages,sharing=locked \
+    case "$TARGETARCH" in \
+      amd64) RID=linux-x64 ;; \
+      arm64) RID=linux-arm64 ;; \
+      *) echo "unsupported TARGETARCH: $TARGETARCH" >&2; exit 1 ;; \
+    esac && \
+    dotnet publish apps/GeoAssets.IpBilling.Server/GeoAssets.IpBilling.Server.csproj \
+      -c Release -o /app/publish -r $RID --self-contained false \
+      -p:Protobuf_ProtocFullPath=/usr/bin/protoc
+
+FROM mcr.microsoft.com/dotnet/aspnet:10.0.15@sha256:12b1135f5f8b3c0a214f2a680ff2033dff4f684f445d6c697d9524ceeb303586 AS runtime
+WORKDIR /app
+# No curl: the compose healthcheck (GET /healthz) uses bash's /dev/tcp.
+COPY --from=build /app/publish .
+ENV ASPNETCORE_URLS=http://+:8080
+# XD01-469: GeoAssets never reaches PostgreSQL over Kerberos, and this image has no libgssapi_krb5.so.2, so Npgsql's
+# default GSS encryption probe (GSS Encryption Mode=Prefer) would write "Cannot load library libgssapi_krb5.so.2" to the
+# log on the first connection. PGGSSENCMODE, the libpq variable Npgsql reads as that setting's default, turns the probe
+# off for every connection the process opens; a connection string's own GSS Encryption Mode still wins.
+ENV PGGSSENCMODE=disable
+EXPOSE 8080
+# The image's unprivileged "app" user (APP_UID=1654).
+USER $APP_UID
+STOPSIGNAL SIGTERM
+ENTRYPOINT ["dotnet", "GeoAssets.IpBilling.Server.dll"]

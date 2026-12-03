@@ -42,12 +42,14 @@ docker compose -f deploy/docker-compose.yaml down            # never -v; the dat
 Each included file keeps reading its own `.env` (`deploy/server/.env`, `deploy/neutral-operator/.env`). Starting one file
 on its own (`docker compose up` here) works too and lands in the same project: Compose then lists the other files'
 containers as "orphans" — harmless; don't pass `--remove-orphans` unless you mean to stop them. Every published port is
-bound to `127.0.0.1` only: Postgres **5433**, the kernel **8080**, the gateway **8090** (and `deploy/web` **8081**,
-`deploy/neutral-operator` **8082**). The kernel and the gateway have a compose healthcheck on `GET /healthz` (over bash's
-`/dev/tcp`; the images ship no curl), and the gateway starts once the kernel is healthy. The containers run as the
-image's unprivileged `app` user (uid 1654).
+bound to `127.0.0.1` only: Postgres **5433**, the kernel **8080**, `GeoAssets.IpBilling.Server` **8083**, the gateway
+**8090** (and `deploy/web` **8081**, `deploy/neutral-operator` **8082**). The kernel, the IP-billing host and the gateway
+restart `unless-stopped` and have a compose healthcheck on `GET /healthz` (over bash's `/dev/tcp`; the images ship no
+curl); the IP-billing host starts once the kernel is healthy, the gateway once the kernel is healthy and the IP-billing
+host has started. The containers run as the image's unprivileged `app` user (uid 1654).
 
-The PostgreSQL hosts' images (the kernel, `GeoAssets.NeutralOperator.Server`, `GeoAssets.FieldService.Server`) set
+The PostgreSQL hosts' images (the kernel, `GeoAssets.IpBilling.Server`, `GeoAssets.NeutralOperator.Server`,
+`GeoAssets.FieldService.Server`) set
 `PGGSSENCMODE=disable` (XD01-469): GeoAssets never reaches PostgreSQL over Kerberos and the images ship no
 `libgssapi_krb5.so.2`, so Npgsql's default GSS encryption probe only logged `Cannot load library libgssapi_krb5.so.2` at
 startup. It applies to every connection string the container uses, `.env` and Key Vault ones included; a connection
@@ -82,7 +84,8 @@ the gateway's NeutralOperator destination — see `deploy/neutral-operator/READM
 The kernel's default `GeoAssets:Modules` is `[ "postgres-spatial" ]` (XD01-385); an unknown module id — such as the retired
 `ip-billing-bridge` — fails the startup with the list of known ids, so remove it from any older configuration. The município
 grant sync/revoke endpoints are `GeoAssets.IpBilling.Server`'s (`POST /api/ip-billing/municipio-grants/sync|revoke`, through
-the gateway's `/api/ip-billing/**` route, `IPBILLING_DESTINATION`); that host is not part of this stack. It needs
+the gateway's `/api/ip-billing/**` route, `IPBILLING_DESTINATION`), the stack's `ipbilling-server` service — see
+[IP billing](#ip-billing-geoassetsipbillingserver) below. It needs
 `GeoCoreServer__BaseUrl` = the kernel's **root** (e.g. `http://server:8080`, no `/api/geoassets` suffix) and its
 `GeoAssets.ServiceCaller` credentials (`ServiceAuth__Enabled=true`, `ServiceAuth__Instance`, `ServiceAuth__TenantId`,
 `ServiceAuth__ClientId`, `ServiceAuth__ClientSecret`, `ServiceAuth__Scope`; `ServiceAuth__Instance` is the kernel's CIAM
@@ -97,6 +100,47 @@ every `GrantSync__PruneInterval` (`01:00:00`, first run soon after start) — ne
 `GrantSync__Enabled=false` stops both. Each batch walks the primary key and probes the `(MunicipioId, Id)` index, never a
 sequential scan: at 5,570 municípios, a backlog batch took about 0.5 ms and a run with nothing due about 2 ms (XD01-405,
 plans in `docs/perf/XD01-405-grant-sync-prune-plan.md`).
+
+## IP billing (GeoAssets.IpBilling.Server)
+
+Service `ipbilling-server` (XD01-536, container `geoasset-ipbilling-server`, host port **8083**, image
+`apps/GeoAssets.IpBilling.Server/Dockerfile`) runs the IP-billing vertical behind the gateway's `/api/ip-billing/**` route.
+It has a database of its own, `geoassets_ipbilling`, on this stack's Postgres: the one-shot `ipbilling-server-db` service
+creates it when it does not exist yet (the external data volume is long-lived, so a Postgres init script would never run
+on it), then exits. It reaches the kernel only over REST (`GeoCoreServer__BaseUrl=http://server:8080`).
+
+| `.env` variable | Setting | Unset |
+|---|---|---|
+| `AzureAdCiam__Instance`, `AzureAdCiam__TenantId` | `AzureAdCiam__Instance`/`__TenantId` — the kernel's CIAM tenant (shared with the `server` and `gateway` services) | `appsettings.json`'s placeholders |
+| `IPBILLING_API_CLIENT_ID` | `AzureAdCiam__ClientId` — the IP-billing API registration (model (b)), or the kernel's client id (model (a)) | placeholder: every bearer token is refused (401) |
+| `IPBILLING_SERVICE_AUTH_ENABLED`, `IPBILLING_SERVICE_AUTH_INSTANCE`, `_TENANT_ID`, `_CLIENT_ID`, `_CLIENT_SECRET`, `_SCOPE` | `ServiceAuth__*` — its `GeoAssets.ServiceCaller` credentials | `false`: the vertical registration stays Degraded (`/readyz` 503), município grant syncs are retried until they fail |
+| `IPBILLING_DESTINATION` | the gateway's `Destinations__IpBilling__Shared` | `http://ipbilling-server:8080` |
+
+It does not read this stack's `.env` as its environment (that file carries the kernel's own `AzureAdCiam__ClientId` and
+`AdditionalAudiences`), only `../otel/.env`'s vendor credentials; the OTLP target follows `.env`'s
+`Observability__Otlp__Endpoint`/`__Protocol` like the kernel's. A blank `AzureAdCiam__Instance`/`ClientId` would make
+Microsoft.Identity.Web fail every request, `/healthz` included, so the unset defaults are placeholders: without any of
+these variables the container still starts and stays healthy (`/healthz` 200, `/readyz` 503, `/api/ip-billing/**` 401),
+and the gateway starts whatever its state. With model (b), list `IPBILLING_API_CLIENT_ID` in the kernel's
+`AzureAdCiam__AdditionalAudiences__0` too ([Token audiences](#token-audiences-of-the-vertical-hosts-xd01-390)).
+
+It does **not** migrate at startup. After the first `up` (the database exists from then on), apply `IpBillingDbContext`
+by hand, from the repo root — the migrations live in the host's own `Migrations/`, and there is no design-time factory:
+`dotnet ef` builds the host and `--connection` replaces its `ConnectionStrings:IpBilling` (or set
+`ConnectionStrings__IpBilling` in the shell instead):
+
+```bash
+dotnet ef database update \
+  --project apps/GeoAssets.IpBilling.Server \
+  --startup-project apps/GeoAssets.IpBilling.Server \
+  --context IpBillingDbContext \
+  --connection "Host=localhost;Port=5433;Database=geoassets_ipbilling;Username=postgres;Password=<POSTGRES_PASSWORD from .env>"
+```
+
+Until then município reads and the grant-sync dispatcher log missing-table errors (the dispatcher retries every
+`GrantSync__PollInterval`; the host stays up). The host also registers the workflow chassis' `ServiceOrderDbContext` over
+the same database, but no `ServiceOrderDbContext` migration chain targets it (`apps/GeoAssets.IpBilling.Server/Migrations`
+holds only `IpBillingDbContext`'s), so the IP-billing service-order routes have no tables there yet.
 
 ## PMTiles and COG tile sources (XD01-459)
 
@@ -262,6 +306,9 @@ Since XD01-381 the `ServiceOrderDbContext` chain above also drops the FieldServi
 never used them. Its `DropFieldServiceTablesFromKernel` migration only drops empty tables: if any holds
 a row it aborts with `Cannot drop <table> from the kernel database: it holds N row(s). Move them to
 the FieldService database first.` and changes nothing.
+
+`GeoAssets.IpBilling.Server`'s `IpBillingDbContext` goes to its own database, `geoassets_ipbilling` — see
+[IP billing](#ip-billing-geoassetsipbillingserver) for the command.
 
 `GeoAssets.FieldService.Server` (its own `FieldService` database, not part of this stack) applies, in
 this order: its own `ServiceOrderDbContext` chain, `NeutralOperatorDbContext`, then
