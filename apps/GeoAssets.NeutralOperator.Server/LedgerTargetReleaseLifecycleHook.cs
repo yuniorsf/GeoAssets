@@ -19,7 +19,9 @@ namespace GeoAssets.NeutralOperator.Server;
 ///   <item>When the order closes, releases its targets in the kernel's ledger (<c>…/release</c>, idempotent; an order the
 ///   ledger holds nothing of is fine). Without a broker that call is the only release, so a kernel that cannot be reached
 ///   fails the transition (it rolls back; the caller retries) rather than leave the targets held for good. With a broker
-///   the staged event guarantees the release, and a failed call is only logged.</item>
+///   the staged event guarantees the release, and a failed call is only logged — for a kernel order: an order on a silo's
+///   features is released on the silo's ledger (ADR-003 D2, XD01-520), which consumes no event, so its failed release fails
+///   the transition whatever the transport.</item>
 /// </list>
 /// The local targets are released by the engine itself, in the same save.
 /// </summary>
@@ -54,10 +56,12 @@ internal sealed partial class LedgerTargetReleaseLifecycleHook(
         try
         {
             await ledger.ReleaseAsync(
-                LedgerOrderTargetSelectionService.KeyOf(order.Id), order.OrganizationId, targetIds: null, Actor, cancellationToken)
+                LedgerOrderTargetSelectionService.KeyOf(order.Id), order.OrganizationId, order.SourceTenantDomain, targetIds: null, Actor,
+                cancellationToken)
                 .ConfigureAwait(false);
         }
-        catch (TargetLedgerUnavailableException ex) when (messaging.HasBroker)
+        // Only the kernel consumes OrderStateChangedV1: a silo's ledger is released by this call alone (XD01-520).
+        catch (TargetLedgerUnavailableException ex) when (messaging.HasBroker && order.SourceTenantDomain is null)
         {
             LogReleaseDeferred(logger, order.Id, ex);
         }

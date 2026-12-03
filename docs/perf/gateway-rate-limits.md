@@ -107,6 +107,22 @@ its concurrent users); a NAT with many more than about 10 active map users behin
 photo backlogs (raise `Api:TokenLimit` to about 2 × the backlog's request count). Watch `geoassets.gateway.rate_limited`
 by `policy`: a steady non-zero `tiles` rate during office hours means a shared address is too busy for its bucket.
 
+### Machine-to-machine calls through the gateway (XD01-520)
+
+NeutralOperator.Server reaches a distributor silo's target ledger and registry through the gateway (ADR-003 D2), as its
+`GeoAssets.ServiceCaller` service principal: every one of those calls lands in **one** `sub:` bucket of the `api` policy,
+whichever user's order it serves. Per order on a silo: a preview and a reservation per selection gesture (1 request
+each), one `usages` read per 1,000 targets mirrored, one release when it closes; plus 2 requests per silo every
+`VerticalRegistration:RefreshInterval` (5 min) for the registration. A busy hour of 200 silo orders with 3 selections
+and 2,000 targets each is about 200 × (2 × 3 + 2 + 1) = 1,800 requests, 0.5 req/s on average, well inside the default
+10 req/s refill; the 500-token burst covers about 50 simultaneous selections. Calls to the kernel's own ledger
+(`GeoCoreServer:BaseUrl`) don't go through the gateway and aren't counted.
+
+**When to raise it:** a `geoassets.gateway.rate_limited` count with `policy=api` that coincides with NeutralOperator.Server's
+`503`/`429` ledger answers. Raise `Api:TokensPerPeriod` for every caller, or (once the gateway supports per-subject
+overrides) for the service principal's subject alone. A 429 surfaces to the user as an unavailable ledger: nothing was
+reserved, retry.
+
 ## Re-measuring
 
 ```bash

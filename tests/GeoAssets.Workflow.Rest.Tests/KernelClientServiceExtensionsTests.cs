@@ -89,7 +89,7 @@ public sealed class KernelClientServiceExtensionsTests
         var handler = NoContent();
         using var provider = Provider(url, handler);
 
-        await provider.GetRequiredService<IVerticalRegistrationClient>().PublishOrderTypesAsync("neutral-operator", [], CancellationToken.None);
+        await provider.GetRequiredService<IVerticalRegistrationClient>().PublishOrderTypesAsync("neutral-operator", [], null, CancellationToken.None);
 
         handler.Requests.Single().Original.Should().Be(expected);
     }
@@ -102,7 +102,7 @@ public sealed class KernelClientServiceExtensionsTests
         using var provider = Provider("http://geoassets-server:8080", handler, withTokens: true);
 
         await provider.GetRequiredService<ITargetLedgerClient>()
-            .ReleaseAsync(new TargetLedgerKey("neutral-operator", "ord-1"), Guid.NewGuid(), null, null, CancellationToken.None);
+            .ReleaseAsync(new TargetLedgerKey("neutral-operator", "ord-1"), Guid.NewGuid(), null, null, null, CancellationToken.None);
 
         var request = handler.Requests.Should().ContainSingle().Subject;
         request.Original.Should().Be("http://geoassets-server:8080/api/targets/ledger/neutral-operator/ord-1/release");
@@ -115,9 +115,66 @@ public sealed class KernelClientServiceExtensionsTests
         var handler = NoContent();
         using var provider = Provider("http://geoassets-server:8080", handler);
 
-        await provider.GetRequiredService<IVerticalRegistrationClient>().PublishOrderTypesAsync("neutral-operator", [], CancellationToken.None);
+        await provider.GetRequiredService<IVerticalRegistrationClient>().PublishOrderTypesAsync("neutral-operator", [], null, CancellationToken.None);
 
         handler.Requests.Single().Authorization.Should().BeNull();
+    }
+
+    // ── The gateway (XD01-520) ──────────────────────────────────────────────────
+
+    private static ServiceProvider GatewayProvider(string? gatewayUrl, RecordingKernelHandler kernel, RecordingKernelHandler gateway)
+    {
+        var services = new ServiceCollection();
+        services.AddKernelServiceCallerClients("http://geoassets-server:8080", gatewayUrl);
+        services.AddHttpClient(KernelClientServiceExtensions.HttpClientName).ConfigurePrimaryHttpMessageHandler(() => kernel);
+        services.AddHttpClient(KernelClientServiceExtensions.GatewayHttpClientName).ConfigurePrimaryHttpMessageHandler(() => gateway);
+        return services.BuildServiceProvider();
+    }
+
+    [Theory]
+    [InlineData("http://geoassets-gateway:8080", "http://geoassets-gateway:8080/api/registry/verticals/neutral-operator/order-types")]
+    [InlineData("http://geoassets-gateway:8080/", "http://geoassets-gateway:8080/api/registry/verticals/neutral-operator/order-types")]
+    public async Task WithAGateway_ASilosCalls_AreRelativeToTheGatewaysRoot_AndTheKernelsToTheKernels(string gatewayUrl, string expected)
+    {
+        var kernel = NoContent();
+        var gateway = NoContent();
+        using var provider = GatewayProvider(gatewayUrl, kernel, gateway);
+        var client = provider.GetRequiredService<IVerticalRegistrationClient>();
+
+        await client.PublishOrderTypesAsync("neutral-operator", [], "coelba.local", CancellationToken.None);
+        await client.PublishOrderTypesAsync("neutral-operator", [], null, CancellationToken.None);
+
+        gateway.Requests.Single().Original.Should().Be(expected);
+        kernel.Requests.Single().Original.Should().Be("http://geoassets-server:8080/api/registry/verticals/neutral-operator/order-types");
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("  ")]
+    public async Task WithoutAGateway_TheClientsServeTheKernel_AndRefuseASilo(string? gatewayUrl)
+    {
+        var kernel = new RecordingKernelHandler(_ => RecordingKernelHandler.Json(
+            HttpStatusCode.OK, """{ "verticalId": "neutral-operator", "orderId": "ord-1", "changed": 0, "targets": [] }"""));
+        using var provider = GatewayProvider(gatewayUrl, kernel, NoContent());
+        var ledger = provider.GetRequiredService<ITargetLedgerClient>();
+        var key = new TargetLedgerKey("neutral-operator", "ord-1");
+
+        await ledger.ReleaseAsync(key, Guid.NewGuid(), null, null, null, CancellationToken.None);
+        var silo = () => ledger.ReleaseAsync(key, Guid.NewGuid(), "coelba.local", null, null, CancellationToken.None);
+
+        kernel.Requests.Should().ContainSingle();
+        await silo.Should().ThrowAsync<InvalidOperationException>();
+    }
+
+    [Theory]
+    [InlineData("geoassets-gateway:8080")]
+    [InlineData("ftp://gateway.test")]
+    public void AGatewayThatIsNotAnAbsoluteHttpUrl_IsRefused(string gatewayUrl)
+    {
+        var act = () => new ServiceCollection().AddKernelServiceCallerClients("http://geoassets-server:8080", gatewayUrl);
+
+        act.Should().Throw<ArgumentException>().Which.ParamName.Should().Be("gatewayBaseUrl");
     }
 
     [Fact]

@@ -11,6 +11,8 @@ namespace GeoAssets.Workflow.Rest;
 /// its body (or query string) — never in a header — and authenticates as the vertical's service principal.
 /// Failures come back as the exceptions the kernel's in-process services throw: a reservation another order's exclusive
 /// hold blocks is <see cref="TargetLedgerConflictException"/>.
+/// <para>A ledger is its source's (ADR-003 D2, XD01-520): every call names the order's source — the silo's tenant domain,
+/// reached through the gateway, or null for the kernel's ledger.</para>
 /// </summary>
 public interface ITargetLedgerClient
 {
@@ -27,18 +29,21 @@ public interface ITargetLedgerClient
     /// <paramref name="organizationId"/>.
     /// </summary>
     Task<IReadOnlyList<TargetLedgerEventItem>?> ReleaseAsync(
-        TargetLedgerKey key, Guid organizationId, IReadOnlyCollection<string>? targetIds, string? actor, CancellationToken ct);
+        TargetLedgerKey key, Guid organizationId, string? sourceTenantDomain, IReadOnlyCollection<string>? targetIds, string? actor,
+        CancellationToken ct);
 
     /// <summary>
     /// Marks the order's open, unfinished targets done — those in <paramref name="targetIds"/>, or all when null. Null and
     /// empty mean what they mean for <see cref="ReleaseAsync"/>.
     /// </summary>
     Task<IReadOnlyList<TargetLedgerEventItem>?> CommitAsync(
-        TargetLedgerKey key, Guid organizationId, IReadOnlyCollection<string>? targetIds, string? actor, CancellationToken ct);
+        TargetLedgerKey key, Guid organizationId, string? sourceTenantDomain, IReadOnlyCollection<string>? targetIds, string? actor,
+        CancellationToken ct);
 
     /// <summary>
     /// One page (<paramref name="skip"/>, <paramref name="take"/> from 1 to 1000) of the order's targets, released ones
     /// included; an order the ledger holds no target of reads as an empty page.
     /// </summary>
-    Task<PagedResult<TargetLedgerEntry>> GetUsagesAsync(TargetLedgerKey key, Guid organizationId, int skip, int take, CancellationToken ct);
+    Task<PagedResult<TargetLedgerEntry>> GetUsagesAsync(
+        TargetLedgerKey key, Guid organizationId, string? sourceTenantDomain, int skip, int take, CancellationToken ct);
 }

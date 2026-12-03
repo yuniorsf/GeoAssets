@@ -73,6 +73,33 @@ is on the kernel's network, `geoassets_default`, by being in the same project (t
 the external `server_default` network are gone): when you override the project name (`-p`), pass the same one to both. The
 service is published on `127.0.0.1:8082` only.
 
+## Orders on distributor-silo features (XD01-519, XD01-520)
+
+An order whose `sourceTenantDomain` names a distributor silo (ADR-003) reserves, reads and releases its targets on **that
+silo's** target ledger, through the gateway (`GeoCoreServer:GatewayBaseUrl`, here `http://gateway:8080`) with the silo's
+`X-Tenant-Domain`. This host takes orders only on the silos it lists, each with the organization that owns it — the
+distributor's one id, the same in the kernel and the silo (XD01-518). List them in `.env`:
+
+```bash
+ServiceOrders__SiloSources__0__TenantDomain=coelba.local
+ServiceOrders__SiloSources__0__OrganizationId=dac0be00-5d01-4bab-b499-8a9f000154d2
+ServiceOrders__SiloSources__1__TenantDomain=cemar.local
+ServiceOrders__SiloSources__1__OrganizationId=9f9861c9-2d99-4a7c-9cfa-c56ee64ea4ea
+```
+
+- Each silo must be routed by the gateway (`deploy/distributor-silo/gateway-silos.env`).
+- The registration loop publishes this vertical's order types and permissions to the kernel **and to each listed silo**
+  (a silo's ledger looks the order type up in its own registry). A silo that refuses or is down is retried on the
+  backoff and logged (`Registering vertical 'neutral-operator' with the silo '…' failed`); its orders answer
+  `503 targets.ledger-unavailable` until it succeeds. `/readyz` is the kernel's registration only.
+- The service caller's token must be accepted by the silos (they validate the kernel's CIAM audience) — so this, like the
+  kernel's ledger, needs `ServiceAuth` configured.
+- Closing a silo order releases its targets on the silo by that call alone (a silo consumes no `OrderStateChangedV1`): a silo
+  that cannot be reached fails the closing transition (`503`, retry), even with a broker.
+- The ledger calls through the gateway count against the service caller's `RateLimiting:Api` bucket
+  (`docs/perf/gateway-rate-limits.md`, "Machine-to-machine calls through the gateway").
+- Kernel-hosted NeutralOperator (the rollback mode) takes no silo orders: `422 orders.source-unsupported`.
+
 ## Health and readiness
 
 - `GET /healthz` — liveness. **200** as long as the process runs; its body reports `degraded` while the bootstrap

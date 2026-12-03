@@ -109,6 +109,10 @@ On the silo, the existing ledger route does the work unchanged:
 
 **Descriptor publication.** A silo's ledger looks up the vertical's order type in its own registry (`ledger.FindOrderType(vertical, orderTypeId)`), so `VerticalRegistrationService` publishes the vertical's descriptors and permissions to **every silo** the gateway lists, as well as the kernel. `/readyz` stays 503 until the kernel is registered. A silo that is not yet registered fails only its own orders, with the existing `404 order-type-not-found`.
 
+*As built (XD01-520):* the silos a vertical host publishes to are the ones it takes orders on, its
+`ServiceOrders:SiloSources` (XD01-519, each with its owning organization), not a list read from the gateway, which offers
+none. A new silo is therefore one entry in that list plus its gateway route.
+
 **Release.** `LedgerTargetReleaseLifecycleHook` calls `…/release` on the order's source. A silo has no broker consumer for `OrderStateChangedV1` (`TargetLedgerHostExtensions`), so release on silos is the HTTP call only. That is already the vertical's path.
 
 **Kernel-hosted NeutralOperator** (the `deploy/server` rollback mode, `GeoAssets:Modules = neutral-operator`) resolves targets in-process over the kernel catalog. It does **not** support silo orders: creation with a non-null source is refused, `422 orders.source-unsupported`. Silo orders need NeutralOperator.Server.

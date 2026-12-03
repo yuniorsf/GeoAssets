@@ -22,6 +22,9 @@ internal sealed class NeutralOperatorHost : IAsyncDisposable
 {
     public const string KernelBaseUrl = "http://kernel.test";
 
+    /// <summary>The gateway the host reaches silos through (XD01-520); the same <see cref="FakeKernel"/> answers it.</summary>
+    public const string GatewayBaseUrl = "http://gateway.test";
+
     private readonly WebApplicationFactory<HttpTenantContext> _factory;
 
     private NeutralOperatorHost(WebApplicationFactory<HttpTenantContext> factory, FakeKernel kernel, string connectionString)
@@ -52,6 +55,7 @@ internal sealed class NeutralOperatorHost : IAsyncDisposable
             host.UseEnvironment("Testing");
             host.UseSetting("ConnectionStrings:NeutralOperator", connectionString);
             host.UseSetting("GeoCoreServer:BaseUrl", KernelBaseUrl);
+            host.UseSetting("GeoCoreServer:GatewayBaseUrl", GatewayBaseUrl);
             host.UseSetting("Observability:Otlp:Endpoint", string.Empty);
             host.UseSetting("VerticalRegistration:InitialDelay", "00:00:00.020");
             host.UseSetting("VerticalRegistration:MaxDelay", "00:00:00.100");

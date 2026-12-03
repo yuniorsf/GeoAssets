@@ -103,9 +103,9 @@ public sealed class RestTargetLedgerClientTests
         var key = new TargetLedgerKey("neutral-operator", orderId);
 
         await sut.ReserveAsync(Command(key), CancellationToken.None);
-        await sut.ReleaseAsync(key, Organization, null, null, CancellationToken.None);
-        await sut.CommitAsync(key, Organization, null, null, CancellationToken.None);
-        await sut.GetUsagesAsync(key, Organization, 0, 10, CancellationToken.None);
+        await sut.ReleaseAsync(key, Organization, null, null, null, CancellationToken.None);
+        await sut.CommitAsync(key, Organization, null, null, null, CancellationToken.None);
+        await sut.GetUsagesAsync(key, Organization, null, 0, 10, CancellationToken.None);
 
         handler.Requests.Select(r => r.Original).Should().OnlyContain(
             original => original.Contains($"/api/targets/ledger/neutral-operator/{escaped}/", StringComparison.Ordinal),
@@ -132,8 +132,8 @@ public sealed class RestTargetLedgerClientTests
         var sut = Sut(handler);
 
         var changed = string.Equals(operation, "release", StringComparison.Ordinal)
-            ? await sut.ReleaseAsync(Key, Organization, ["t-1", "t-2"], "neutral-operator", CancellationToken.None)
-            : await sut.CommitAsync(Key, Organization, ["t-1", "t-2"], "neutral-operator", CancellationToken.None);
+            ? await sut.ReleaseAsync(Key, Organization, null, ["t-1", "t-2"], "neutral-operator", CancellationToken.None)
+            : await sut.CommitAsync(Key, Organization, null, ["t-1", "t-2"], "neutral-operator", CancellationToken.None);
 
         var request = handler.Requests.Should().ContainSingle().Subject;
         request.Method.Should().Be(HttpMethod.Post);
@@ -155,8 +155,8 @@ public sealed class RestTargetLedgerClientTests
         var sut = Sut(handler);
 
         var changed = string.Equals(operation, "release", StringComparison.Ordinal)
-            ? await sut.ReleaseAsync(Key, Organization, null, null, CancellationToken.None)
-            : await sut.CommitAsync(Key, Organization, null, null, CancellationToken.None);
+            ? await sut.ReleaseAsync(Key, Organization, null, null, null, CancellationToken.None)
+            : await sut.CommitAsync(Key, Organization, null, null, null, CancellationToken.None);
 
         changed.Should().BeNull();
     }
@@ -173,7 +173,7 @@ public sealed class RestTargetLedgerClientTests
               "skip": 1000, "take": 1000, "totalCount": 1002 }
             """);
 
-        var page = await Sut(handler).GetUsagesAsync(Key, Organization, 1000, 1000, CancellationToken.None);
+        var page = await Sut(handler).GetUsagesAsync(Key, Organization, null, 1000, 1000, CancellationToken.None);
 
         var request = handler.Requests.Should().ContainSingle().Subject;
         request.Method.Should().Be(HttpMethod.Get);
@@ -188,7 +188,7 @@ public sealed class RestTargetLedgerClientTests
     [Fact]
     public async Task GetUsagesAsync_OfAnOrderTheLedgerHoldsNothingOf_IsAnEmptyPage()
     {
-        var page = await Sut(Failing(HttpStatusCode.NotFound, "orders.not-found")).GetUsagesAsync(Key, Organization, 0, 10, CancellationToken.None);
+        var page = await Sut(Failing(HttpStatusCode.NotFound, "orders.not-found")).GetUsagesAsync(Key, Organization, null, 0, 10, CancellationToken.None);
 
         page.Items.Should().BeEmpty();
         page.TotalCount.Should().Be(0);
@@ -200,8 +200,8 @@ public sealed class RestTargetLedgerClientTests
         var handler = Answering("{}");
         var sut = Sut(handler);
 
-        var negativeSkip = async () => await sut.GetUsagesAsync(Key, Organization, -1, 10, CancellationToken.None);
-        var noTake = async () => await sut.GetUsagesAsync(Key, Organization, 0, 0, CancellationToken.None);
+        var negativeSkip = async () => await sut.GetUsagesAsync(Key, Organization, null, -1, 10, CancellationToken.None);
+        var noTake = async () => await sut.GetUsagesAsync(Key, Organization, null, 0, 0, CancellationToken.None);
 
         await negativeSkip.Should().ThrowAsync<ArgumentOutOfRangeException>();
         await noTake.Should().ThrowAsync<ArgumentOutOfRangeException>();
@@ -236,8 +236,8 @@ public sealed class RestTargetLedgerClientTests
         var sut = Sut(handler, tokens);
 
         await sut.ReserveAsync(Command(), CancellationToken.None);
-        await sut.ReleaseAsync(Key, Organization, null, null, CancellationToken.None);
-        await sut.GetUsagesAsync(Key, Organization, 0, 10, CancellationToken.None);
+        await sut.ReleaseAsync(Key, Organization, null, null, null, CancellationToken.None);
+        await sut.GetUsagesAsync(Key, Organization, null, 0, 10, CancellationToken.None);
 
         handler.Requests.Select(r => r.Authorization).Should().Equal("Bearer service-token-1", "Bearer service-token-2", "Bearer service-token-3");
         handler.Requests.SelectMany(r => r.Headers.Keys).Should().NotContain(
@@ -306,9 +306,9 @@ public sealed class RestTargetLedgerClientTests
 
         var reserve = async () => await sut.ReserveAsync(Command(), CancellationToken.None);
         var preview = async () => await sut.PreviewAsync(Command(), CancellationToken.None);
-        var release = async () => await sut.ReleaseAsync(Key, Organization, null, null, CancellationToken.None);
-        var commit = async () => await sut.CommitAsync(Key, Organization, null, null, CancellationToken.None);
-        var usages = async () => await sut.GetUsagesAsync(Key, Organization, 0, 10, CancellationToken.None);
+        var release = async () => await sut.ReleaseAsync(Key, Organization, null, null, null, CancellationToken.None);
+        var commit = async () => await sut.CommitAsync(Key, Organization, null, null, null, CancellationToken.None);
+        var usages = async () => await sut.GetUsagesAsync(Key, Organization, null, 0, 10, CancellationToken.None);
 
         await reserve.Should().ThrowAsync<TargetLedgerUnavailableException>();
         await preview.Should().ThrowAsync<TargetLedgerUnavailableException>();
@@ -323,8 +323,8 @@ public sealed class RestTargetLedgerClientTests
         var sut = Sut(new RecordingKernelHandler(_ => throw new HttpRequestException("connection refused")));
 
         var reserve = async () => await sut.ReserveAsync(Command(), CancellationToken.None);
-        var release = async () => await sut.ReleaseAsync(Key, Organization, null, null, CancellationToken.None);
-        var usages = async () => await sut.GetUsagesAsync(Key, Organization, 0, 10, CancellationToken.None);
+        var release = async () => await sut.ReleaseAsync(Key, Organization, null, null, null, CancellationToken.None);
+        var usages = async () => await sut.GetUsagesAsync(Key, Organization, null, 0, 10, CancellationToken.None);
 
         (await reserve.Should().ThrowAsync<TargetLedgerUnavailableException>()).Which.InnerException.Should().BeOfType<HttpRequestException>();
         (await release.Should().ThrowAsync<TargetLedgerUnavailableException>()).Which.InnerException.Should().BeOfType<HttpRequestException>();

@@ -21,9 +21,13 @@ public sealed class LedgerTargetReleaseLifecycleHookTests
     private static readonly DateTimeOffset At = new(2026, 11, 20, 12, 0, 0, TimeSpan.Zero);
     private static readonly OrderType PoleWork = SharedUseOrderTypes.CreatePoleWork();
 
-    private static OrderTransitionContext Transition(string from, string to, Guid? organization = null) =>
+    private static OrderTransitionContext Transition(string from, string to, Guid? organization = null, string? source = null) =>
         new(
-            new ServiceOrder { Id = "ord-1", OrderTypeId = PoleWork.Id, OrganizationId = organization ?? TestIdentities.OwnerOrganization, Status = to },
+            new ServiceOrder
+            {
+                Id = "ord-1", OrderTypeId = PoleWork.Id, OrganizationId = organization ?? TestIdentities.OwnerOrganization, Status = to,
+                SourceTenantDomain = source,
+            },
             PoleWork, from, to, At);
 
     private static LedgerTargetReleaseLifecycleHook Hook(FakeTargetLedgerClient ledger, RecordingOutboxWriter outbox, bool broker) =>
@@ -122,5 +126,32 @@ public sealed class LedgerTargetReleaseLifecycleHookTests
             .OnTransitionedAsync(Transition("Draft", "Cancelled"), CancellationToken.None);
 
         return act.Should().ThrowAsync<InvalidOperationException>();
+    }
+
+    // ── The order's source (XD01-520) ───────────────────────────────────────────
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ATerminalTransition_ReleasesOnTheOrdersSource_WhateverTheTransport(bool broker)
+    {
+        var ledger = new FakeTargetLedgerClient();
+
+        await Hook(ledger, new RecordingOutboxWriter(), broker).OnTransitionedAsync(
+            Transition("Draft", "Cancelled", source: "coelba.local"), CancellationToken.None);
+        await Hook(ledger, new RecordingOutboxWriter(), broker).OnTransitionedAsync(Transition("Draft", "Cancelled"), CancellationToken.None);
+
+        ledger.ReleaseSources.Should().Equal("coelba.local", null);
+    }
+
+    [Fact]
+    public Task WithABroker_AFailedReleaseOfASiloOrder_FailsTheTransition_AsNoConsumerWouldReleaseItLater()
+    {
+        var ledger = new FakeTargetLedgerClient { ReleaseFailure = new TargetLedgerUnavailableException("coelba is down") };
+
+        var act = async () => await Hook(ledger, new RecordingOutboxWriter(), broker: true)
+            .OnTransitionedAsync(Transition("Draft", "Cancelled", source: "coelba.local"), CancellationToken.None);
+
+        return act.Should().ThrowAsync<TargetLedgerUnavailableException>();
     }
 }

@@ -8,7 +8,8 @@ internal sealed record RecordedRequest(
     string Path,
     string Query,
     IReadOnlyDictionary<string, string> Headers,
-    string? Body)
+    string? Body,
+    string Host = "")
 {
     public JsonElement Json => JsonDocument.Parse(Body ?? throw new InvalidOperationException("The request has no body.")).RootElement.Clone();
 

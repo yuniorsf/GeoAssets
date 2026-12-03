@@ -40,7 +40,7 @@ public sealed class RestVerticalRegistrationClientTests
     {
         var handler = NoContent();
 
-        await Sut(handler).PublishOrderTypesAsync("neutral-operator", [PoleWork], CancellationToken.None);
+        await Sut(handler).PublishOrderTypesAsync("neutral-operator", [PoleWork], null, CancellationToken.None);
 
         var request = handler.Requests.Should().ContainSingle().Subject;
         request.Method.Should().Be(HttpMethod.Put);
@@ -61,7 +61,7 @@ public sealed class RestVerticalRegistrationClientTests
     {
         var handler = NoContent();
 
-        await Sut(handler).PublishOrderTypesAsync("neutral-operator", [], CancellationToken.None);
+        await Sut(handler).PublishOrderTypesAsync("neutral-operator", [], null, CancellationToken.None);
 
         handler.Requests.Single().Body.Should().Be("[]");
     }
@@ -71,7 +71,7 @@ public sealed class RestVerticalRegistrationClientTests
     {
         var handler = NoContent();
 
-        await Sut(handler).PublishPermissionsAsync("neutral-operator", Permissions, CancellationToken.None);
+        await Sut(handler).PublishPermissionsAsync("neutral-operator", Permissions, null, CancellationToken.None);
 
         var request = handler.Requests.Should().ContainSingle().Subject;
         request.Method.Should().Be(HttpMethod.Put);
@@ -93,8 +93,8 @@ public sealed class RestVerticalRegistrationClientTests
         var handler = NoContent();
         var sut = Sut(handler);
 
-        await sut.PublishOrderTypesAsync(verticalId, [], CancellationToken.None);
-        await sut.PublishPermissionsAsync(verticalId, Permissions, CancellationToken.None);
+        await sut.PublishOrderTypesAsync(verticalId, [], null, CancellationToken.None);
+        await sut.PublishPermissionsAsync(verticalId, Permissions, null, CancellationToken.None);
 
         handler.Requests.Select(r => r.Original).Should().Equal(
             $"http://kernel.test/api/registry/verticals/{escaped}/order-types", $"http://kernel.test/api/identity/verticals/{escaped}/permissions");
@@ -106,8 +106,8 @@ public sealed class RestVerticalRegistrationClientTests
         var handler = NoContent();
         var sut = Sut(handler, new FakeServiceAuthTokenProvider());
 
-        await sut.PublishOrderTypesAsync("neutral-operator", [PoleWork], CancellationToken.None);
-        await sut.PublishPermissionsAsync("neutral-operator", Permissions, CancellationToken.None);
+        await sut.PublishOrderTypesAsync("neutral-operator", [PoleWork], null, CancellationToken.None);
+        await sut.PublishPermissionsAsync("neutral-operator", Permissions, null, CancellationToken.None);
 
         handler.Requests.Select(r => r.Authorization).Should().Equal("Bearer service-token-1", "Bearer service-token-2");
     }
@@ -117,7 +117,7 @@ public sealed class RestVerticalRegistrationClientTests
     {
         var handler = NoContent();
 
-        await Sut(handler).PublishOrderTypesAsync("neutral-operator", [PoleWork], CancellationToken.None);
+        await Sut(handler).PublishOrderTypesAsync("neutral-operator", [PoleWork], null, CancellationToken.None);
 
         handler.Requests.Single().Authorization.Should().BeNull();
     }
@@ -132,8 +132,8 @@ public sealed class RestVerticalRegistrationClientTests
     {
         var sut = Sut(new RecordingKernelHandler(_ => new HttpResponseMessage(status)));
 
-        var orderTypes = async () => await sut.PublishOrderTypesAsync("neutral-operator", [PoleWork], CancellationToken.None);
-        var permissions = async () => await sut.PublishPermissionsAsync("neutral-operator", Permissions, CancellationToken.None);
+        var orderTypes = async () => await sut.PublishOrderTypesAsync("neutral-operator", [PoleWork], null, CancellationToken.None);
+        var permissions = async () => await sut.PublishPermissionsAsync("neutral-operator", Permissions, null, CancellationToken.None);
 
         (await orderTypes.Should().ThrowAsync<HttpRequestException>()).Which.StatusCode.Should().Be(status);
         (await permissions.Should().ThrowAsync<HttpRequestException>()).Which.StatusCode.Should().Be(status);
@@ -144,7 +144,7 @@ public sealed class RestVerticalRegistrationClientTests
     {
         var sut = Sut(new RecordingKernelHandler(_ => throw new HttpRequestException("connection refused")));
 
-        var orderTypes = async () => await sut.PublishOrderTypesAsync("neutral-operator", [PoleWork], CancellationToken.None);
+        var orderTypes = async () => await sut.PublishOrderTypesAsync("neutral-operator", [PoleWork], null, CancellationToken.None);
 
         return orderTypes.Should().ThrowAsync<HttpRequestException>();
     }
@@ -155,10 +155,10 @@ public sealed class RestVerticalRegistrationClientTests
         var handler = NoContent();
         var sut = Sut(handler);
 
-        var blankVertical = async () => await sut.PublishOrderTypesAsync(" ", [], CancellationToken.None);
-        var noDescriptors = async () => await sut.PublishOrderTypesAsync("neutral-operator", null!, CancellationToken.None);
-        var blankPermissionsVertical = async () => await sut.PublishPermissionsAsync("", Permissions, CancellationToken.None);
-        var noPermissions = async () => await sut.PublishPermissionsAsync("neutral-operator", null!, CancellationToken.None);
+        var blankVertical = async () => await sut.PublishOrderTypesAsync(" ", [], null, CancellationToken.None);
+        var noDescriptors = async () => await sut.PublishOrderTypesAsync("neutral-operator", null!, null, CancellationToken.None);
+        var blankPermissionsVertical = async () => await sut.PublishPermissionsAsync("", Permissions, null, CancellationToken.None);
+        var noPermissions = async () => await sut.PublishPermissionsAsync("neutral-operator", null!, null, CancellationToken.None);
 
         await blankVertical.Should().ThrowAsync<ArgumentException>();
         await noDescriptors.Should().ThrowAsync<ArgumentNullException>();
@@ -173,8 +173,42 @@ public sealed class RestVerticalRegistrationClientTests
         using var cancelled = new CancellationTokenSource();
         await cancelled.CancelAsync();
 
-        var act = async () => await Sut(NoContent()).PublishOrderTypesAsync("neutral-operator", [PoleWork], cancelled.Token);
+        var act = async () => await Sut(NoContent()).PublishOrderTypesAsync("neutral-operator", [PoleWork], null, cancelled.Token);
 
         await act.Should().ThrowAsync<OperationCanceledException>();
+    }
+
+    // ── Silos (XD01-520) ────────────────────────────────────────────────────────
+
+    [Fact]
+    public async Task ToASilo_BothPuts_GoToTheGateway_WithItsTenantDomain_AndNeverToTheKernel()
+    {
+        var kernel = NoContent();
+        var gateway = NoContent();
+        var sut = new RestVerticalRegistrationClient(
+            new HttpClient(kernel) { BaseAddress = new Uri("http://kernel.test/") },
+            new FakeServiceAuthTokenProvider(),
+            new HttpClient(gateway) { BaseAddress = new Uri("http://gateway.test/") });
+
+        await sut.PublishOrderTypesAsync("neutral-operator", [PoleWork], "coelba.local", CancellationToken.None);
+        await sut.PublishPermissionsAsync("neutral-operator", Permissions, "coelba.local", CancellationToken.None);
+        await sut.PublishPermissionsAsync("neutral-operator", Permissions, null, CancellationToken.None);
+
+        kernel.Requests.Should().ContainSingle().Which.Headers.Should().NotContainKey(GeoAssets.Core.Providers.TenantDomain.Header);
+        gateway.Requests.Select(r => r.Path).Should().Equal(
+            "/api/registry/verticals/neutral-operator/order-types", "/api/identity/verticals/neutral-operator/permissions");
+        gateway.Requests.Should().OnlyContain(r => r.Headers[GeoAssets.Core.Providers.TenantDomain.Header] == "coelba.local"
+            && r.Authorization != null && r.Authorization.StartsWith("Bearer ", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task ToASilo_WithoutAGateway_IsAConfigurationError()
+    {
+        var kernel = NoContent();
+
+        var act = () => Sut(kernel).PublishOrderTypesAsync("neutral-operator", [PoleWork], "coelba.local", CancellationToken.None);
+
+        await act.Should().ThrowAsync<InvalidOperationException>();
+        kernel.Requests.Should().BeEmpty();
     }
 }
