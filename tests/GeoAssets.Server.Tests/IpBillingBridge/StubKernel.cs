@@ -6,6 +6,7 @@ using GeoAssets.Identity.Authorization.EFCore.Repositories;
 using GeoAssets.Identity.Authorization.Models;
 using GeoAssets.Identity.Authorization.Repositories;
 using GeoAssets.Identity.Authorization.Services;
+using GeoAssets.Workflow.Registry;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Builder;
@@ -24,7 +25,8 @@ namespace GeoAssets.Server.Tests.IpBillingBridge;
 
 /// <summary>
 /// The kernel as a vertical host reaches it, with the kernel's own endpoint code: <c>MapIdentityApi</c> (the caller's
-/// <c>/api/identity/me</c>, the permission registration PUT) and <c>MapOrganizationGrantsApi</c> over the real
+/// <c>/api/identity/me</c>, the permission registration PUT), <c>MapOrderTypeRegistryApi</c> (the order-type registration PUT,
+/// XD01-562) and <c>MapOrganizationGrantsApi</c> over the real
 /// <see cref="EFOrganizationGrantRepository"/> and <see cref="OrganizationGrantService"/> on an in-memory SQLite identity
 /// database. Authentication is <see cref="BridgeTokenAuthenticationHandler"/> (kernel audience), every endpoint without its own
 /// policy requires an authenticated caller — as the real kernel's fallback policy does. Records every request.
@@ -51,6 +53,10 @@ internal sealed class StubKernel : IAsyncDisposable
     public bool GrantUpsertConflicts { get; set; }
 
     public IReadOnlyList<KernelRequest> Requests => [.. _requests];
+
+    /// <summary>The order-type descriptors the verticals published, as the kernel's registry holds them.</summary>
+    public IReadOnlyList<OrderTypeDescriptor> PublishedOrderTypes =>
+        _host!.Services.GetRequiredService<IOrderTypeDescriptorRegistry>().GetAll();
 
     public IReadOnlyList<KernelRequest> To(HttpMethod method, string pathContains) =>
         [.. Requests.Where(r => r.Method == method && r.Path.Contains(pathContains, StringComparison.Ordinal))];
@@ -111,13 +117,20 @@ internal sealed class StubKernel : IAsyncDisposable
                     AddNeverCalled<IOrganizationRepository>(services);
                     AddNeverCalled<IGroupRepository>(services);
                     AddNeverCalled<IProjectRepository>(services);
+                    // The order-type registry (XD01-562: the IpBilling host publishes its order types there), with the kernel's
+                    // permission policies its PUT names (registry:manage, which a GeoAssets.ServiceCaller satisfies).
+                    services.AddSingleton<IOrderTypeDescriptorRegistry>(new InMemoryOrderTypeDescriptorRegistry([]));
+                    services.AddGeoPermissionPolicies();
+                    AddNeverCalled<IAssetProvider>(services);
                 });
                 webHost.Configure(app =>
                 {
                     app.Use(async (context, next) =>
                     {
                         _requests.Enqueue(new KernelRequest(new HttpMethod(context.Request.Method), context.Request.Path.Value ?? string.Empty, context.Request.Headers.Authorization.ToString() is { Length: > 0 } a ? a : null));
-                        if (RegistrationFails && HttpMethods.IsPut(context.Request.Method) && context.Request.Path.StartsWithSegments("/api/identity/verticals", StringComparison.Ordinal))
+                        if (RegistrationFails && HttpMethods.IsPut(context.Request.Method)
+                            && (context.Request.Path.StartsWithSegments("/api/identity/verticals", StringComparison.Ordinal)
+                                || context.Request.Path.StartsWithSegments("/api/registry/verticals", StringComparison.Ordinal)))
                         {
                             context.Response.StatusCode = (int)HttpStatusCode.ServiceUnavailable;
                             return;
@@ -140,6 +153,7 @@ internal sealed class StubKernel : IAsyncDisposable
                     {
                         endpoints.MapIdentityApi();
                         endpoints.MapOrganizationGrantsApi();
+                        endpoints.MapOrderTypeRegistryApi();
                     });
                 });
             })

@@ -9,6 +9,7 @@ using GeoAssets.Provider.Rest;
 using GeoAssets.Provider.Xlsx;
 using GeoAssets.Workflow;
 using GeoAssets.Workflow.Hosting;
+using GeoAssets.Workflow.Orders;
 using GeoAssets.Workflow.Rest;
 using Microsoft.EntityFrameworkCore;
 
@@ -58,6 +59,13 @@ builder.Services.AddKernelIdentity(kernelBaseAddress);
 builder.Services.AddGeoPermissionPolicies();
 builder.Services.AddKernelTenantContext();
 
+// ── The IP-billing service orders on the chassis' generic routes (XD01-562): ServiceOrderRules — the one service-order
+// authorization point, over the caller's WorkflowPrincipal from the kernel's identity above — and its ASP.NET Core
+// requirement handlers. The routes are mapped under IpBillingServerOrderTypes.WorkflowRoutePrefix, the route this host
+// publishes for its order types, so the Web lists and re-reads their orders here. ─────────────────────────────────────
+builder.Services.AddServiceOrderRules();
+builder.Services.AddServiceOrderAuthorization();
+
 // ── Município grant provisioning (XD01-177, moved here from the kernel by XD01-385) and this vertical's permissions,
 // published to the kernel by the bootstrap registration: retried with backoff; /healthz stays 200 (Degraded) until it is
 // done, /readyz answers 503 until then. ────────────────────────────────────────────────────────────────────────────
@@ -68,7 +76,10 @@ builder.Services.AddScoped<MunicipioProvisioningService>();
 builder.Services.AddMunicipioGrantSync(builder.Configuration);
 builder.Services.AddSingleton<IModulePermissionContributor, IpBillingPermissionContributor>();
 builder.Services.AddVerticalRegistration(
-    builder.Configuration, new VerticalRegistrationSource(IpBillingPermissionContributor.IpBillingVerticalId));
+    builder.Configuration,
+    new VerticalRegistrationSource(
+        IpBillingPermissionContributor.IpBillingVerticalId,
+        sp => IpBillingServerOrderTypes.PublishedDescriptors(sp.GetRequiredService<OrderTypeRegistry>())));
 builder.Services.AddScoped<IPoleResolver, HttpPoleResolver>();
 builder.Services.AddScoped<IIpBillingCalculationService, IpBillingCalculationService>();
 builder.Services.AddGeoAssetsXlsx();
@@ -100,6 +111,9 @@ app.UseWhen(
     tenant => tenant.UseKernelCallerOrganization());
 app.UseGeoAssetsObservability();
 app.MapIpBillingApi();
+// The chassis' generic service-order and order-type routes over this host's store (XD01-562); no target or selection
+// routes — the IP-billing order types hold no targets.
+app.MapServiceOrdersApi(IpBillingServerOrderTypes.WorkflowRoutePrefix);
 app.MapMunicipioGrantsApi();
 app.MapVerticalReadiness();
 

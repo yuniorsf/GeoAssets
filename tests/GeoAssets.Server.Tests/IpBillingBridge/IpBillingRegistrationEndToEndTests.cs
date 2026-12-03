@@ -2,15 +2,17 @@ using System.Net;
 using System.Text.Json;
 using FluentAssertions;
 using GeoAssets.Identity.Authorization.EFCore;
+using GeoAssets.IpBilling.Server;
+using GeoAssets.IpBilling.Workflow;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
 
 namespace GeoAssets.Server.Tests.IpBillingBridge;
 
 /// <summary>
-/// XD01-385: the IpBilling host's bootstrap registration with the kernel — its permissions only, as the service principal, no
-/// order-type descriptors — and the probes: <c>/healthz</c> stays 200 (Degraded) while the kernel does not know the host,
-/// <c>/readyz</c> answers 503 until it does.
+/// XD01-385: the IpBilling host's bootstrap registration with the kernel — as the service principal — and the probes:
+/// <c>/healthz</c> stays 200 (Degraded) while the kernel does not know the host, <c>/readyz</c> answers 503 until it does.
+/// Since XD01-562 the registration also publishes the host's order types, routed to its own chassis routes.
 /// </summary>
 public sealed class IpBillingRegistrationEndToEndTests
 {
@@ -42,29 +44,33 @@ public sealed class IpBillingRegistrationEndToEndTests
     }
 
     [Fact]
-    public async Task Startup_PublishesTheIpBillingPermissions_AsTheServiceCaller_AndNoOrderTypes()
+    public async Task Startup_PublishesTheIpBillingOrderTypesAndPermissions_AsTheServiceCaller()
     {
         await using var host = await IpBillingBridgeHost.StartAsync();
 
         await IpBillingBridgeHost.UntilAsync(() => host.Kernel.To(HttpMethod.Put, "/api/identity/verticals/ip-billing/permissions").Count > 0);
         await IpBillingBridgeHost.UntilAsync(async () => await StatusAsync(host, "/readyz") == HttpStatusCode.OK);
 
-        var put = host.Kernel.To(HttpMethod.Put, "/api/identity/verticals/")[0];
-        put.Path.Should().Be("/api/identity/verticals/ip-billing/permissions");
-        put.Token.Should().Be(BridgeCallers.ServiceCallerToken);
+        var orderTypes = host.Kernel.To(HttpMethod.Put, "/api/registry/verticals/")[0];
+        orderTypes.Path.Should().Be("/api/registry/verticals/ip-billing/order-types");
+        orderTypes.Token.Should().Be(BridgeCallers.ServiceCallerToken);
+        var permissions = host.Kernel.To(HttpMethod.Put, "/api/identity/verticals/")[0];
+        permissions.Path.Should().Be("/api/identity/verticals/ip-billing/permissions");
+        permissions.Token.Should().Be(BridgeCallers.ServiceCallerToken);
         (await PublishedCodesAsync(host)).Should().BeEquivalentTo(IpBillingPermissionCodes);
-        host.Kernel.Requests.Should().NotContain(r => r.Path.Contains("/api/registry/", StringComparison.Ordinal), "this vertical publishes no order types");
-        host.Kernel.Requests.Where(r => r.Method == HttpMethod.Put).Should().OnlyContain(r => r.Path == "/api/identity/verticals/ip-billing/permissions");
+        host.Kernel.Requests.Where(r => r.Method == HttpMethod.Put).Should().OnlyContain(r =>
+            r.Path == "/api/registry/verticals/ip-billing/order-types" || r.Path == "/api/identity/verticals/ip-billing/permissions");
     }
 
     [Fact]
-    public async Task TheRegistration_IsRepublishedOnTheRefreshInterval_StillWithoutOrderTypes()
+    public async Task TheRegistration_IsRepublishedOnTheRefreshInterval_WithTheSameOrderTypes()
     {
         await using var host = await IpBillingBridgeHost.StartAsync();
 
         await IpBillingBridgeHost.UntilAsync(() => host.Kernel.To(HttpMethod.Put, "/api/identity/verticals/ip-billing/permissions").Count >= 3);
 
-        host.Kernel.Requests.Should().NotContain(r => r.Path.Contains("/api/registry/", StringComparison.Ordinal));
+        host.Kernel.To(HttpMethod.Put, "/api/registry/verticals/ip-billing/order-types").Should().HaveCountGreaterThanOrEqualTo(3);
+        host.Kernel.PublishedOrderTypes.Should().HaveCount(3, "republishing replaces the vertical's set");
         (await PublishedCodesAsync(host)).Should().HaveCount(7, "republishing is an idempotent upsert");
     }
 
@@ -72,7 +78,8 @@ public sealed class IpBillingRegistrationEndToEndTests
     public async Task WhileTheKernelRefusesTheRegistration_HealthzIs200Degraded_AndReadyzIs503_ThenBothTurnHealthy()
     {
         await using var host = await IpBillingBridgeHost.StartAsync(kernelRegistrationFails: true);
-        await IpBillingBridgeHost.UntilAsync(() => host.Kernel.To(HttpMethod.Put, "/api/identity/verticals/ip-billing/permissions").Count >= 2);
+        // Each attempt publishes the order types first; refused, the attempt ends there.
+        await IpBillingBridgeHost.UntilAsync(() => host.Kernel.To(HttpMethod.Put, "/api/registry/verticals/ip-billing/order-types").Count >= 2);
 
         var notReadyHealth = await HealthAsync(host);
         var notReady = await StatusAsync(host, "/readyz");
@@ -111,12 +118,33 @@ public sealed class IpBillingRegistrationEndToEndTests
     }
 
     [Fact]
-    public async Task TheHost_RegistersNoOrderTypeDescriptorsOfItsOwn_ItsOrderTypesStayItsOwn()
+    public async Task TheKernelTakes_TheHostsOrderTypes_RoutedToItsOwnChassisRoutes()
     {
-        // The IpBilling host keeps its own order types (AddOrderTypeRegistry) but publishes none to the kernel (permissions only).
         await using var host = await IpBillingBridgeHost.StartAsync();
-        await IpBillingBridgeHost.UntilAsync(() => host.Kernel.To(HttpMethod.Put, "/api/identity/verticals/ip-billing/permissions").Count > 0);
+        await IpBillingBridgeHost.UntilAsync(async () => await StatusAsync(host, "/readyz") == HttpStatusCode.OK);
 
-        host.Kernel.To(HttpMethod.Put, "/order-types").Should().BeEmpty();
+        var published = host.Kernel.PublishedOrderTypes;
+
+        published.Select(d => d.OrderTypeId).Should().BeEquivalentTo(
+            IpBillingOrderTypes.LevantamentoId, IpBillingOrderTypes.FiscalizacaoId, IpBillingOrderTypes.OficioId);
+        published.Should().OnlyContain(d =>
+            d.VerticalId == "ip-billing" && d.ApiBaseRoute == IpBillingServerOrderTypes.ApiBaseRoute && d.TerminalStatuses.Count > 0);
+    }
+
+    [Theory]
+    [InlineData(null, HttpStatusCode.Unauthorized)]
+    [InlineData(BridgeCallers.ReaderToken, HttpStatusCode.Forbidden)]
+    public async Task TheChassisRoutes_AreServedUnderTheHostsWorkflowPrefix_BehindServiceOrdersRead(string? token, HttpStatusCode expected)
+    {
+        // The route the published descriptors name answers — so it is mapped and its authorization (the kernel's answer for the
+        // caller, the service-order requirement handlers) resolves — without reaching the store this host never connects to.
+        await using var host = await IpBillingBridgeHost.StartAsync();
+        using var client = host.ClientFor(token);
+
+        using var response = await client.GetAsync(
+            new Uri($"{IpBillingServerOrderTypes.ApiBaseRoute}/by-order-type/{IpBillingOrderTypes.LevantamentoId}", UriKind.Relative));
+
+        response.StatusCode.Should().Be(expected);
+        host.Unhandled.Should().BeEmpty();
     }
 }

@@ -9,7 +9,8 @@
     "BaseUrl": "${GEOASSETS_GATEWAY_URL}",
     "ApiScope": "${GEOASSETS_API_SCOPE}",
     "RouteScopes": [
-      { "PathPrefix": "/api/v/neutral-operator/", "Scope": "${GEOASSETS_NEUTRAL_OPERATOR_API_SCOPE}" }
+      { "PathPrefix": "/api/v/neutral-operator/", "Scope": "${GEOASSETS_NEUTRAL_OPERATOR_API_SCOPE}" },
+      { "PathPrefix": "/api/ip-billing/", "Scope": "${GEOASSETS_IPBILLING_API_SCOPE}" }
     ]
   },
 

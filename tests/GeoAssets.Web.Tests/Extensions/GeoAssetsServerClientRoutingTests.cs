@@ -179,7 +179,7 @@ public sealed class GeoAssetsServerClientRoutingTests
     }
 
     [Fact]
-    public void TheShippedWebSettings_ListTheNeutralOperatorRoute_WithABlankScope_SoNothingChanges()
+    public void TheShippedWebSettings_ListTheVerticalRoutes_WithBlankScopes_SoNothingChanges()
     {
         var path = Path.Combine(RepositoryRoot(), "apps", "GeoAssets.Web", "wwwroot", "appsettings.json");
         using var stream = File.OpenRead(path);
@@ -189,9 +189,9 @@ public sealed class GeoAssetsServerClientRoutingTests
 
         routes.HasRouteScopes.Should().BeFalse();
         routes.DefaultScope.Should().NotBeNullOrWhiteSpace();
-        var entry = configuration.GetSection("GeoAssetsServer:RouteScopes").GetChildren().Should().ContainSingle().Subject;
-        entry["PathPrefix"].Should().Be("/api/v/neutral-operator/");
-        entry["Scope"].Should().BeNullOrWhiteSpace();
+        var entries = configuration.GetSection("GeoAssetsServer:RouteScopes").GetChildren().ToList();
+        entries.Select(e => e["PathPrefix"]).Should().Equal("/api/v/neutral-operator/", "/api/ip-billing/");
+        entries.Should().OnlyContain(e => string.IsNullOrWhiteSpace(e["Scope"]));
     }
 
     [Fact]
