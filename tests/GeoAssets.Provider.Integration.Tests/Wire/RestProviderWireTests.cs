@@ -13,10 +13,10 @@ namespace GeoAssets.Provider.Integration.Tests.Wire;
 /// <summary>
 /// XD01-529 — the REST provider (<c>rest</c> plugin) over the wire, against a WireMock GeoAssets server: what it requests
 /// (the kernel's catalog and styling, a silo's styling and <c>write-access</c> under <c>X-Tenant-Domain</c>, the viewport's
-/// <c>features/bounds</c> pages, a feature by id) and how each injected fault surfaces at its boundary. Characterisation:
-/// the assertions pin the behavior as implemented — see the report of XD01-529 for the faults the plugin contract says
-/// should be translated (<see cref="Core.Interfaces.IProviderPlugin.CreateAsync"/>: "throw InvalidOperationException with a
-/// user-friendly message") but surface raw.
+/// <c>features/bounds</c> pages, a feature by id) and how each injected fault surfaces at its boundary: a connect's and a
+/// viewport read's transport, timeout and parse failures as the <see cref="InvalidOperationException"/> the plugin contract
+/// asks for (<see cref="Core.Interfaces.IProviderPlugin.CreateAsync"/>), naming the server and the kind of failure, the raw
+/// exception its inner one (XD01-545); a caller's own cancellation as an <see cref="OperationCanceledException"/>.
 /// </summary>
 [Trait("Category", "Integration")]
 [Trait("SubCategory", "Providers")]
@@ -118,26 +118,28 @@ public sealed class RestProviderWireTests : IAsyncDisposable
 
     // ── Faults ────────────────────────────────────────────────────────────────
 
-    public static TheoryData<string, Type, HttpStatusCode?> ConnectFaults => new()
+    /// <summary>Each fault, the raw exception it raises on the wire, its status, and the kind of failure the translated
+    /// message names (XD01-545).</summary>
+    public static TheoryData<string, Type, HttpStatusCode?, string> Faults => new()
     {
-        { nameof(WireFault.TooManyRequests), typeof(HttpRequestException), HttpStatusCode.TooManyRequests },
-        { nameof(WireFault.BadGateway), typeof(HttpRequestException), HttpStatusCode.BadGateway },
-        { nameof(WireFault.GatewayTimeout), typeof(HttpRequestException), HttpStatusCode.GatewayTimeout },
-        { nameof(WireFault.SlowPastTimeout), typeof(TaskCanceledException), null },
-        { nameof(WireFault.ConnectionReset), typeof(HttpRequestException), null },
-        { nameof(WireFault.TruncatedResponse), typeof(JsonException), null },
-        { nameof(WireFault.MalformedBody), typeof(JsonException), null },
-        { nameof(WireFault.WrongContentType), typeof(JsonException), null },
+        { nameof(WireFault.TooManyRequests), typeof(HttpRequestException), HttpStatusCode.TooManyRequests, "rate-limited (HTTP 429)" },
+        { nameof(WireFault.BadGateway), typeof(HttpRequestException), HttpStatusCode.BadGateway, "unavailable (HTTP 502)" },
+        { nameof(WireFault.GatewayTimeout), typeof(HttpRequestException), HttpStatusCode.GatewayTimeout, "timed out (HTTP 504)" },
+        { nameof(WireFault.SlowPastTimeout), typeof(TaskCanceledException), null, "timed out" },
+        { nameof(WireFault.ConnectionReset), typeof(HttpRequestException), null, "unavailable" },
+        { nameof(WireFault.TruncatedResponse), typeof(JsonException), null, "invalid response" },
+        { nameof(WireFault.MalformedBody), typeof(JsonException), null, "invalid response" },
+        { nameof(WireFault.WrongContentType), typeof(JsonException), null, "invalid response" },
     };
 
     /// <summary>
-    /// The connect (<c>rest</c> plugin's <c>CreateAsync</c>): any fault on the catalog read fails it with the raw transport
-    /// or parser exception — not the <see cref="InvalidOperationException"/> the plugin contract asks for — once, with no
-    /// retry (a 429's <c>Retry-After</c> is not honoured). XD01-529 defect report: untranslated plugin failures.
+    /// The connect (<c>rest</c> plugin's <c>CreateAsync</c>): any fault on the catalog read fails it with an
+    /// <see cref="InvalidOperationException"/> naming the server and the kind of failure, the raw transport or parser
+    /// exception its inner one (XD01-545) — once, with no retry (a 429's <c>Retry-After</c> is not honoured).
     /// </summary>
     [Theory]
-    [MemberData(nameof(ConnectFaults))]
-    public async Task AFaultOnTheCatalogRead_FailsTheConnect_WithTheRawException_AndNoRetry(string faultName, Type expected, HttpStatusCode? status)
+    [MemberData(nameof(Faults))]
+    public async Task AFaultOnTheCatalogRead_FailsTheConnect_Translated_AndNoRetry(string faultName, Type inner, HttpStatusCode? status, string kind)
     {
         var fault = Enum.Parse<WireFault>(faultName);
         _host.UseClientTimeoutFor(fault);
@@ -146,12 +148,23 @@ public sealed class RestProviderWireTests : IAsyncDisposable
 
         var connect = () => _host.ConnectRestAsync(_wire.ApiBase);
 
-        var thrown = (await connect.Should().ThrowAsync<Exception>()).Which;
-        thrown.Should().BeAssignableTo(expected);
-        (thrown as HttpRequestException)?.StatusCode.Should().Be(status);
-        if (fault == WireFault.SlowPastTimeout)
-            thrown.InnerException.Should().BeOfType<TimeoutException>("the client's own timeout, not a caller's cancellation");
+        var thrown = (await connect.Should().ThrowAsync<InvalidOperationException>()).Which;
+        AssertTranslated(thrown, "Could not connect to the GeoAssets server at " + _wire.ApiBase, kind, inner, status, fault);
         (await WireStubs.CountSentAsync(() => _wire.Sent("GET", "/features"))).Should().Be(1, "the provider never retries");
+    }
+
+    /// <summary>A caller cancelling its connect while the catalog read is in flight: an <see cref="OperationCanceledException"/>,
+    /// never translated (XD01-545).</summary>
+    [Fact]
+    public async Task ACallerCancellingTheConnect_SurfacesAsACancellation_NotTranslated()
+    {
+        _wire.Inject(WireFault.SlowPastTimeout, RestWireServer.Get("/features"), "unused", "[]");
+        using var caller = new CancellationTokenSource(TimeSpan.FromMilliseconds(300));
+
+        var connect = () => _host.ConnectRestAsync(_wire.ApiBase, ct: caller.Token);
+
+        await connect.Should().ThrowAsync<OperationCanceledException>();
+        caller.IsCancellationRequested.Should().BeTrue();
     }
 
     public static TheoryData<string> AllFaults => new(Enum.GetNames<WireFault>());
@@ -190,22 +203,12 @@ public sealed class RestProviderWireTests : IAsyncDisposable
         (await WireStubs.CountSentAsync(() => _wire.Sent("GET", "/features/p1"))).Should().Be(1);
     }
 
-    public static TheoryData<string, Type> ViewportFaults => new()
-    {
-        { nameof(WireFault.TooManyRequests), typeof(HttpRequestException) },
-        { nameof(WireFault.BadGateway), typeof(HttpRequestException) },
-        { nameof(WireFault.GatewayTimeout), typeof(HttpRequestException) },
-        { nameof(WireFault.SlowPastTimeout), typeof(TaskCanceledException) },
-        { nameof(WireFault.ConnectionReset), typeof(HttpRequestException) },
-        { nameof(WireFault.TruncatedResponse), typeof(JsonException) },
-        { nameof(WireFault.MalformedBody), typeof(JsonException) },
-        { nameof(WireFault.WrongContentType), typeof(JsonException) },
-    };
-
-    /// <summary>A viewport page (<c>GetInBoundsJsonAsync</c>): any fault throws the raw exception to the map's viewport pass.</summary>
+    /// <summary>A viewport page (<c>GetInBoundsJsonAsync</c>): any fault is an <see cref="InvalidOperationException"/>
+    /// naming the server and the kind of failure, the raw exception its inner one (XD01-545) — what the map's viewport pass
+    /// logs and skips.</summary>
     [Theory]
-    [MemberData(nameof(ViewportFaults))]
-    public async Task AFaultOnAViewportPage_ThrowsTheRawException(string faultName, Type expected)
+    [MemberData(nameof(Faults))]
+    public async Task AFaultOnAViewportPage_IsTranslated(string faultName, Type inner, HttpStatusCode? status, string kind)
     {
         var fault = Enum.Parse<WireFault>(faultName);
         _host.UseClientTimeoutFor(fault);
@@ -215,19 +218,69 @@ public sealed class RestProviderWireTests : IAsyncDisposable
 
         var read = () => provider.GetInBoundsJsonAsync(new ViewportQuery(new BoundingBox(-39, -13, -38, -12), 14));
 
-        (await read.Should().ThrowAsync<Exception>()).Which.Should().BeAssignableTo(expected);
+        var thrown = (await read.Should().ThrowAsync<InvalidOperationException>()).Which;
+        AssertTranslated(thrown, "Could not load the features in view from the GeoAssets server at " + _wire.ApiBase, kind, inner, status, fault);
         (await WireStubs.CountSentAsync(() => _wire.Sent("GET", "/features/bounds"))).Should().Be(1);
     }
 
+    public static TheoryData<string, Type, HttpStatusCode?, string> TransportFaults => new()
+    {
+        { nameof(WireFault.TooManyRequests), typeof(HttpRequestException), HttpStatusCode.TooManyRequests, "rate-limited (HTTP 429)" },
+        { nameof(WireFault.BadGateway), typeof(HttpRequestException), HttpStatusCode.BadGateway, "unavailable (HTTP 502)" },
+        { nameof(WireFault.GatewayTimeout), typeof(HttpRequestException), HttpStatusCode.GatewayTimeout, "timed out (HTTP 504)" },
+        { nameof(WireFault.SlowPastTimeout), typeof(TaskCanceledException), null, "timed out" },
+        { nameof(WireFault.ConnectionReset), typeof(HttpRequestException), null, "unavailable" },
+    };
+
+    /// <summary>The raw viewport read the map prefers (<c>GetInBoundsRawJsonChunksAsync</c>): a transport or timeout fault is
+    /// translated the same way (XD01-545); its body is handed on unread, so it has no parse failure of its own.</summary>
+    [Theory]
+    [MemberData(nameof(TransportFaults))]
+    public async Task AFaultOnARawViewportChunk_IsTranslated(string faultName, Type inner, HttpStatusCode? status, string kind)
+    {
+        var fault = Enum.Parse<WireFault>(faultName);
+        _host.UseClientTimeoutFor(fault);
+        _wire.Inject(fault, RestWireServer.Get("/features/bounds"), $"GET {RestWireServer.ApiPath}/features/bounds",
+            JsonSerializer.Serialize(new[] { RestWireServer.Pole("p1", "Pole 1") }, Core.Services.GeoJsonSerializer.Options));
+        using var provider = await _host.ConnectRestAsync(_wire.ApiBase);
+
+        var read = async () =>
+        {
+            await foreach (var _ in provider.GetInBoundsRawJsonChunksAsync(new ViewportQuery(new BoundingBox(-39, -13, -38, -12), 14)))
+            {
+            }
+        };
+
+        var thrown = (await read.Should().ThrowAsync<InvalidOperationException>()).Which;
+        AssertTranslated(thrown, "Could not load the features in view from the GeoAssets server at " + _wire.ApiBase, kind, inner, status, fault);
+    }
+
+    /// <summary>A caller (the map superseding its pass) cancelling a viewport read in flight: an
+    /// <see cref="OperationCanceledException"/>, never translated (XD01-545).</summary>
     [Fact]
-    public async Task AViewportPageThatIsNotAnArray_IsRefusedAsInvalidData()
+    public async Task ACallerCancellingAViewportRead_SurfacesAsACancellation_NotTranslated()
+    {
+        _wire.Inject(WireFault.SlowPastTimeout, RestWireServer.Get("/features/bounds"), "unused", "[]");
+        using var provider = await _host.ConnectRestAsync(_wire.ApiBase);
+        using var caller = new CancellationTokenSource(TimeSpan.FromMilliseconds(300));
+
+        var read = () => provider.GetInBoundsJsonAsync(new ViewportQuery(new BoundingBox(-39, -13, -38, -12), 14), caller.Token);
+
+        await read.Should().ThrowAsync<OperationCanceledException>();
+        caller.IsCancellationRequested.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task AViewportPageThatIsNotAnArray_IsRefusedAsAnInvalidResponse()
     {
         _wire.On(RestWireServer.Get("/features/bounds"), WireStubs.RawJson("""{"type":"FeatureCollection","features":[]}"""));
         using var provider = await _host.ConnectRestAsync(_wire.ApiBase);
 
         var read = () => provider.GetInBoundsJsonAsync(new ViewportQuery(new BoundingBox(-39, -13, -38, -12)));
 
-        await read.Should().ThrowAsync<InvalidDataException>();
+        var thrown = (await read.Should().ThrowAsync<InvalidOperationException>()).Which;
+        thrown.Message.Should().Contain("invalid response");
+        thrown.InnerException.Should().BeOfType<InvalidDataException>();
     }
 
     /// <summary>The raw read the map prefers hands the body on unchecked: a 200 HTML page reaches the map's script as is.</summary>
@@ -240,5 +293,15 @@ public sealed class RestProviderWireTests : IAsyncDisposable
         var raw = await provider.GetInBoundsRawJsonAsync(-39, -13, -38, -12);
 
         raw.Should().Be(WireStubs.HtmlErrorPage);
+    }
+
+    private static void AssertTranslated(InvalidOperationException thrown, string subject, string kind, Type inner, HttpStatusCode? status, WireFault fault)
+    {
+        thrown.Should().BeOfType<InvalidOperationException>();
+        thrown.Message.Should().StartWith(subject).And.Contain(": " + kind);
+        thrown.InnerException.Should().BeAssignableTo(inner);
+        (thrown.InnerException as HttpRequestException)?.StatusCode.Should().Be(status);
+        if (fault == WireFault.SlowPastTimeout)
+            thrown.InnerException!.InnerException.Should().BeOfType<TimeoutException>("the client's own timeout, not a caller's cancellation");
     }
 }

@@ -6,6 +6,7 @@ using GeoAssets.Core.Providers;
 using GeoAssets.Core.Rendering;
 using GeoAssets.Core.Services;
 using GeoAssets.Shared.Services.Rendering;
+using GeoAssets.Shared.Tests.Services.OrderTargets;
 using Microsoft.Extensions.Time.Testing;
 using Xunit;
 
@@ -24,11 +25,13 @@ public sealed class MapViewportRendererTests
 
     private readonly LayerRecordingMapInterop _map = new();
     private readonly FakeTimeProvider _clock = new();
+    private readonly CountingLogger<MapViewportRenderer> _log = new();
 
     private MapViewportRenderer Sut() => new(
         _map,
         new ProviderMapLayerRendererChain([new WmsMapLayerRenderer(_map), new VectorFeatureMapLayerRenderer(_map, new FeatureRenderPipeline())]),
-        _clock);
+        _clock,
+        _log);
 
     private static MapLayerRenderRequest Request(IAssetProvider provider) =>
         MapLayerRenderRequest.For(Div, new ProviderEntry { Name = "Entry", Provider = provider });
@@ -128,6 +131,28 @@ public sealed class MapViewportRendererTests
         _map.JsonBatches.SelectMany(b => b.Features).Select(f => f.GetProperty("id").GetString())
             .Should().Equal(["fresh"], "the older pass's late result is never drawn");
         _map.ViewportPasses.Should().Equal(("begin", Div, 1), ("begin", Div, 2), ("end", Div, 2));
+    }
+
+    /// <summary>XD01-545: a provider's read failure (its <see cref="InvalidOperationException"/>, e.g. a server that is
+    /// unavailable) is logged, the other entries are still drawn, and the pass does not end — the failed entry keeps what it
+    /// last drew — instead of the exception escaping the viewport pass.</summary>
+    [Fact]
+    public async Task AnEntryWhoseReadFails_IsLoggedAndSkipped_TheOthersDraw_AndThePassRemovesNothing()
+    {
+        var failing = new FakeLayerProvider
+        {
+            WhileFetchingJson = () => Task.FromException(new InvalidOperationException("Could not load the features in view: unavailable (HTTP 502).")),
+        };
+        var healthy = new FakeLayerProvider { Json = Elements("""[{"id":"fresh"}]""") };
+        using var sut = Sut();
+
+        var outcome = await sut.RenderNowAsync(Div, Viewport, () => [Request(failing), Request(healthy)]);
+
+        outcome.Should().NotBeNull();
+        outcome!.Value.Count.Should().Be(1);
+        _map.JsonBatches.SelectMany(b => b.Features).Select(f => f.GetProperty("id").GetString()).Should().Equal(["fresh"]);
+        _map.ViewportPasses.Should().Equal([("begin", Div, 1)], "a pass an entry failed in removes nothing");
+        _log.Warnings.Should().Be(1);
     }
 
     [Fact]

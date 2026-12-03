@@ -39,18 +39,22 @@ internal sealed class ProviderHost : IDisposable
     public IProviderPlugin Plugin(string id) =>
         _services.GetServices<IProviderPlugin>().Single(p => string.Equals(p.Id, id, StringComparison.Ordinal));
 
-    public Task<IAssetProvider> ConnectAsync(string pluginId, params (string Key, string Value)[] values)
+    public Task<IAssetProvider> ConnectAsync(string pluginId, params (string Key, string Value)[] values) =>
+        ConnectAsync(pluginId, CancellationToken.None, values);
+
+    /// <summary>Connects as the caller of <paramref name="ct"/> (XD01-545: its cancellation stays one).</summary>
+    public Task<IAssetProvider> ConnectAsync(string pluginId, CancellationToken ct, params (string Key, string Value)[] values)
     {
         var config = new ProviderConfig();
         foreach (var (key, value) in values)
             config.Set(key, value);
-        return Plugin(pluginId).CreateAsync(config, _services);
+        return Plugin(pluginId).CreateAsync(config, _services, ct);
     }
 
     /// <summary>A REST entry on <paramref name="apiBase"/> (e.g. <c>http://127.0.0.1:1234/api/geoassets</c>), of the silo
     /// <paramref name="tenantDomain"/> when one is named.</summary>
-    public async Task<RestAssetProvider> ConnectRestAsync(string apiBase, string? tenantDomain = null) =>
-        (RestAssetProvider)await ConnectAsync("rest", ("url", apiBase), ("tenantDomain", tenantDomain ?? string.Empty));
+    public async Task<RestAssetProvider> ConnectRestAsync(string apiBase, string? tenantDomain = null, CancellationToken ct = default) =>
+        (RestAssetProvider)await ConnectAsync("rest", ct, ("url", apiBase), ("tenantDomain", tenantDomain ?? string.Empty));
 
     public void Dispose() => _services.Dispose();
 }

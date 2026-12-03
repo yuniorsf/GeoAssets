@@ -52,7 +52,7 @@ public partial class MapContainer
     /// older one (XD01-170 finding #2), aborting its fetches so its stale result is never drawn.</summary>
     private MapViewportRenderer? _viewportRenderer;
 
-    private MapViewportRenderer Viewports => _viewportRenderer ??= new MapViewportRenderer(MapInterop, Renderers, TimeProvider);
+    private MapViewportRenderer Viewports => _viewportRenderer ??= new MapViewportRenderer(MapInterop, Renderers, TimeProvider, Logger);
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {

@@ -152,12 +152,20 @@ public sealed partial class RestAssetProvider : IAssetProvider, ISyncProvider, I
     /// <summary>
     /// Fetches only features within the viewport from the server,
     /// enabling the server to filter via PostGIS rather than loading the full dataset.
+    /// A failure of the server or the wire is an <see cref="InvalidOperationException"/> (XD01-545).
     /// </summary>
     public async Task<IReadOnlyList<GeoFeature>> GetInBoundsAsync(
         double minLon, double minLat, double maxLon, double maxLat)
     {
         var url = BoundsUrl(new ViewportQuery(new BoundingBox(minLon, minLat, maxLon, maxLat)));
-        return await _http.GetFromJsonAsync<GeoFeature[]>(url, _opts).ConfigureAwait(false) ?? [];
+        try
+        {
+            return await _http.GetFromJsonAsync<GeoFeature[]>(url, _opts).ConfigureAwait(false) ?? [];
+        }
+        catch (Exception ex) when (RestProviderFailure.IsTranslatable(ex, CancellationToken.None))
+        {
+            throw RestProviderFailure.OfViewport(_http.BaseAddress, ex);
+        }
     }
 
     /// <summary>
@@ -181,11 +189,20 @@ public sealed partial class RestAssetProvider : IAssetProvider, ISyncProvider, I
         return viewport.Zoom is { } zoom ? string.Create(CultureInfo.InvariantCulture, $"{url}&zoom={zoom}") : url;
     }
 
+    /// <summary>A viewport page's body, unread; a failure of the server or the wire is an
+    /// <see cref="InvalidOperationException"/>, a cancellation of <paramref name="ct"/> stays one (XD01-545).</summary>
     private async Task<string?> FetchRawJsonAsync(ViewportQuery viewport, CancellationToken ct)
     {
-        using var response = await _http.GetAsync(new Uri(BoundsUrl(viewport), UriKind.RelativeOrAbsolute), ct).ConfigureAwait(false);
-        response.EnsureSuccessStatusCode();
-        return await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+        try
+        {
+            using var response = await _http.GetAsync(new Uri(BoundsUrl(viewport), UriKind.RelativeOrAbsolute), ct).ConfigureAwait(false);
+            response.EnsureSuccessStatusCode();
+            return await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (RestProviderFailure.IsTranslatable(ex, ct))
+        {
+            throw RestProviderFailure.OfViewport(_http.BaseAddress, ex);
+        }
     }
 
     /// <summary>
@@ -274,18 +291,27 @@ public sealed partial class RestAssetProvider : IAssetProvider, ISyncProvider, I
 
     /// <summary>
     /// <see cref="GetInBoundsJsonAsync(double, double, double, double)"/> for a map viewport (XD01-429): the request
-    /// carries the viewport's zoom, and cancelling <paramref name="ct"/> aborts it mid-flight.
+    /// carries the viewport's zoom, and cancelling <paramref name="ct"/> aborts it mid-flight — an
+    /// <see cref="OperationCanceledException"/>, while any failure of the server or the wire (rate-limited, unavailable,
+    /// timed out, not a JSON array) is an <see cref="InvalidOperationException"/> naming it (XD01-545).
     /// </summary>
     public async Task<IReadOnlyList<JsonElement>> GetInBoundsJsonAsync(ViewportQuery viewport, CancellationToken ct = default)
     {
-        using var response = await _http.GetAsync(new Uri(BoundsUrl(viewport), UriKind.RelativeOrAbsolute), ct).ConfigureAwait(false);
-        response.EnsureSuccessStatusCode();
-        var stream = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
-        using var doc = await JsonDocument.ParseAsync(stream, cancellationToken: ct).ConfigureAwait(false);
-        if (doc.RootElement.ValueKind != JsonValueKind.Array)
-            throw new InvalidDataException("Expected JSON array from server");
-        // Clone each element so they own their own memory and survive the document disposal.
-        return [.. doc.RootElement.EnumerateArray().Select(e => e.Clone())];
+        try
+        {
+            using var response = await _http.GetAsync(new Uri(BoundsUrl(viewport), UriKind.RelativeOrAbsolute), ct).ConfigureAwait(false);
+            response.EnsureSuccessStatusCode();
+            var stream = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
+            using var doc = await JsonDocument.ParseAsync(stream, cancellationToken: ct).ConfigureAwait(false);
+            if (doc.RootElement.ValueKind != JsonValueKind.Array)
+                throw new InvalidDataException("Expected JSON array from server");
+            // Clone each element so they own their own memory and survive the document disposal.
+            return [.. doc.RootElement.EnumerateArray().Select(e => e.Clone())];
+        }
+        catch (Exception ex) when (RestProviderFailure.IsTranslatable(ex, ct))
+        {
+            throw RestProviderFailure.OfViewport(_http.BaseAddress, ex);
+        }
         // Alternatively, we could use GetFromJsonAsync<JsonElement[]>(url) to get an array directly,
         // but that would require buffering the entire response in memory as a string first,
         // which is less efficient for large datasets.

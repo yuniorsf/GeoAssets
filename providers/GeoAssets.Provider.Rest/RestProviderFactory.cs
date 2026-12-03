@@ -37,6 +37,9 @@ public sealed class RestProviderFactory
     /// <see cref="CreateAsync(string, CancellationToken)"/>.
     /// </summary>
     /// <exception cref="ArgumentException">The domain is not a host name (<see cref="TenantDomain.IsValid"/>).</exception>
+    /// <exception cref="InvalidOperationException">The server is rate-limited, unavailable or timed out, or answered
+    /// something that is not the JSON expected (XD01-545) — the original exception its inner one.</exception>
+    /// <exception cref="OperationCanceledException"><paramref name="ct"/> was cancelled.</exception>
     public async Task<IAssetProvider> CreateAsync(string connectionString, string? tenantDomain, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(connectionString);
@@ -45,7 +48,14 @@ public sealed class RestProviderFactory
 
         var client   = BuildClient(connectionString, tenantDomain);
         var provider = new RestAssetProvider(client, tenantDomain);
-        await provider.InitializeAsync(ct).ConfigureAwait(false);
+        try
+        {
+            await provider.InitializeAsync(ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (RestProviderFailure.IsTranslatable(ex, ct))
+        {
+            throw RestProviderFailure.OfConnect(client.BaseAddress, ex);
+        }
         return provider;
     }
 

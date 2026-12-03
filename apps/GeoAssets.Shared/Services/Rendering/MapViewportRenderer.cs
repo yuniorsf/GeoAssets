@@ -1,5 +1,6 @@
 using GeoAssets.Core.Rendering;
 using GeoAssets.Shared.Interfaces;
+using Microsoft.Extensions.Logging;
 
 namespace GeoAssets.Shared.Services.Rendering;
 
@@ -10,13 +11,16 @@ namespace GeoAssets.Shared.Services.Rendering;
 /// past every edge of the view and carries its zoom. The pass diffs instead of clearing the map
 /// (<see cref="IMapInterop.BeginViewportRenderAsync"/> … <see cref="IMapInterop.EndViewportRenderAsync"/>): what it
 /// draws again keeps or replaces its layer, and only what it no longer draws is removed — and only when it completes,
-/// so a superseded pass removes nothing.
+/// so a superseded pass removes nothing. An entry whose read fails (its provider's <see cref="InvalidOperationException"/>
+/// — a server rate-limited, unavailable or timed out, or an invalid answer, XD01-545) is logged and skipped: the other
+/// entries are still drawn, and the pass removes nothing either, so the failed entry keeps what it last drew.
 /// <para>One per map, owned by its <c>MapContainer</c>. Not thread-safe — renderer context only.</para>
 /// </summary>
-public sealed class MapViewportRenderer(
+public sealed partial class MapViewportRenderer(
     IMapInterop mapInterop,
     ProviderMapLayerRendererChain renderers,
-    TimeProvider timeProvider) : IDisposable
+    TimeProvider timeProvider,
+    ILogger logger) : IDisposable
 {
     /// <summary>How long the view must stay put before its features are fetched: a zoom's <c>zoomend</c> and
     /// <c>moveend</c>, or a quick run of pans, become one fetch.</summary>
@@ -77,15 +81,24 @@ public sealed class MapViewportRenderer(
             var generation = await mapInterop.BeginViewportRenderAsync(divId);
 
             var count = 0;
+            var failed = false;
             foreach (var request in requests().ToList())
             {
                 ct.ThrowIfCancellationRequested();
                 if (renderers.Resolve(request.Entry.Provider) is not { } renderer) continue;
-                count += await renderer.RenderViewportAsync(request, fetched, ct);
+                try
+                {
+                    count += await renderer.RenderViewportAsync(request, fetched, ct);
+                }
+                catch (InvalidOperationException ex)
+                {
+                    LogEntryFailed(logger, request.Entry.Name, ex);
+                    failed = true;
+                }
             }
 
             ct.ThrowIfCancellationRequested();
-            await mapInterop.EndViewportRenderAsync(divId, generation);
+            if (!failed) await mapInterop.EndViewportRenderAsync(divId, generation);
             return new ViewportRenderOutcome(count, timeProvider.GetElapsedTime(started));
         }
         catch (OperationCanceledException)
@@ -101,4 +114,7 @@ public sealed class MapViewportRenderer(
             }
         }
     }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The features in view of '{Entry}' could not be loaded; it keeps what it last drew")]
+    private static partial void LogEntryFailed(ILogger logger, string entry, Exception ex);
 }
