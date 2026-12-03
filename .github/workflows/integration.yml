@@ -1,0 +1,379 @@
+# Stage 2 — Integration, E2E & Perf (XD01-535; docs/testing/integration-testing-strategy.md §6).
+#
+# Opt-in and configurable, so the fast Stage 1 (dotnet.yml) stays the only check on every push:
+#   - workflow_dispatch: pick a `suite` and whether the E2E stack exports to grafana/otel-lgtm (`enable_otel`);
+#   - schedule: nightly, every suite, on develop (scheduled runs start from the default branch's copy of this file, so
+#     the jobs check out develop explicitly);
+#   - pull_request to develop: only with the label `run-integration` or the repository variable
+#     ENABLE_CI_INTEGRATION=true — otherwise every job is skipped.
+#
+# Jobs run on ubuntu-latest (amd64: the postgis and oidc-server-mock images are amd64-only and run natively there). The
+# .NET jobs build in Debug, not Release: the integration suites need binaries, not the Release gate (that is Stage 1's),
+# and a Debug build does not depend on the Release solution-configuration gap of XD01-542.
+name: Integration, E2E & Perf (Stage 2)
+
+on:
+  workflow_dispatch:
+    inputs:
+      suite:
+        description: Suite to run
+        type: choice
+        default: all
+        options:
+          - all
+          - postgres
+          - messaging
+          - gateway
+          - providers
+          - serviceorder
+          - observability
+          - contracts
+          - e2e
+          - perf
+      enable_otel:
+        description: Start grafana/otel-lgtm with the E2E stack and export every host's OTLP to it (--observability)
+        type: boolean
+        default: false
+  schedule:
+    # 02:30 UTC nightly.
+    - cron: '30 2 * * *'
+  pull_request:
+    branches: [develop]
+    types: [opened, synchronize, reopened, labeled]
+
+concurrency:
+  # One run per tested ref (the nightly tests develop, though its github.ref is the default branch). Adding an unrelated
+  # label to a PR gets a group of its own, so it never cancels a running run.
+  group: ${{ github.workflow }}-${{ github.event_name == 'schedule' && 'refs/heads/develop' || github.ref }}${{ (github.event.action == 'labeled' && github.event.label.name != 'run-integration') && format('-{0}', github.run_id) || '' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+  DOTNET_NOLOGO: '1'
+  DOTNET_SKIP_FIRST_TIME_EXPERIENCE: '1'
+  # Scheduled runs check out develop; the other events their own ref ('' = actions/checkout's default).
+  CHECKOUT_REF: ${{ github.event_name == 'schedule' && 'develop' || '' }}
+
+jobs:
+  plan:
+    name: Plan
+    # Pull requests run only with the `run-integration` label or ENABLE_CI_INTEGRATION=true; a `labeled` event runs only
+    # for that label (any other label leaves the PR's previous run alone).
+    if: >-
+      github.event_name != 'pull_request' ||
+      (github.event.action == 'labeled' && github.event.label.name == 'run-integration') ||
+      (github.event.action != 'labeled' &&
+        (contains(github.event.pull_request.labels.*.name, 'run-integration') || vars.ENABLE_CI_INTEGRATION == 'true'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      level_a: ${{ steps.plan.outputs.level_a }}
+      providers_linux: ${{ steps.plan.outputs.providers_linux }}
+      e2e: ${{ steps.plan.outputs.e2e }}
+      perf: ${{ steps.plan.outputs.perf }}
+      otel: ${{ steps.plan.outputs.otel }}
+    steps:
+      - name: Select the suites
+        id: plan
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_SUITE: ${{ inputs.suite }}
+          INPUT_OTEL: ${{ inputs.enable_otel }}
+        run: |
+          suite=all
+          otel=false
+          if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
+            suite="${INPUT_SUITE:-all}"
+            [[ "$INPUT_OTEL" == "true" ]] && otel=true
+          fi
+          level_a='[]'; providers_linux=false; e2e=false; perf=false
+          case "$suite" in
+            all)
+              level_a='["postgres","messaging","gateway","providers","serviceorder","observability","contracts"]'
+              providers_linux=true; e2e=true; perf=true ;;
+            providers) level_a='["providers"]'; providers_linux=true ;;
+            postgres|messaging|gateway|serviceorder|observability|contracts) level_a="[\"$suite\"]" ;;
+            e2e) e2e=true ;;
+            perf) perf=true ;;
+            *) echo "::error::Unknown suite '$suite'"; exit 2 ;;
+          esac
+          {
+            echo "level_a=$level_a"
+            echo "providers_linux=$providers_linux"
+            echo "e2e=$e2e"
+            echo "perf=$perf"
+            echo "otel=$otel"
+          } >> "$GITHUB_OUTPUT"
+          {
+            echo "### Stage 2 plan ($EVENT_NAME)"
+            echo ""
+            echo "| Suite | Level A (test-integration.sh) | Providers Linux | E2E | Perf | OTel |"
+            echo "|---|---|---|---|---|---|"
+            echo "| \`$suite\` | \`$level_a\` | $providers_linux | $e2e | $perf | $otel |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  level-a:
+    name: Level A — ${{ matrix.suite }}
+    needs: plan
+    if: needs.plan.outputs.level_a != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    permissions:
+      contents: read
+      checks: write
+      pull-requests: read
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: ${{ fromJSON(needs.plan.outputs.level_a) }}
+    env:
+      # CI is cold and ephemeral: no reused Testcontainers (docs §5).
+      GEOASSETS_TESTCONTAINERS_REUSE: 'false'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.CHECKOUT_REF }}
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.x'
+
+      - name: Cache NuGet packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('**/*.csproj', '**/Directory.Build.props', '**/Directory.Build.targets', 'build/**/*.targets', 'global.json') }}
+          restore-keys: nuget-${{ runner.os }}-
+
+      # GeoAssets.sln holds GeoAssets.MAUI (net10.0-android on Linux), as in Stage 1.
+      - name: Install MAUI Android workload
+        run: dotnet workload install maui-android
+
+      - name: Build the solution once (Debug)
+        run: dotnet build GeoAssets.sln
+
+      - name: Run the suite (scripts/test-integration.sh)
+        env:
+          SUITE: ${{ matrix.suite }}
+        run: scripts/test-integration.sh "$SUITE" --no-build
+
+      - name: Publish test results
+        uses: dorny/test-reporter@v1
+        if: always()
+        with:
+          name: Integration — ${{ matrix.suite }}
+          path: TestResults/integration/**/*.trx
+          reporter: dotnet-trx
+          fail-on-error: true
+          fail-on-empty: false
+
+      - name: Upload TRX results
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: trx-level-a-${{ matrix.suite }}
+          path: TestResults/integration/**/*.trx
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Remove leftover Testcontainers
+        if: always()
+        run: |
+          docker ps -aq --filter label=org.testcontainers=true | xargs -r docker rm -fv
+
+  providers-linux:
+    name: Providers — Linux native check
+    needs: plan
+    if: needs.plan.outputs.providers_linux == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.CHECKOUT_REF }}
+
+      # The GDAL and Shapefile suites on the linux-x64 natives inside mcr.microsoft.com/dotnet/sdk:10.0 — the script form of
+      # LinuxNativeProviderChecksTests (part of the `providers` Level A suite too), failing on its own when only it breaks.
+      - name: Run scripts/test-providers-linux.sh
+        run: |
+          mkdir -p TestResults/providers-linux
+          set -o pipefail
+          scripts/test-providers-linux.sh 2>&1 | tee TestResults/providers-linux/providers-linux.log
+
+      - name: Upload the log
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: providers-linux-log
+          path: TestResults/providers-linux/
+          if-no-files-found: ignore
+          retention-days: 14
+
+  e2e:
+    name: E2E — Compose stack (smoke, orders, Playwright)
+    needs: plan
+    if: needs.plan.outputs.e2e == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      checks: write
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.CHECKOUT_REF }}
+
+      # Six .NET images plus PostGIS, Redpanda and the IdP: make room on the runner's disk (none of these is used here).
+      - name: Free disk space
+        run: sudo rm -rf /usr/local/lib/android /opt/ghc /usr/local/.ghcup /usr/share/swift
+
+      # The orders suite runs tests/GeoAssets.E2E.ServiceOrders (dotnet test) against the stack.
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.x'
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: tests/e2e/package-lock.json
+
+      - name: Cache Playwright browsers
+        id: playwright-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('tests/e2e/package-lock.json') }}
+
+      # tests/e2e/suites/playwright.sh installs Chromium itself (a no-op once cached); its system libraries come from here.
+      - name: Install Playwright Chromium and its system dependencies
+        working-directory: tests/e2e
+        env:
+          CACHE_HIT: ${{ steps.playwright-cache.outputs.cache-hit }}
+        run: |
+          npm ci --no-audit --no-fund --loglevel=error
+          if [[ "$CACHE_HIT" == "true" ]]; then
+            npx playwright install-deps chromium
+          else
+            npx playwright install --with-deps chromium
+          fi
+
+      - name: Run scripts/test-e2e.sh --suite all
+        env:
+          ENABLE_OTEL: ${{ needs.plan.outputs.otel }}
+        run: |
+          args=(--suite all)
+          if [[ "$ENABLE_OTEL" == "true" ]]; then args+=(--observability); fi
+          scripts/test-e2e.sh "${args[@]}"
+
+      - name: Publish test results
+        uses: dorny/test-reporter@v1
+        if: always()
+        with:
+          name: E2E — service orders
+          path: TestResults/e2e/**/*.trx
+          reporter: dotnet-trx
+          fail-on-error: true
+          fail-on-empty: false
+
+      - name: Upload TRX results
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: trx-e2e
+          path: TestResults/e2e/**/*.trx
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Upload the Playwright HTML report
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: e2e-playwright-report
+          path: TestResults/e2e/playwright-report/
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Upload the Playwright failure traces
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: e2e-playwright-traces
+          path: TestResults/e2e/test-results/
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Upload the stack logs and suite output
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: e2e-logs
+          path: |
+            TestResults/e2e/*.txt
+            TestResults/e2e/*.log
+            TestResults/e2e/logs/
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Tear down the test stack
+        if: always()
+        run: docker compose -p geoassets-test -f deploy/docker-compose.test.yaml --profile observability down -v --remove-orphans --timeout 20
+
+  perf:
+    name: Perf — k6
+    needs: plan
+    if: needs.plan.outputs.perf == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.CHECKOUT_REF }}
+
+      # scripts/test-perf.sh comes with XD01-534: until it is on the checked-out ref this job only says so.
+      - name: Look for scripts/test-perf.sh
+        id: probe
+        run: |
+          if [[ -f scripts/test-perf.sh ]]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            echo "::notice title=Perf skipped::scripts/test-perf.sh is not on this ref yet (XD01-534) — nothing to run."
+          fi
+
+      - name: Free disk space
+        if: steps.probe.outputs.present == 'true'
+        run: sudo rm -rf /usr/local/lib/android /opt/ghc /usr/local/.ghcup /usr/share/swift
+
+      - uses: grafana/setup-k6-action@v1
+        if: steps.probe.outputs.present == 'true'
+
+      - name: Run scripts/test-perf.sh
+        if: steps.probe.outputs.present == 'true'
+        run: bash scripts/test-perf.sh
+
+      - name: Upload the k6 summaries
+        uses: actions/upload-artifact@v4
+        if: always() && steps.probe.outputs.present == 'true'
+        with:
+          name: perf-k6-summaries
+          path: TestResults/perf/
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Upload the stack logs
+        uses: actions/upload-artifact@v4
+        if: always() && steps.probe.outputs.present == 'true'
+        with:
+          name: perf-stack-logs
+          path: TestResults/e2e/
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Tear down the test stack
+        if: always()
+        run: docker compose -p geoassets-test -f deploy/docker-compose.test.yaml --profile observability down -v --remove-orphans --timeout 20
