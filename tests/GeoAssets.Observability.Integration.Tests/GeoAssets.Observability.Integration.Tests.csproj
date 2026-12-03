@@ -1,0 +1,57 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- XD01-530: the hosts' real OpenTelemetry pipelines (AddGeoAssetsObservability) observed through in-memory exporters
+       (GeoAssets.Testing.Telemetry): W3C trace context across Gateway → NeutralOperator.Server → kernel, and the custom
+       metrics the dashboards and alert rules read. Every test is Category=Integration, SubCategory=Observability
+       (scripts/test-integration.sh observability). Tests run one at a time (AssemblyInfo.cs): hosts in one process share
+       the meters' names, so a parallel host would add to the counts a test asserts. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="coverlet.collector" Version="6.0.2">
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+      <PrivateAssets>all</PrivateAssets>
+    </PackageReference>
+    <PackageReference Include="FluentAssertions" Version="7.0.0" />
+    <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" Version="10.0.7" />
+    <PackageReference Include="Microsoft.AspNetCore.TestHost" Version="10.0.7" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.7" />
+    <PackageReference Include="SQLitePCLRaw.bundle_e_sqlite3" Version="2.1.12" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.12.0" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2">
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+      <PrivateAssets>all</PrivateAssets>
+    </PackageReference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\GeoAssets.Testing.Telemetry\GeoAssets.Testing.Telemetry.csproj" />
+    <ProjectReference Include="..\GeoAssets.Testing.Postgres\GeoAssets.Testing.Postgres.csproj" />
+    <ProjectReference Include="..\GeoAssets.Workflow.TestKit\GeoAssets.Workflow.TestKit.csproj" />
+    <!-- The gateway's entry point is its top-level Program, ambiguous next to the other hosts': reached through the alias. -->
+    <ProjectReference Include="..\..\apps\GeoAssets.Gateway\GeoAssets.Gateway.csproj" Aliases="GatewayHost" />
+    <ProjectReference Include="..\..\apps\GeoAssets.Server\GeoAssets.Server.csproj" />
+    <ProjectReference Include="..\..\apps\GeoAssets.NeutralOperator.Server\GeoAssets.NeutralOperator.Server.csproj" />
+    <ProjectReference Include="..\..\apps\GeoAssets.IpBilling.Server\GeoAssets.IpBilling.Server.csproj" />
+  </ItemGroup>
+
+  <!-- The NeutralOperator host's test stand-ins (caller tokens, the kernel it calls, the service-caller token), shared with its own
+       suite rather than forked — as GeoAssets.Gateway.Tests links them. -->
+  <ItemGroup>
+    <Compile Include="..\GeoAssets.NeutralOperator.Server.Tests\Support\BearerTokenAuthenticationHandler.cs" Link="Hosts\Support\BearerTokenAuthenticationHandler.cs" />
+    <Compile Include="..\GeoAssets.NeutralOperator.Server.Tests\Support\FakeKernel.cs" Link="Hosts\Support\FakeKernel.cs" />
+    <Compile Include="..\GeoAssets.NeutralOperator.Server.Tests\Support\FakeServiceAuthTokenProvider.cs" Link="Hosts\Support\FakeServiceAuthTokenProvider.cs" />
+    <Compile Include="..\GeoAssets.NeutralOperator.Server.Tests\Support\FixedTenantContext.cs" Link="Hosts\Support\FixedTenantContext.cs" />
+    <Compile Include="..\GeoAssets.NeutralOperator.Server.Tests\Support\KernelFault.cs" Link="Hosts\Support\KernelFault.cs" />
+    <Compile Include="..\GeoAssets.NeutralOperator.Server.Tests\Support\RecordedRequest.cs" Link="Hosts\Support\RecordedRequest.cs" />
+    <Compile Include="..\GeoAssets.NeutralOperator.Server.Tests\Support\TestIdentities.cs" Link="Hosts\Support\TestIdentities.cs" />
+    <Compile Include="..\GeoAssets.NeutralOperator.Server.Tests\Support\TestIdentity.cs" Link="Hosts\Support\TestIdentity.cs" />
+  </ItemGroup>
+
+</Project>
