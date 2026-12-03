@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- XD01-530: captures what a host's real OpenTelemetry pipeline (AddGeoAssetsObservability) exports — spans, metric
+       snapshots and the traceparent each request arrived with — through OpenTelemetry.Exporter.InMemory added next to the
+       host's own exporters (ConfigureOpenTelemetryTracerProvider/MeterProvider), never in place of them. A support library,
+       not a test project. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>false</IsTestProject>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Matches the hosts' OpenTelemetry core (OpenTelemetry.Extensions.Hosting 1.15.3). -->
+    <PackageReference Include="OpenTelemetry.Exporter.InMemory" Version="1.15.3" />
+    <PackageReference Include="OpenTelemetry.Extensions.Hosting" Version="1.15.3" />
+  </ItemGroup>
+
+</Project>
