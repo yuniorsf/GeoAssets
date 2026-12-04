@@ -89,4 +89,17 @@
            Text="GeoAssets.MAUI has .razor components but is not built with the Razor SDK (Sdk=&quot;Microsoft.NET.Sdk.Razor&quot;), so none of them would be compiled (XD01-571)." />
   </Target>
 
+  <!-- XD01-543: GeoAssets.NeutralOperator.Domain copies the license of its embedded watermark font (XD01-490) next to
+       the assembly. The iOS/Mac Catalyst bundlers place a copied file only by its PublishFolderType, can't infer one for
+       a .txt and warn (an error under /warnaserror) that it is left out of the app; the SDK drops that metadata from a
+       referenced project's items, so it is set here, where the bundle is made: the license goes into the bundle's
+       resources (Evidence/Fonts/). _ComputePublishLocation exists only in the Apple SDKs. -->
+  <Target Name="GeoAssetsBundleFontLicense" BeforeTargets="_ComputePublishLocation">
+    <ItemGroup>
+      <ResolvedFileToPublish Update="@(ResolvedFileToPublish)"
+                             PublishFolderType="Resource"
+                             Condition="'%(Filename)%(Extension)' == 'LICENSE-DejaVu.txt' And '%(ResolvedFileToPublish.PublishFolderType)' == ''" />
+    </ItemGroup>
+  </Target>
+
 </Project>
