@@ -53,6 +53,7 @@
     <Compile Include="..\GeoAssets.NeutralOperator.Server.Tests\Support\TestIdentities.cs" Link="Support\TestIdentities.cs" />
     <Compile Include="..\GeoAssets.NeutralOperator.Server.Tests\Support\BearerTokenAuthenticationHandler.cs" Link="Support\BearerTokenAuthenticationHandler.cs" />
     <Compile Include="..\GeoAssets.NeutralOperator.Server.Tests\Support\FakeServiceAuthTokenProvider.cs" Link="Support\FakeServiceAuthTokenProvider.cs" />
+    <Compile Include="..\GeoAssets.NeutralOperator.Server.Tests\Support\ClassDatabases.cs" Link="Support\ClassDatabases.cs" />
   </ItemGroup>
 
 </Project>

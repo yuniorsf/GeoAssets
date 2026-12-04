@@ -46,9 +46,15 @@ public sealed class PostgresAssetSpatialQueryTests(PostgresContainerFixture fixt
     {
         // The app-role test opens pooled connections as geoassets_app; drop them so no later test
         // class is handed one — same precaution as GeoEntityForceRowLevelSecurityTests.
-        NpgsqlConnection.ClearAllPools();
+        ConnectionPools.Clear(fixture.ConnectionString, AppRoleConnectionString);
         return Task.CompletedTask;
     }
+
+    private string AppRoleConnectionString => new NpgsqlConnectionStringBuilder(fixture.ConnectionString)
+    {
+        Username = AppRole,
+        Password = AppRolePassword,
+    }.ConnectionString;
 
     private async Task ClearAsync()
     {
@@ -355,11 +361,7 @@ public sealed class PostgresAssetSpatialQueryTests(PostgresContainerFixture fixt
         await using (var admin = new GeoAssetsDbContext(fixture.CreateOptions()))
             await admin.Database.ExecuteSqlRawAsync($"ALTER ROLE {AppRole} PASSWORD '{AppRolePassword}'");
 
-        var appRoleConnectionString = new NpgsqlConnectionStringBuilder(fixture.ConnectionString)
-        {
-            Username = AppRole,
-            Password = AppRolePassword,
-        }.ConnectionString;
+        var appRoleConnectionString = AppRoleConnectionString;
         var appRoleOptions = new DbContextOptionsBuilder<GeoAssetsDbContext>()
             .UseNpgsql(appRoleConnectionString, npgsql => npgsql.UseNetTopologySuite())
             .Options;

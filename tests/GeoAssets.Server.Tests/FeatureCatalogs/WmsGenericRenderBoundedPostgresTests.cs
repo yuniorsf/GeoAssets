@@ -29,7 +29,7 @@ namespace GeoAssets.Server.Tests.FeatureCatalogs;
 /// </summary>
 [Trait("Category", "Integration")]
 [Trait("SubCategory", "Postgres")]
-public sealed class WmsGenericRenderBoundedPostgresTests : IAsyncLifetime
+public sealed class WmsGenericRenderBoundedPostgresTests : IAsyncLifetime, IClassFixture<ClassDatabases<WmsGenericRenderBoundedPostgresTests>>
 {
     private const int Limit = 1_000;
     private const int Seeded = Limit + 500;
@@ -56,7 +56,7 @@ public sealed class WmsGenericRenderBoundedPostgresTests : IAsyncLifetime
             if (_seeded is { } seeded) return seeded;
 
             var org = Guid.NewGuid();
-            var connectionString = await OrganizationGrantsPostgres.CreateGeoAssetsDatabaseAsync();
+            var connectionString = await OrganizationGrantsPostgres.CreateGeoAssetsDatabaseAsync(ClassDatabases<WmsGenericRenderBoundedPostgresTests>.Databases);
             await using (var db = new GeoAssetsDbContext(Options(connectionString).Options))
                 await db.Database.MigrateAsync();
 

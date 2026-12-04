@@ -5,6 +5,9 @@ using GeoAssets.Testing.Postgres;
 using GeoAssets.Workflow.Persistence;
 using GeoAssets.Workflow.Persistence.Entities;
 using Microsoft.EntityFrameworkCore;
+using Xunit;
+
+[assembly: TestFramework(ProcessDatabasesTestFramework.TypeName, ProcessDatabasesTestFramework.AssemblyName)]
 
 namespace GeoAssets.Workflow.EFCore.Tests;
 
@@ -12,7 +15,8 @@ namespace GeoAssets.Workflow.EFCore.Tests;
 /// The databases of the service-order-target suites (XD01-306): one per test class, so classes xUnit runs in parallel never
 /// see each other's rows, each a copy (XD01-525) of <see cref="Schema"/> on the shared PostGIS server
 /// (<see cref="SharedPostgis"/>) — the same CA1515 reason as <see cref="ServiceOrdersRowLevelSecurityPolicyTests"/> keeps this
-/// a static rather than an <c>ICollectionFixture</c>.
+/// a static rather than an <c>ICollectionFixture</c>. Being a static of the whole process, every one is dropped when the test
+/// process exits (<see cref="ProcessDatabases"/>, XD01-564).
 ///
 /// The kernel schema comes from <c>EnsureCreatedAsync</c> (this project has no reference to the hosts
 /// that carry the kernel migrations), i.e. straight from the EF model — including the PostgreSQL-only
@@ -49,7 +53,7 @@ internal static class PostgresTargetStoreDatabase
         {
             if (Databases.TryGetValue(databaseName, out var existing)) return existing.ConnectionString;
 
-            var database = await (await SharedPostgis.GetServerAsync()).CreateDatabaseAsync(databaseName, Schema);
+            var database = await ProcessDatabases.CreateAsync(databaseName, Schema);
             Databases[databaseName] = (database.ConnectionString, await DatabaseReset.CreateAsync(database.ConnectionString));
             return database.ConnectionString;
         }

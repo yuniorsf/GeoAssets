@@ -24,9 +24,9 @@ namespace GeoAssets.Server.Tests.FeatureCaches;
 [Collection(FeatureCacheCollection.Name)]
 [Trait("Category", "Integration")]
 [Trait("SubCategory", "Postgres")]
-public sealed class FeatureCacheSharingCompositionTests
+public sealed class FeatureCacheSharingCompositionTests : IClassFixture<ClassDatabases<FeatureCacheSharingCompositionTests>>
 {
-    private static readonly Lazy<Task<string>> Database = new(CreateAsync);
+    private static readonly Lazy<Task<string>> Database = new(() => CreateAsync(ClassDatabases<FeatureCacheSharingCompositionTests>.Databases));
 
     [Fact]
     public async Task EveryComposedWriter_AnnouncesWithTheProcesssAnnouncer()

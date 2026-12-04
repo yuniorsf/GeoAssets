@@ -85,7 +85,7 @@ public sealed class TenantTransactionInterceptorTests(PostgresContainerFixture f
             await transactionA2.CommitAsync();
         }
 
-        NpgsqlConnection.ClearAllPools();
+        ConnectionPools.Clear(fixture.ConnectionString);
     }
 
     [Fact]
@@ -114,6 +114,6 @@ public sealed class TenantTransactionInterceptorTests(PostgresContainerFixture f
             await transactionB.CommitAsync();
         }
 
-        NpgsqlConnection.ClearAllPools();
+        ConnectionPools.Clear(fixture.ConnectionString);
     }
 }

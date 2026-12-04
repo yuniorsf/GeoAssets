@@ -1,3 +1,4 @@
+using GeoAssets.NeutralOperator.Server.Tests.Support;
 using GeoAssets.Tools.NeutralOperatorDataMove.Tests.Support;
 using GeoAssets.Workflow.Targets;
 
@@ -7,7 +8,8 @@ namespace GeoAssets.Tools.NeutralOperatorDataMove.Tests;
 /// Runs the whole move once over a seeded kernel database and keeps what each stage produced, so the end-to-end facts each
 /// assert one thing about it without repeating the run. The kernel database is first served by NeutralOperator.Server's own host
 /// (the module's routes are the same on both hosts, which is how the kernel served these orders before the cut-over), then moved,
-/// and the target database is served by the same host; the two sets of answers are what "identical content" compares.
+/// and the target database is served by the same host; the two sets of answers are what "identical content" compares. Its
+/// databases are dropped once <see cref="MoveEndToEndTests"/> is done (<see cref="ClassDatabases{TTests}"/>).
 /// </summary>
 internal sealed class MoveEndToEndRun
 {
@@ -72,7 +74,7 @@ internal sealed class MoveEndToEndRun
 
     private async Task ExecuteAsync()
     {
-        (Kernel, Target) = await MoveTool.SeededPairAsync();
+        (Kernel, Target) = await MoveTool.SeededPairAsync(ClassDatabases<MoveEndToEndTests>.Databases);
         KernelBeforeMove = await DatabaseState.CaptureAsync(Kernel);
 
         var kernelHost = NeutralOperatorServerHost.Start(Kernel);

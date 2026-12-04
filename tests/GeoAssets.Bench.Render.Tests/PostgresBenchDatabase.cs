@@ -2,6 +2,9 @@ using GeoAssets.Provider.PostgreSQL.Data;
 using GeoAssets.Testing.Postgres;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
+using Xunit;
+
+[assembly: TestFramework(ProcessDatabasesTestFramework.TypeName, ProcessDatabasesTestFramework.AssemblyName)]
 
 namespace GeoAssets.Bench.Render.Tests;
 
@@ -9,7 +12,8 @@ namespace GeoAssets.Bench.Render.Tests;
 /// The project's one database, created on first use on the shared PostGIS server (XD01-525, <see cref="SharedPostgis"/>)
 /// as a copy of <see cref="Seeded"/>: <c>GeoAssetsDbContext</c>'s whole migration chain applied — the schema the tool's
 /// instructions have <c>dotnet ef database update</c> apply — and the tool's dataset seeded at <see cref="FeatureCount"/>
-/// features (enough to cross the endpoint's 10,000 cap). On a reused server the seeded template survives between runs.
+/// features (enough to cross the endpoint's 10,000 cap). On a reused server the seeded template survives between runs; the
+/// database itself is dropped when the test process exits (<see cref="ProcessDatabases"/>, XD01-564).
 /// </summary>
 internal static class PostgresBenchDatabase
 {
@@ -33,7 +37,7 @@ internal static class PostgresBenchDatabase
         await StartLock.WaitAsync();
         try
         {
-            _connectionString ??= (await (await SharedPostgis.GetServerAsync()).CreateDatabaseAsync("render_bench", Seeded)).ConnectionString;
+            _connectionString ??= (await ProcessDatabases.CreateAsync("render_bench", Seeded)).ConnectionString;
             return _connectionString;
         }
         finally

@@ -41,8 +41,8 @@ public sealed class ContractorUsLedgerEntriesRowLevelSecurityPolicyTests : IAsyn
         {
             if (_connectionString is not null) return _connectionString;
 
-            // XD01-525: a database of its own on the shared PostGIS server.
-            var database = await (await SharedPostgis.GetServerAsync()).CreateDatabaseAsync("contractor_us_ledger_rls");
+            // XD01-525: a database of its own on the shared PostGIS server, dropped when the test process exits (XD01-564).
+            var database = await ProcessDatabases.CreateAsync("contractor_us_ledger_rls");
             var connectionString = database.ConnectionString;
 
             await using var db = new ServiceOrderDbContext(CreateOptions(connectionString));
@@ -96,8 +96,19 @@ public sealed class ContractorUsLedgerEntriesRowLevelSecurityPolicyTests : IAsyn
 
     public Task DisposeAsync()
     {
-        NpgsqlConnection.ClearAllPools();
+        if (Volatile.Read(ref _connectionString) is { } connectionString)
+        {
+            ClearPool(connectionString);
+            ClearPool(ScopedRoleConnectionString(connectionString));
+        }
+
         return Task.CompletedTask;
+    }
+
+    private static void ClearPool(string connectionString)
+    {
+        using var connection = new NpgsqlConnection(connectionString);
+        NpgsqlConnection.ClearPool(connection);
     }
 
     private static async Task ClearAsync()
@@ -122,9 +133,12 @@ public sealed class ContractorUsLedgerEntriesRowLevelSecurityPolicyTests : IAsyn
         await cmd.ExecuteNonQueryAsync();
     }
 
-    private static async Task<string> BuildScopedRoleConnectionStringAsync()
+    private static async Task<string> BuildScopedRoleConnectionStringAsync() =>
+        ScopedRoleConnectionString(await EnsureContainerAsync());
+
+    private static string ScopedRoleConnectionString(string connectionString)
     {
-        var builder = new NpgsqlConnectionStringBuilder(await EnsureContainerAsync())
+        var builder = new NpgsqlConnectionStringBuilder(connectionString)
         {
             Username = ScopedRole,
             Password = ScopedRolePassword,

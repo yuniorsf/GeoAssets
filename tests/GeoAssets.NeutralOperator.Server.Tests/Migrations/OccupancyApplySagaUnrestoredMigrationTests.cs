@@ -1,6 +1,7 @@
 using FluentAssertions;
 using GeoAssets.NeutralOperator.Persistence;
 using GeoAssets.NeutralOperator.Server.Tests.Support;
+using GeoAssets.Testing.Postgres;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
@@ -16,11 +17,19 @@ namespace GeoAssets.NeutralOperator.Server.Tests.Migrations;
 /// </summary>
 [Trait("Category", "Integration")]
 [Trait("SubCategory", "Postgres")]
-public sealed class OccupancyApplySagaUnrestoredMigrationTests
+public sealed class OccupancyApplySagaUnrestoredMigrationTests : IAsyncLifetime, IAsyncDisposable
 {
     private const string PriorMigrationName = "AddOccupancyApplySagas";
 
     private static readonly Guid Org = TestIdentities.OwnerOrganization;
+
+    private readonly TrackedDatabases _databases = new();
+
+    public Task InitializeAsync() => Task.CompletedTask;
+
+    public Task DisposeAsync() => _databases.DisposeAsync().AsTask();
+
+    ValueTask IAsyncDisposable.DisposeAsync() => _databases.DisposeAsync();
 
     [Fact]
     public async Task Up_OverADatabaseWithSagasOnFile_AddsTheNullableColumn_AndChangesNoExistingRow()
@@ -44,7 +53,7 @@ public sealed class OccupancyApplySagaUnrestoredMigrationTests
     [Fact]
     public async Task Down_DropsOnlyTheColumn_LeavingTheSagasAndTheirOtherColumnsIntact()
     {
-        var connectionString = await NeutralOperatorDatabase.CreateMigratedAsync();
+        var connectionString = await NeutralOperatorDatabase.CreateMigratedAsync(_databases);
         await using var vertical = NeutralOperatorDatabase.VerticalContext(connectionString);
         var batch = Guid.NewGuid();
         await InsertSagaAsync(connectionString, batch, "ord-down", "Reverted", unrestoredJson: """["pole-1"]""");
@@ -64,7 +73,7 @@ public sealed class OccupancyApplySagaUnrestoredMigrationTests
     [Fact]
     public async Task Probe_TheContextAgainstTheShippedSnapshot_HasNoPendingModelChanges()
     {
-        var connectionString = await NeutralOperatorDatabase.CreateMigratedAsync();
+        var connectionString = await NeutralOperatorDatabase.CreateMigratedAsync(_databases);
         await using var vertical = NeutralOperatorDatabase.VerticalContext(connectionString);
 
         vertical.Database.HasPendingModelChanges().Should().BeFalse("the migration added the column the model declares, and nothing else is pending");
@@ -77,9 +86,9 @@ public sealed class OccupancyApplySagaUnrestoredMigrationTests
         """;
 
     /// <summary>A new database with the host's kernel chain and the vertical's chain up to the saga tables, before the column.</summary>
-    private static async Task<string> AtPriorMigrationAsync()
+    private async Task<string> AtPriorMigrationAsync()
     {
-        var connectionString = await NeutralOperatorDatabase.NewNameOnEmptyServerAsync();
+        var connectionString = await NeutralOperatorDatabase.NewNameOnEmptyServerAsync(_databases);
         await using (var serviceOrders = NeutralOperatorDatabase.ServiceOrderContext(connectionString))
             await serviceOrders.Database.MigrateAsync();
 

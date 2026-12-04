@@ -2,6 +2,7 @@ using FluentAssertions;
 using GeoAssets.IpBilling.GrantSync;
 using GeoAssets.IpBilling.Models;
 using GeoAssets.IpBilling.Persistence;
+using GeoAssets.Testing.Postgres;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Time.Testing;
 using Xunit;
@@ -15,11 +16,19 @@ namespace GeoAssets.IpBilling.EFCore.Tests;
 /// </summary>
 [Trait("Category", "Integration")]
 [Trait("SubCategory", "Postgres")]
-public sealed class EFMunicipioGrantSyncOutboxPostgresTests
+public sealed class EFMunicipioGrantSyncOutboxPostgresTests : IAsyncLifetime, IAsyncDisposable
 {
     private static readonly TimeSpan Lease = TimeSpan.FromMinutes(2);
     private static readonly Guid DistribuidoraOrg = new("d0d0d0d0-0000-4000-8000-000000000395");
     private static readonly Guid PrefeituraA = new("a0a0a0a0-0000-4000-8000-000000000395");
+
+    private readonly TrackedDatabases _databases = new();
+
+    public Task InitializeAsync() => Task.CompletedTask;
+
+    public async Task DisposeAsync() => await _databases.DisposeAsync();
+
+    ValueTask IAsyncDisposable.DisposeAsync() => _databases.DisposeAsync();
 
     private static FakeTimeProvider NewClock() => new(new DateTimeOffset(2026, 11, 20, 12, 0, 0, TimeSpan.Zero));
 
@@ -36,7 +45,7 @@ public sealed class EFMunicipioGrantSyncOutboxPostgresTests
     [Fact]
     public async Task Lifecycle_ClaimRetryClaimComplete_ShowsPendingThenSynced_WithUtcTimes()
     {
-        await using var db = await IpBillingPostgres.NewContextOnMigratedDatabaseAsync();
+        await using var db = await IpBillingPostgres.NewContextOnMigratedDatabaseAsync(_databases);
         await db.Database.MigrateAsync();
         var time = NewClock();
         var outbox = new EFMunicipioGrantSyncOutbox(db, time);
@@ -67,7 +76,7 @@ public sealed class EFMunicipioGrantSyncOutboxPostgresTests
     [Fact]
     public async Task ClaimDue_TwoConcurrentClaimers_NeverClaimTheSameRequest()
     {
-        var database = await IpBillingPostgres.NewMigratedDatabaseAsync();
+        var database = await IpBillingPostgres.NewMigratedDatabaseAsync(_databases);
         await using var seed = IpBillingPostgres.NewContext(database);
         await seed.Database.MigrateAsync();
         var time = NewClock();
@@ -91,7 +100,7 @@ public sealed class EFMunicipioGrantSyncOutboxPostgresTests
     [Fact]
     public async Task ExpiredLease_IsTakenOver_AndTheStaleHoldersOutcomeIsIgnored()
     {
-        await using var db = await IpBillingPostgres.NewContextOnMigratedDatabaseAsync();
+        await using var db = await IpBillingPostgres.NewContextOnMigratedDatabaseAsync(_databases);
         await db.Database.MigrateAsync();
         var time = NewClock();
         var outbox = new EFMunicipioGrantSyncOutbox(db, time);
@@ -109,7 +118,7 @@ public sealed class EFMunicipioGrantSyncOutboxPostgresTests
     [Fact]
     public async Task MarkFailed_FreesTheNextRequestOfTheMunicipio_AndLaterOnesStayBehindUnfinishedOnes()
     {
-        await using var db = await IpBillingPostgres.NewContextOnMigratedDatabaseAsync();
+        await using var db = await IpBillingPostgres.NewContextOnMigratedDatabaseAsync(_databases);
         await db.Database.MigrateAsync();
         var time = NewClock();
         var outbox = new EFMunicipioGrantSyncOutbox(db, time);
@@ -126,7 +135,7 @@ public sealed class EFMunicipioGrantSyncOutboxPostgresTests
     [Fact]
     public async Task Enqueue_RollsBackWithAFailedMunicipioSave()
     {
-        await using var db = await IpBillingPostgres.NewContextOnMigratedDatabaseAsync();
+        await using var db = await IpBillingPostgres.NewContextOnMigratedDatabaseAsync(_databases);
         await db.Database.MigrateAsync();
         var time = NewClock();
         var repo = new EFMunicipioRepository(db);
@@ -147,7 +156,7 @@ public sealed class EFMunicipioGrantSyncOutboxPostgresTests
     [Fact]
     public async Task Status_IsReadForMoreThanOneBatchOfMunicipios()
     {
-        await using var db = await IpBillingPostgres.NewContextOnMigratedDatabaseAsync();
+        await using var db = await IpBillingPostgres.NewContextOnMigratedDatabaseAsync(_databases);
         await db.Database.MigrateAsync();
         var time = NewClock();
         var repo = new EFMunicipioRepository(db);

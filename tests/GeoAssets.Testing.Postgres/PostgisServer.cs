@@ -138,6 +138,21 @@ public sealed class PostgisServer
         return ExecuteAsync($"""DROP DATABASE IF EXISTS "{database}" WITH (FORCE)""", cancellationToken);
     }
 
+    /// <summary>
+    /// <see cref="DropDatabaseAsync"/> without awaiting anything — for <see cref="ProcessDatabases"/>' process-exit handler,
+    /// which runs synchronously.
+    /// </summary>
+    internal void DropDatabase(string database)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(database);
+
+        using (var pooled = new NpgsqlConnection(ConnectionStringFor(database))) NpgsqlConnection.ClearPool(pooled);
+        using var connection = new NpgsqlConnection(AdminConnectionString);
+        connection.Open();
+        using var command = new NpgsqlCommand($"""DROP DATABASE IF EXISTS "{database}" WITH (FORCE)""", connection);
+        command.ExecuteNonQuery();
+    }
+
     /// <summary>Runs <paramref name="sql"/> on <see cref="MaintenanceDatabase"/> as the superuser.</summary>
     public async Task ExecuteAsync(string sql, CancellationToken cancellationToken = default)
     {

@@ -19,9 +19,9 @@ namespace GeoAssets.Server.Tests.FeatureCaches;
 [Collection(FeatureCacheCollection.Name)]
 [Trait("Category", "Integration")]
 [Trait("SubCategory", "Postgres")]
-public sealed class FeatureCacheReplicaBatchTests
+public sealed class FeatureCacheReplicaBatchTests : IClassFixture<ClassDatabases<FeatureCacheReplicaBatchTests>>
 {
-    private static readonly Lazy<Task<string>> Database = new(CreateAsync);
+    private static readonly Lazy<Task<string>> Database = new(() => CreateAsync(ClassDatabases<FeatureCacheReplicaBatchTests>.Databases));
 
     // ── Mutation batches ──────────────────────────────────────────────────────
 

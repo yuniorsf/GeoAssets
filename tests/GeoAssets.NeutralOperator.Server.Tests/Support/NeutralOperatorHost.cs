@@ -1,5 +1,6 @@
 using System.Net.Http.Headers;
 using GeoAssets.Identity.Authentication;
+using GeoAssets.Testing.Postgres;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
@@ -16,7 +17,7 @@ namespace GeoAssets.NeutralOperator.Server.Tests.Support;
 /// kernel replaced by <see cref="Kernel"/> for every outgoing <see cref="HttpClient"/>, the CIAM bearer validation replaced by
 /// <see cref="BearerTokenAuthenticationHandler"/>, and the service-caller token source replaced by
 /// <see cref="FakeServiceAuthTokenProvider"/>. The bootstrap registration retries every few milliseconds, so a test never waits
-/// on the production backoff.
+/// on the production backoff. Disposing it stops the host, then drops the database it created (XD01-564).
 /// </summary>
 internal sealed class NeutralOperatorHost : IAsyncDisposable
 {
@@ -26,10 +27,12 @@ internal sealed class NeutralOperatorHost : IAsyncDisposable
     public const string GatewayBaseUrl = "http://gateway.test";
 
     private readonly WebApplicationFactory<ServiceOrderDbContextDesignTimeFactory> _factory;
+    private readonly TrackedDatabases _databases;
 
-    private NeutralOperatorHost(WebApplicationFactory<ServiceOrderDbContextDesignTimeFactory> factory, FakeKernel kernel, string connectionString)
+    private NeutralOperatorHost(WebApplicationFactory<ServiceOrderDbContextDesignTimeFactory> factory, TrackedDatabases databases, FakeKernel kernel, string connectionString)
     {
         _factory = factory;
+        _databases = databases;
         Kernel = kernel;
         ConnectionString = connectionString;
     }
@@ -46,11 +49,30 @@ internal sealed class NeutralOperatorHost : IAsyncDisposable
         IReadOnlyDictionary<string, string?>? settings = null,
         string? connectionString = null)
     {
-        connectionString ??= await NeutralOperatorDatabase.CreateMigratedAsync();
+        var databases = new TrackedDatabases();
+        try
+        {
+            return await StartAsync(databases, configureKernel, configureServices, settings, connectionString);
+        }
+        catch
+        {
+            await databases.DisposeAsync();
+            throw;
+        }
+    }
+
+    private static async Task<NeutralOperatorHost> StartAsync(
+        TrackedDatabases databases,
+        Action<FakeKernel>? configureKernel,
+        Action<IServiceCollection>? configureServices,
+        IReadOnlyDictionary<string, string?>? settings,
+        string? connectionString)
+    {
+        connectionString ??= await NeutralOperatorDatabase.CreateMigratedAsync(databases);
         var kernel = new FakeKernel(TestIdentities.ByToken);
         configureKernel?.Invoke(kernel);
 
-        var factory = new WebApplicationFactory<ServiceOrderDbContextDesignTimeFactory>().WithWebHostBuilder(host =>
+        var factory = databases.Track(new WebApplicationFactory<ServiceOrderDbContextDesignTimeFactory>().WithWebHostBuilder(host =>
         {
             host.UseEnvironment("Testing");
             host.UseSetting("ConnectionStrings:NeutralOperator", connectionString);
@@ -82,10 +104,10 @@ internal sealed class NeutralOperatorHost : IAsyncDisposable
                     .AddScheme<AuthenticationSchemeOptions, BearerTokenAuthenticationHandler>(BearerTokenAuthenticationHandler.SchemeName, _ => { });
                 configureServices?.Invoke(services);
             });
-        });
+        }));
 
         _ = factory.Services; // starts the host (and the registration loop)
-        return new NeutralOperatorHost(factory, kernel, connectionString);
+        return new NeutralOperatorHost(factory, databases, kernel, connectionString);
     }
 
     /// <summary>A client whose requests carry <paramref name="token"/> as their bearer token; none for <c>null</c>.</summary>
@@ -96,5 +118,5 @@ internal sealed class NeutralOperatorHost : IAsyncDisposable
         return client;
     }
 
-    public ValueTask DisposeAsync() => _factory.DisposeAsync();
+    public ValueTask DisposeAsync() => _databases.DisposeAsync();
 }

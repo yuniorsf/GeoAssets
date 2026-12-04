@@ -1,5 +1,6 @@
 using System.Text.Json;
 using FluentAssertions;
+using GeoAssets.NeutralOperator.Server.Tests.Support;
 using GeoAssets.Tools.NeutralOperatorDataMove.Tests.Support;
 using GeoAssets.Workflow.Targets;
 
@@ -16,7 +17,7 @@ namespace GeoAssets.Tools.NeutralOperatorDataMove.Tests;
 /// </summary>
 [Trait("Category", "Integration")]
 [Trait("SubCategory", "Postgres")]
-public sealed class MoveEndToEndTests : IAsyncLifetime
+public sealed class MoveEndToEndTests : IAsyncLifetime, IClassFixture<ClassDatabases<MoveEndToEndTests>>
 {
     private MoveEndToEndRun run = null!;
 

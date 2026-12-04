@@ -25,7 +25,7 @@ namespace GeoAssets.IpBilling.EFCore.Tests;
 /// </summary>
 [Trait("Category", "Integration")]
 [Trait("SubCategory", "Postgres")]
-public class IpBillingMigrationChainTests
+public class IpBillingMigrationChainTests : IAsyncLifetime, IAsyncDisposable
 {
     private const string MigrationsAssemblyName = "GeoAssets.IpBilling.Server";
 
@@ -50,6 +50,17 @@ public class IpBillingMigrationChainTests
           AND table_name <> '__EFMigrationsHistory'
         """;
 
+    private readonly TrackedDatabases _databases = new();
+
+    public Task InitializeAsync() => Task.CompletedTask;
+
+    public async Task DisposeAsync() => await _databases.DisposeAsync();
+
+    async ValueTask IAsyncDisposable.DisposeAsync()
+    {
+        await _databases.DisposeAsync();
+        GC.SuppressFinalize(this);
+    }
 
     [Fact]
     public async Task MigrateAsync_OnEmptyPostgres_AppliesEveryMigrationInTheChain()
@@ -105,13 +116,15 @@ public class IpBillingMigrationChainTests
 
     /// <summary>
     /// A context pointed at a database that does not exist yet — <c>MigrateAsync</c> creates it,
-    /// exactly as it would on a brand-new environment.
+    /// exactly as it would on a brand-new environment — dropped once the test is done.
     /// </summary>
-    private static async Task<IpBillingDbContext> NewContextOnEmptyDatabaseAsync()
+    private async Task<IpBillingDbContext> NewContextOnEmptyDatabaseAsync()
     {
         var server = await SharedPostgis.GetServerAsync();
+        var name = PostgisServer.NewDatabaseName("ipbilling_chain");
+        _databases.TrackName(name);
         var options = new DbContextOptionsBuilder<IpBillingDbContext>()
-            .UseNpgsql(server.ConnectionStringFor(PostgisServer.NewDatabaseName("ipbilling_chain")), npgsql => npgsql.MigrationsAssembly(MigrationsAssemblyName))
+            .UseNpgsql(server.ConnectionStringFor(name), npgsql => npgsql.MigrationsAssembly(MigrationsAssemblyName))
             .Options;
         return new IpBillingDbContext(options);
     }

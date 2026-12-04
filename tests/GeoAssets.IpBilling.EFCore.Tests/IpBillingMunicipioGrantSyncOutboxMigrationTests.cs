@@ -1,4 +1,5 @@
 using FluentAssertions;
+using GeoAssets.Testing.Postgres;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
@@ -13,7 +14,7 @@ namespace GeoAssets.IpBilling.EFCore.Tests;
 /// </summary>
 [Trait("Category", "Integration")]
 [Trait("SubCategory", "Postgres")]
-public sealed class IpBillingMunicipioGrantSyncOutboxMigrationTests
+public sealed class IpBillingMunicipioGrantSyncOutboxMigrationTests : IAsyncLifetime, IAsyncDisposable
 {
     private const string Previous = "20261116143857_IpBillingDistribuidoraKwhPosting";
     private const string Outbox = "20261120170600_IpBillingMunicipioGrantSyncOutbox";
@@ -46,10 +47,18 @@ public sealed class IpBillingMunicipioGrantSyncOutboxMigrationTests
         WHERE schemaname = 'public' AND tablename = 'MunicipioGrantSyncRequests' AND indexname = 'IX_MunicipioGrantSyncRequests_NextAttemptAt'
         """;
 
+    private readonly TrackedDatabases _databases = new();
+
+    public Task InitializeAsync() => Task.CompletedTask;
+
+    public async Task DisposeAsync() => await _databases.DisposeAsync();
+
+    ValueTask IAsyncDisposable.DisposeAsync() => _databases.DisposeAsync();
+
     [Fact]
     public async Task Up_CreatesTheOutboxTable_WithItsColumnsAndIndexes_AndNoForeignKeyToMunicipios()
     {
-        await using var db = await IpBillingPostgres.NewContextOnNewDatabaseAsync();
+        await using var db = await IpBillingPostgres.NewContextOnNewDatabaseAsync(_databases);
 
         await db.Database.MigrateAsync();
 
@@ -85,7 +94,7 @@ public sealed class IpBillingMunicipioGrantSyncOutboxMigrationTests
     [Fact]
     public async Task Down_DropsTheOutboxTable_AndUpAgainRecreatesIt()
     {
-        await using var db = await IpBillingPostgres.NewContextOnNewDatabaseAsync();
+        await using var db = await IpBillingPostgres.NewContextOnNewDatabaseAsync(_databases);
         var migrator = db.GetService<IMigrator>();
         await db.Database.MigrateAsync();
 
@@ -103,7 +112,7 @@ public sealed class IpBillingMunicipioGrantSyncOutboxMigrationTests
     [Fact]
     public async Task TheModelSnapshot_HasNoPendingModelChanges()
     {
-        await using var db = await IpBillingPostgres.NewContextOnNewDatabaseAsync();
+        await using var db = await IpBillingPostgres.NewContextOnNewDatabaseAsync(_databases);
 
         db.Database.HasPendingModelChanges().Should().BeFalse("the migration's snapshot matches the IpBillingDbContext model — the probe is empty");
         await Task.CompletedTask;

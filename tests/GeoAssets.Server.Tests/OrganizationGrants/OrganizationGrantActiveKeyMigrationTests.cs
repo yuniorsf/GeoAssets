@@ -1,6 +1,7 @@
 using FluentAssertions;
 using GeoAssets.Identity.Authorization.EFCore;
 using GeoAssets.Identity.Authorization.Models;
+using GeoAssets.Testing.Postgres;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
@@ -18,7 +19,7 @@ namespace GeoAssets.Server.Tests.OrganizationGrants;
 [Collection("OrganizationGrantsPostgres")]
 [Trait("Category", "Integration")]
 [Trait("SubCategory", "Postgres")]
-public sealed class OrganizationGrantActiveKeyMigrationTests
+public sealed class OrganizationGrantActiveKeyMigrationTests : IAsyncLifetime, IAsyncDisposable
 {
     private const string MigrationName = "EnforceOneActiveOrganizationGrantPerKey";
     private const string IndexName = "UX_OrganizationGrants_ActiveKey";
@@ -50,6 +51,14 @@ public sealed class OrganizationGrantActiveKeyMigrationTests
         SELECT "Id", "GranteeOrganizationId", "ResourceOrganizationId", "ResourceType", "ScopeId", false, "ExpiresAt", now()
           FROM deactivated
         """;
+
+    private readonly TrackedDatabases _databases = new();
+
+    public Task InitializeAsync() => Task.CompletedTask;
+
+    public Task DisposeAsync() => _databases.DisposeAsync().AsTask();
+
+    ValueTask IAsyncDisposable.DisposeAsync() => _databases.DisposeAsync();
 
     [Fact]
     public async Task Migrate_DuplicateActiveGrants_AbortsNamingTheKeysAndGrantsAndChangesNothing()
@@ -141,7 +150,7 @@ public sealed class OrganizationGrantActiveKeyMigrationTests
     [Fact]
     public async Task Migrate_DownToThePreviousMigration_DropsTheIndex()
     {
-        var connectionString = await OrganizationGrantsPostgres.CreateMigratedDatabaseAsync();
+        var connectionString = await OrganizationGrantsPostgres.CreateMigratedDatabaseAsync(_databases);
         await using var db = OrganizationGrantsPostgres.NewContext(connectionString);
         (await IndexExistsAsync(connectionString)).Should().BeTrue();
 
@@ -154,16 +163,16 @@ public sealed class OrganizationGrantActiveKeyMigrationTests
     [Fact]
     public async Task HasPendingModelChanges_FullyMigratedDatabase_IsFalse()
     {
-        var connectionString = await OrganizationGrantsPostgres.CreateMigratedDatabaseAsync();
+        var connectionString = await OrganizationGrantsPostgres.CreateMigratedDatabaseAsync(_databases);
         await using var db = OrganizationGrantsPostgres.NewContext(connectionString);
 
         db.Database.HasPendingModelChanges().Should().BeFalse();
         (await db.Database.GetPendingMigrationsAsync()).Should().BeEmpty();
     }
 
-    private static async Task<string> MigratedBeforeAsync()
+    private async Task<string> MigratedBeforeAsync()
     {
-        var connectionString = await OrganizationGrantsPostgres.CreateDatabaseAsync();
+        var connectionString = await OrganizationGrantsPostgres.CreateDatabaseAsync(_databases);
         await using var db = OrganizationGrantsPostgres.NewContext(connectionString);
         await db.GetService<IMigrator>().MigrateAsync(PreviousMigrationId(db));
         return connectionString;

@@ -48,7 +48,7 @@ public sealed class GeoEntityAttributeAppRoleTests(PostgresContainerFixture fixt
     public Task DisposeAsync()
     {
         // Pooled app-role connections may carry a session-level organization; drop them.
-        NpgsqlConnection.ClearAllPools();
+        ConnectionPools.Clear(fixture.ConnectionString, AppRoleConnectionString);
         return Task.CompletedTask;
     }
 

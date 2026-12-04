@@ -45,7 +45,7 @@ public sealed class GeoEntityForceRowLevelSecurityTests(PostgresContainerFixture
         // test in this class can be handed back a connection still carrying a prior test's
         // app.current_organization_id value instead of genuinely unset — same reasoning as
         // GeoEntityRowLevelSecurityPolicyTests.DisposeAsync.
-        NpgsqlConnection.ClearAllPools();
+        ConnectionPools.Clear(fixture.ConnectionString, BuildAppRoleConnectionString());
         return Task.CompletedTask;
     }
 

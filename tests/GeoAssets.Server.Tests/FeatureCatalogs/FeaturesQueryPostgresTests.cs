@@ -32,7 +32,7 @@ namespace GeoAssets.Server.Tests.FeatureCatalogs;
 /// </summary>
 [Trait("Category", "Integration")]
 [Trait("SubCategory", "Postgres")]
-public sealed class FeaturesQueryPostgresTests : IAsyncLifetime
+public sealed class FeaturesQueryPostgresTests : IAsyncLifetime, IClassFixture<ClassDatabases<FeaturesQueryPostgresTests>>
 {
     private const int Seeded = 12_000;
     private static readonly Uri QueryUri = new("/api/geoassets/features/query", UriKind.Relative);
@@ -84,7 +84,7 @@ public sealed class FeaturesQueryPostgresTests : IAsyncLifetime
             if (_seeded is { } seeded) return seeded;
 
             var org = Guid.NewGuid();
-            var connectionString = await OrganizationGrantsPostgres.CreateGeoAssetsDatabaseAsync();
+            var connectionString = await OrganizationGrantsPostgres.CreateGeoAssetsDatabaseAsync(ClassDatabases<FeaturesQueryPostgresTests>.Databases);
             await using (var db = new GeoAssetsDbContext(Options(connectionString).Options))
                 await db.Database.MigrateAsync();
 

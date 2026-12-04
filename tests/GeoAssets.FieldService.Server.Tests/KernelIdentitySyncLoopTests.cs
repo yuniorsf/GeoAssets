@@ -5,7 +5,6 @@ using GeoAssets.Testing.Postgres;
 using GeoAssets.Workflow.Persistence;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
-using Npgsql;
 using Xunit;
 
 namespace GeoAssets.FieldService.Server.Tests;
@@ -29,24 +28,23 @@ public sealed class KernelIdentitySyncLoopTests : IAsyncLifetime, IDisposable
 
     private readonly KernelIdentitySyncStub _kernel = new();
     private readonly CapturedLogs _logs = new();
-    private PostgisDatabase _database = null!;
+    private readonly TrackedDatabases _databases = new();
+    private string _connectionString = "";
+    private string _unpooledConnectionString = "";
 
     public async Task InitializeAsync()
     {
-        var server = await SharedPostgis.GetServerAsync();
-        _database = await server.CreateDatabaseAsync("fieldservice_kernel_sync");
+        var database = await _databases.CreateAsync("fieldservice_kernel_sync");
+        _connectionString = database.ConnectionString;
+        _unpooledConnectionString = database.UnpooledConnectionString;
         var options = new DbContextOptionsBuilder<ServiceOrderDbContext>()
-            .UseNpgsql(_database.UnpooledConnectionString, npgsql => npgsql.MigrationsAssembly("GeoAssets.FieldService.Server"))
+            .UseNpgsql(_unpooledConnectionString, npgsql => npgsql.MigrationsAssembly("GeoAssets.FieldService.Server"))
             .Options;
         await using var db = new ServiceOrderDbContext(options);
         await db.Database.MigrateAsync();
     }
 
-    public async Task DisposeAsync()
-    {
-        NpgsqlConnection.ClearAllPools();
-        await _database.DisposeAsync();
-    }
+    public async Task DisposeAsync() => await _databases.DisposeAsync();
 
     public void Dispose()
     {
@@ -87,7 +85,7 @@ public sealed class KernelIdentitySyncLoopTests : IAsyncLifetime, IDisposable
 
     private WebApplicationFactory<GeoCoreAssetQueryAdapter> Boot(MutableServiceCallerToken token)
     {
-        var host = KernelIdentitySyncTestHost.Create(_database.ConnectionString, _kernel, token, _logs, runSyncWorkers: true);
+        var host = KernelIdentitySyncTestHost.Create(_connectionString, _kernel, token, _logs, runSyncWorkers: true);
         _ = host.Services;
         return host;
     }
@@ -101,7 +99,7 @@ public sealed class KernelIdentitySyncLoopTests : IAsyncLifetime, IDisposable
 
     private async Task<List<string>> QueryAsync(string sql)
     {
-        var options = new DbContextOptionsBuilder<ServiceOrderDbContext>().UseNpgsql(_database.UnpooledConnectionString).Options;
+        var options = new DbContextOptionsBuilder<ServiceOrderDbContext>().UseNpgsql(_unpooledConnectionString).Options;
         await using var db = new ServiceOrderDbContext(options);
         return await db.Database.SqlQueryRaw<string>(sql).ToListAsync();
     }

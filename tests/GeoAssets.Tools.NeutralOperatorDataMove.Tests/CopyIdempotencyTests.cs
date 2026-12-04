@@ -1,4 +1,5 @@
 using FluentAssertions;
+using GeoAssets.Testing.Postgres;
 using GeoAssets.Tools.NeutralOperatorDataMove.Tests.Support;
 
 namespace GeoAssets.Tools.NeutralOperatorDataMove.Tests;
@@ -6,14 +7,22 @@ namespace GeoAssets.Tools.NeutralOperatorDataMove.Tests;
 /// <summary>XD01-391 AC: running the copy twice changes nothing on the second run; a copy that stopped part-way resumes.</summary>
 [Trait("Category", "Integration")]
 [Trait("SubCategory", "Postgres")]
-public sealed class CopyIdempotencyTests
+public sealed class CopyIdempotencyTests : IAsyncLifetime, IAsyncDisposable
 {
     private const string WithOutbox = "--include-pending-outbox";
+
+    private readonly TrackedDatabases _databases = new();
+
+    public Task InitializeAsync() => Task.CompletedTask;
+
+    public Task DisposeAsync() => _databases.DisposeAsync().AsTask();
+
+    ValueTask IAsyncDisposable.DisposeAsync() => _databases.DisposeAsync();
 
     [Fact]
     public async Task Copy_RunTwice_ChangesNothingOnTheSecondRun_NeitherDatabase()
     {
-        var (kernel, target) = await MoveTool.SeededPairAsync();
+        var (kernel, target) = await MoveTool.SeededPairAsync(_databases);
 
         var first = await MoveTool.RunAsync(kernel, target, "copy", WithOutbox);
         var kernelAfterFirst = await DatabaseState.CaptureAsync(kernel);
@@ -35,7 +44,7 @@ public sealed class CopyIdempotencyTests
     [Fact]
     public async Task Copy_InSmallBatches_LandsTheSameRows_AndARerunInOneBatchChangesNothing()
     {
-        var (kernel, target) = await MoveTool.SeededPairAsync();
+        var (kernel, target) = await MoveTool.SeededPairAsync(_databases);
 
         var batched = await MoveTool.RunAsync(kernel, target, "copy", WithOutbox, "--batch-size", "1");
         var afterBatched = await DatabaseState.CaptureAsync(target);
@@ -52,7 +61,7 @@ public sealed class CopyIdempotencyTests
     [Fact]
     public async Task Copy_AfterRowsWereLostFromTheTarget_CopiesOnlyWhatIsMissing_AndVerifyAgrees()
     {
-        var (kernel, target) = await MoveTool.SeededPairAsync();
+        var (kernel, target) = await MoveTool.SeededPairAsync(_databases);
         (await MoveTool.RunAsync(kernel, target, "copy", WithOutbox)).ExitCode.Should().Be(0);
         await Sql.ExecAsync(target, """
             DELETE FROM neutral_operator."ServiceOrderOccupancyChangeSets" WHERE "Id" = 'cccccccc-0000-4000-8000-000000000003';
@@ -76,7 +85,7 @@ public sealed class CopyIdempotencyTests
     [Fact]
     public async Task Copy_KeepsTheStoredRowVersionOfEveryOrderByteForByte()
     {
-        var (kernel, target) = await MoveTool.SeededPairAsync();
+        var (kernel, target) = await MoveTool.SeededPairAsync(_databases);
 
         (await MoveTool.RunAsync(kernel, target, "copy", WithOutbox)).ExitCode.Should().Be(0);
 
@@ -89,7 +98,7 @@ public sealed class CopyIdempotencyTests
     [Fact]
     public async Task Plan_ChangesNothingInEitherDatabase_AndAfterACopyReportsEverythingIdentical()
     {
-        var (kernel, target) = await MoveTool.SeededPairAsync();
+        var (kernel, target) = await MoveTool.SeededPairAsync(_databases);
         var kernelBefore = await DatabaseState.CaptureAsync(kernel);
         var targetBefore = await DatabaseState.CaptureAsync(target);
 

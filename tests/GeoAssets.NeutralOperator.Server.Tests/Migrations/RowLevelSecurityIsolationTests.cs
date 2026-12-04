@@ -1,5 +1,6 @@
 using FluentAssertions;
 using GeoAssets.NeutralOperator.Server.Tests.Support;
+using GeoAssets.Testing.Postgres;
 using Npgsql;
 using Xunit;
 
@@ -12,17 +13,19 @@ namespace GeoAssets.NeutralOperator.Server.Tests.Migrations;
 /// </summary>
 [Trait("Category", "Integration")]
 [Trait("SubCategory", "Postgres")]
-public sealed class RowLevelSecurityIsolationTests
+public sealed class RowLevelSecurityIsolationTests : IAsyncLifetime, IAsyncDisposable
 {
     private static readonly Guid Owner = TestIdentities.OwnerOrganization;
     private static readonly Guid Other = TestIdentities.OtherOrganization;
     private static readonly Guid Recipient = TestIdentities.OccupantOne;
     private static readonly Guid Stranger = new("d0d0d0d0-0000-4000-8000-000000000382");
 
+    private readonly TrackedDatabases _databases = new();
+
     /// <summary>Orders <c>ord-a</c> (owner) and <c>ord-b</c> (other) with a target, a log entry and a pole occupancy each; <c>ord-a</c> is dispatched to the recipient.</summary>
-    private static async Task<string> SeededAsync()
+    private async Task<string> SeededAsync()
     {
-        var connectionString = await NeutralOperatorDatabase.CreateMigratedAsync();
+        var connectionString = await NeutralOperatorDatabase.CreateMigratedAsync(_databases);
         await using (var owner = await KernelTables.OpenAsOwnerAsync(connectionString))
         {
             await KernelTables.InsertOrderAsync(owner, "ord-a", Owner);
@@ -39,6 +42,12 @@ public sealed class RowLevelSecurityIsolationTests
         await OccupancySeed.OccupyAsync(connectionString, Other, "pole-b", Recipient);
         return connectionString;
     }
+
+    public Task InitializeAsync() => Task.CompletedTask;
+
+    public Task DisposeAsync() => _databases.DisposeAsync().AsTask();
+
+    ValueTask IAsyncDisposable.DisposeAsync() => _databases.DisposeAsync();
 
     [Fact]
     public async Task AnOrganization_SeesItsOwnRows_OfEveryTable_AndNothingOfAnothers()
