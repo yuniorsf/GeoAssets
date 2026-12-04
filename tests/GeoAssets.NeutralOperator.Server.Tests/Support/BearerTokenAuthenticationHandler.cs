@@ -29,8 +29,12 @@ internal sealed class BearerTokenAuthenticationHandler(
             return Task.FromResult(AuthenticateResult.NoResult());
         }
 
-        var principal = new ClaimsPrincipal(new ClaimsIdentity(
-            [new Claim("oid", identity.UserId.ToString()), new Claim(OrganizationClaim, identity.OrganizationId.ToString())], SchemeName));
+        List<Claim> claims = [new Claim("oid", identity.UserId.ToString())];
+        if ((identity.TokenOrganizationId ?? identity.OrganizationId) is var organization && organization != Guid.Empty)
+            claims.Add(new Claim(OrganizationClaim, organization.ToString()));
+        claims.AddRange(identity.AppRoles.Select(role => new Claim(ClaimTypes.Role, role)));
+
+        var principal = new ClaimsPrincipal(new ClaimsIdentity(claims, SchemeName));
         return Task.FromResult(AuthenticateResult.Success(new AuthenticationTicket(principal, SchemeName)));
     }
 }

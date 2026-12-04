@@ -10,27 +10,20 @@ namespace GeoAssets.E2E.ServiceOrders;
 /// occupancy change on a silo pole of a completed pole-work order and approves it; NeutralOperator.Server writes the pole's
 /// occupancy as pending, stages <c>AssetMutationBatchRequestedV1</c> addressed to <c>cemar.local</c>, the CEMAR silo applies
 /// it and answers applied, and the order reaches <c>Approved</c> with the pole's attributes changed on the silo and its
-/// targets released there.
-///
-/// <para><b>Blocked today</b> (<see cref="Defect"/>): NeutralOperator.Server cannot stage occupancy for any caller, so the
-/// saga never starts from its API. The broker half is covered by <see cref="SiloWriteBackOverBrokerTests"/>.</para>
+/// targets released there. The operator's token names no organization: NeutralOperator.Server takes its organization from its
+/// identity record as the kernel answers it (XD01-565). The broker half alone is <see cref="SiloWriteBackOverBrokerTests"/>.
 /// </summary>
 [Trait("Category", "E2E")]
 [Trait("SubCategory", "ServiceOrder")]
 public sealed class OccupancyApprovalSagaTests
 {
-    public const string Defect =
-        "NeutralOperator.Server cannot stage occupancy (XD01-565): its HttpTenantContext reads the caller's organization from a token claim no ClaimMapping is configured for " +
-        "(never the kernel-resolved organization), so the NeutralOperatorDbContext stores refuse the change set " +
-        "(400 validation.failed 'The change set belongs to another organization than the store's').";
-
     private static readonly TimeSpan SagaTimeout = TimeSpan.FromSeconds(90);
     private static readonly OidcPersona Operator = OidcPersonas.CemarOperator;
     private const string CemarDomain = OidcPersonas.CemarTenantDomain;
 
     private static E2EStack Stack => E2EStack.Instance;
 
-    [KnownDefectFact(Defect)]
+    [E2EFact]
     public async Task Approving_staged_occupancy_writes_it_back_on_the_silo_and_approves_the_order()
     {
         using var cts = new CancellationTokenSource(TimeSpan.FromMinutes(4));
