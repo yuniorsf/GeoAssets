@@ -1,0 +1,15 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "geoassets-kernel.fullname" . }}
+  labels:
+    {{- include "geoassets-kernel.labels" . | nindent 4 }}
+spec:
+  type: {{ .Values.service.type }}
+  ports:
+    - name: http
+      port: {{ .Values.service.port }}
+      targetPort: http
+      protocol: TCP
+  selector:
+    {{- include "geoassets-kernel.selectorLabels" . | nindent 4 }}

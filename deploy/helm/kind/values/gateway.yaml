@@ -1,0 +1,40 @@
+# kind overlay of the gateway (release "gateway", chart geoassets-gateway). up.sh adds the image tag and the CIAM tenant.
+replicaCount: 1
+image:
+  repository: localhost:5001/geoassets/gateway
+destinations:
+  geoAssets:
+    shared: http://kernel:8080
+    silos:
+      coelba.local: http://silo-coelba:8080
+  neutralOperator:
+    shared: http://neutral-operator:8080
+cors:
+  allowedOrigins:
+    - http://localhost:8081
+rateLimiting:
+  # Traefik's pods forward the browser's address (kind's pod CIDR).
+  trustedNetworks:
+    - 10.244.0.0/16
+ingress:
+  enabled: true
+  className: traefik
+  host: api.localhost
+networkPolicy:
+  from:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: traefik
+    - podSelector:
+        matchLabels:
+          app.kubernetes.io/name: geoassets-neutral-operator
+          app.kubernetes.io/instance: neutral-operator
+nodeSelector:
+  geoassets.io/tier: shared
+resources:
+  requests:
+    cpu: 50m
+    memory: 128Mi
+  limits:
+    cpu: "1"
+    memory: 384Mi

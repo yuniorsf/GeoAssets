@@ -1,0 +1,171 @@
+# The kind test's workflow broker (XD01-553): the Azure Service Bus Emulator with the SQL Server it keeps its entities in,
+# as deploy/broker runs them — same pinned images, same Config.json (the topic and every host's subscription, mounted from
+# the ConfigMap "servicebus-config" up.sh creates from deploy/broker/Config.json). SQL Server is linux/amd64 only
+# (emulated on Apple Silicon); up.sh loads it into the nodes as geoassets-kind/mssql:2022-CU14. Its "sa" password comes
+# from the Secret "servicebus" up.sh generates. Production: an Azure Service Bus namespace (Standard or Premium).
+apiVersion: v1
+kind: Service
+metadata:
+  name: servicebus-sql
+  namespace: geoassets-deps
+  labels:
+    app.kubernetes.io/name: servicebus-sql
+    app.kubernetes.io/part-of: geoassets-kind
+spec:
+  selector:
+    app.kubernetes.io/name: servicebus-sql
+  ports:
+    - name: tds
+      port: 1433
+      targetPort: tds
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: servicebus-sql
+  namespace: geoassets-deps
+  labels:
+    app.kubernetes.io/name: servicebus-sql
+    app.kubernetes.io/part-of: geoassets-kind
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: servicebus-sql
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: servicebus-sql
+        app.kubernetes.io/part-of: geoassets-kind
+    spec:
+      automountServiceAccountToken: false
+      nodeSelector:
+        geoassets.io/tier: shared
+      securityContext:
+        fsGroup: 10001
+      containers:
+        - name: mssql
+          image: geoassets-kind/mssql:2022-CU14
+          imagePullPolicy: Never
+          env:
+            - name: ACCEPT_EULA
+              value: "Y"
+            - name: MSSQL_SA_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: servicebus
+                  key: saPassword
+          ports:
+            - name: tds
+              containerPort: 1433
+          readinessProbe:
+            exec:
+              command: ["/bin/sh", "-c", "/opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P \"$MSSQL_SA_PASSWORD\" -Q 'SELECT 1' -b -o /dev/null"]
+            initialDelaySeconds: 20
+            periodSeconds: 10
+            timeoutSeconds: 10
+            failureThreshold: 30
+          resources:
+            requests:
+              cpu: 250m
+              memory: 1Gi
+            limits:
+              cpu: "2"
+              memory: 2Gi
+          volumeMounts:
+            - name: data
+              mountPath: /var/opt/mssql
+      volumes:
+        - name: data
+          emptyDir:
+            sizeLimit: 4Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: servicebus-emulator
+  namespace: geoassets-deps
+  labels:
+    app.kubernetes.io/name: servicebus-emulator
+    app.kubernetes.io/part-of: geoassets-kind
+spec:
+  selector:
+    app.kubernetes.io/name: servicebus-emulator
+  ports:
+    - name: amqp
+      port: 5672
+      targetPort: amqp
+    - name: health
+      port: 5300
+      targetPort: health
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: servicebus-emulator
+  namespace: geoassets-deps
+  labels:
+    app.kubernetes.io/name: servicebus-emulator
+    app.kubernetes.io/part-of: geoassets-kind
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: servicebus-emulator
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: servicebus-emulator
+        app.kubernetes.io/part-of: geoassets-kind
+    spec:
+      automountServiceAccountToken: false
+      nodeSelector:
+        geoassets.io/tier: shared
+      containers:
+        - name: emulator
+          image: mcr.microsoft.com/azure-messaging/servicebus-emulator:2.0.1@sha256:5a96d893b245031740f7d46e0fe5ff282d24b78c4b7d761dd57590f3f010a9b3
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: ACCEPT_EULA
+              value: "Y"
+            - name: SQL_SERVER
+              value: servicebus-sql
+            - name: SQL_WAIT_INTERVAL
+              value: "5"
+            - name: MSSQL_SA_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: servicebus
+                  key: saPassword
+          ports:
+            - name: amqp
+              containerPort: 5672
+            - name: health
+              containerPort: 5300
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: health
+            periodSeconds: 5
+            timeoutSeconds: 5
+            failureThreshold: 60
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: "1"
+              memory: 768Mi
+          volumeMounts:
+            - name: config
+              mountPath: /ServiceBus_Emulator/ConfigFiles/Config.json
+              subPath: Config.json
+              readOnly: true
+      volumes:
+        - name: config
+          configMap:
+            name: servicebus-config

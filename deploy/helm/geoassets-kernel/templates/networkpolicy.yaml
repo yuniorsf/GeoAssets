@@ -1,0 +1,60 @@
+{{- if .Values.networkPolicy.enabled }}
+{{- $egress := .Values.networkPolicy.egress }}
+{{- if and (not .Values.networkPolicy.from) (not .Values.networkPolicy.allowAll) }}
+{{- fail "networkPolicy.from is empty: list the peers that may reach the kernel (the gateway, the vertical hosts), or set networkPolicy.allowAll: true" }}
+{{- end }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "geoassets-kernel.fullname" . }}
+  labels:
+    {{- include "geoassets-kernel.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "geoassets-kernel.selectorLabels" . | nindent 6 }}
+  policyTypes:
+    - Ingress
+    {{- if $egress.enabled }}
+    - Egress
+    {{- end }}
+  ingress:
+    - ports:
+        - port: http
+          protocol: TCP
+      {{- if not .Values.networkPolicy.allowAll }}
+      from:
+        {{- toYaml .Values.networkPolicy.from | nindent 8 }}
+      {{- end }}
+  {{- if $egress.enabled }}
+  egress:
+    {{- with $egress.dns }}
+    - to:
+        {{- toYaml . | nindent 8 }}
+      ports:
+        - port: 53
+          protocol: UDP
+        - port: 53
+          protocol: TCP
+    {{- end }}
+    {{- if not $egress.database.to }}
+    {{- fail "networkPolicy.egress.database.to is required when networkPolicy.egress.enabled: the silo's own database server" }}
+    {{- end }}
+    {{- range $name := list "database" "broker" "identity" "otlp" }}
+    {{- $rule := index $egress $name }}
+    {{- if $rule.to }}
+    # {{ $name }}
+    - to:
+        {{- toYaml $rule.to | nindent 8 }}
+      ports:
+        {{- range $rule.ports }}
+        - port: {{ . }}
+          protocol: TCP
+        {{- end }}
+    {{- end }}
+    {{- end }}
+    {{- with $egress.extra }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+  {{- end }}
+{{- end }}

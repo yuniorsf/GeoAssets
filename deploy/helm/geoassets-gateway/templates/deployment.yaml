@@ -1,0 +1,151 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "geoassets-gateway.fullname" . }}
+  labels:
+    {{- include "geoassets-gateway.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.replicaCount }}
+  revisionHistoryLimit: 5
+  selector:
+    matchLabels:
+      {{- include "geoassets-gateway.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "geoassets-gateway.labels" . | nindent 8 }}
+        {{- with .Values.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      {{- with .Values.podAnnotations }}
+      annotations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+    spec:
+      serviceAccountName: {{ include "geoassets-gateway.serviceAccountName" . }}
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: {{ .Values.terminationGracePeriodSeconds }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: gateway
+          image: {{ include "geoassets-gateway.image" . | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          ports:
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+          env:
+            - name: ASPNETCORE_ENVIRONMENT
+              value: {{ .Values.aspnetcoreEnvironment | quote }}
+            {{- range $name, $destination := .Values.destinations }}
+            {{- $section := $name | title }}
+            {{- if eq $name "geoAssets" }}{{ $section = "GeoAssets" }}{{ end }}
+            {{- if eq $name "neutralOperator" }}{{ $section = "NeutralOperator" }}{{ end }}
+            {{- if eq $name "ipBilling" }}{{ $section = "IpBilling" }}{{ end }}
+            {{- if eq $name "fieldService" }}{{ $section = "FieldService" }}{{ end }}
+            {{- with $destination.shared }}
+            - name: Destinations__{{ $section }}__Shared
+              value: {{ . | quote }}
+            {{- end }}
+            {{- range $domain, $address := $destination.silos }}
+            - name: Destinations__{{ $section }}__Silos__{{ $domain }}
+              value: {{ $address | quote }}
+            {{- end }}
+            {{- end }}
+            {{- with (include "geoassets-gateway.corsEnv" . | trim) }}{{ . | nindent 12 }}{{ end }}
+            {{- range $policy := list "api" "tiles" }}
+            {{- $limits := index $.Values.rateLimiting $policy }}
+            {{- range $key, $setting := dict "TokenLimit" $limits.tokenLimit "TokensPerPeriod" $limits.tokensPerPeriod "ReplenishmentPeriodSeconds" $limits.replenishmentPeriodSeconds }}
+            {{- if ne (toString $setting) "" }}
+            - name: RateLimiting__{{ $policy | title }}__{{ $key }}
+              value: {{ $setting | quote }}
+            {{- end }}
+            {{- end }}
+            {{- end }}
+            {{- with .Values.rateLimiting.organizationIdClaimType }}
+            - name: RateLimiting__OrganizationIdClaimType
+              value: {{ . | quote }}
+            {{- end }}
+            {{- range $i, $proxy := .Values.rateLimiting.trustedProxies }}
+            - name: RateLimiting__TrustedProxies__{{ $i }}
+              value: {{ $proxy | quote }}
+            {{- end }}
+            {{- range $i, $network := .Values.rateLimiting.trustedNetworks }}
+            - name: RateLimiting__TrustedNetworks__{{ $i }}
+              value: {{ $network | quote }}
+            {{- end }}
+            {{- with .Values.azureAdCiam.instance }}
+            - name: AzureAdCiam__Instance
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .Values.azureAdCiam.tenantId }}
+            - name: AzureAdCiam__TenantId
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .Values.azureAdCiam.metadataAddress }}
+            - name: AzureAdCiam__MetadataAddress
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with (include "geoassets-gateway.observabilityEnv" . | trim) }}{{ . | nindent 12 }}{{ end }}
+            {{- with .Values.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          startupProbe:
+            httpGet:
+              path: {{ .Values.probes.startup.path }}
+              port: http
+            periodSeconds: {{ .Values.probes.startup.periodSeconds }}
+            timeoutSeconds: {{ .Values.probes.startup.timeoutSeconds }}
+            failureThreshold: {{ .Values.probes.startup.failureThreshold }}
+          readinessProbe:
+            httpGet:
+              path: {{ .Values.probes.readiness.path }}
+              port: http
+            periodSeconds: {{ .Values.probes.readiness.periodSeconds }}
+            timeoutSeconds: {{ .Values.probes.readiness.timeoutSeconds }}
+            failureThreshold: {{ .Values.probes.readiness.failureThreshold }}
+          livenessProbe:
+            httpGet:
+              path: {{ .Values.probes.liveness.path }}
+              port: http
+            periodSeconds: {{ .Values.probes.liveness.periodSeconds }}
+            timeoutSeconds: {{ .Values.probes.liveness.timeoutSeconds }}
+            failureThreshold: {{ .Values.probes.liveness.failureThreshold }}
+          {{- if gt (int .Values.preStopSleepSeconds) 0 }}
+          lifecycle:
+            preStop:
+              sleep:
+                seconds: {{ .Values.preStopSleepSeconds }}
+          {{- end }}
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: {{ .Values.tmpSizeLimit }}
+      {{- with .Values.topologySpreadConstraints }}
+      topologySpreadConstraints:
+        {{- include "geoassets-gateway.topologySpreadConstraints" $ | nindent 8 }}
+      {{- end }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}

@@ -1,0 +1,20 @@
+# kind overlay of the Web client (release "web", chart geoassets-web). up.sh adds the image tag and the sign-in settings
+# (from the git-ignored deploy/web/.env). Open it at http://localhost:8081 — the only origin the Web SPA's CIAM
+# registration redirects to.
+replicaCount: 1
+image:
+  repository: localhost:5001/geoassets/web
+gatewayUrl: http://api.localhost:8081
+map:
+  renderMode: MapLibre
+ingress:
+  enabled: true
+  className: traefik
+  host: localhost
+networkPolicy:
+  from:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: traefik
+nodeSelector:
+  geoassets.io/tier: shared

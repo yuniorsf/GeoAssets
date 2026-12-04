@@ -1,0 +1,145 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "geoassets-web.fullname" . }}
+  labels:
+    {{- include "geoassets-web.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.replicaCount }}
+  revisionHistoryLimit: 5
+  selector:
+    matchLabels:
+      {{- include "geoassets-web.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "geoassets-web.labels" . | nindent 8 }}
+        {{- with .Values.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      {{- with .Values.podAnnotations }}
+      annotations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+    spec:
+      serviceAccountName: {{ include "geoassets-web.serviceAccountName" . }}
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: {{ .Values.terminationGracePeriodSeconds }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      initContainers:
+        # The image's site root is where nginx's entrypoint writes appsettings.Production.json: copy it into the writable
+        # emptyDir mounted there in the nginx container, so its root filesystem can stay read-only.
+        - name: copy-site
+          image: {{ include "geoassets-web.image" . | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["cp", "-R", "/usr/share/nginx/html/.", "/site/"]
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            - name: site
+              mountPath: /site
+      containers:
+        - name: web
+          image: {{ include "geoassets-web.image" . | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          ports:
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+          env:
+            - name: GEOASSETS_GATEWAY_URL
+              value: {{ required "gatewayUrl is required (the gateway's public URL)" .Values.gatewayUrl | trimSuffix "/" | quote }}
+            - name: GEOASSETS_IPBILLING_SERVER_URL
+              value: {{ .Values.ipBillingServerUrl | default .Values.gatewayUrl | trimSuffix "/" | quote }}
+            {{- with .Values.signIn.authority }}
+            - name: GEOASSETS_CIAM_AUTHORITY
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .Values.signIn.clientId }}
+            - name: GEOASSETS_CIAM_CLIENT_ID
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .Values.signIn.apiScope }}
+            - name: GEOASSETS_API_SCOPE
+              value: {{ . | quote }}
+            {{- end }}
+            - name: GEOASSETS_IPBILLING_API_SCOPE
+              value: {{ .Values.signIn.ipBillingApiScope | quote }}
+            - name: GEOASSETS_NEUTRAL_OPERATOR_API_SCOPE
+              value: {{ .Values.signIn.neutralOperatorApiScope | quote }}
+            - name: GEOASSETS_MAP_RENDER_MODE
+              value: {{ .Values.map.renderMode | quote }}
+            - name: GEOASSETS_MAP_ICON_ORIGINS
+              value: {{ .Values.map.iconOrigins | quote }}
+            - name: GEOASSETS_TELEMETRY_EXPORT
+              value: {{ .Values.telemetry.exportEnabled | quote }}
+            {{- with .Values.secret.name }}
+            - name: GEOASSETS_APPINSIGHTS_CONNECTION_STRING
+              valueFrom:
+                secretKeyRef:
+                  name: {{ . }}
+                  key: {{ $.Values.secret.keys.appInsightsConnectionString }}
+                  optional: true
+            {{- end }}
+            {{- with .Values.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          readinessProbe:
+            httpGet:
+              path: {{ .Values.probes.readiness.path }}
+              port: http
+            periodSeconds: {{ .Values.probes.readiness.periodSeconds }}
+            timeoutSeconds: {{ .Values.probes.readiness.timeoutSeconds }}
+            failureThreshold: {{ .Values.probes.readiness.failureThreshold }}
+          livenessProbe:
+            httpGet:
+              path: {{ .Values.probes.liveness.path }}
+              port: http
+            periodSeconds: {{ .Values.probes.liveness.periodSeconds }}
+            timeoutSeconds: {{ .Values.probes.liveness.timeoutSeconds }}
+            failureThreshold: {{ .Values.probes.liveness.failureThreshold }}
+          {{- if gt (int .Values.preStopSleepSeconds) 0 }}
+          lifecycle:
+            preStop:
+              sleep:
+                seconds: {{ .Values.preStopSleepSeconds }}
+          {{- end }}
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            - name: site
+              mountPath: /usr/share/nginx/html
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: site
+          emptyDir:
+            sizeLimit: {{ .Values.siteSizeLimit }}
+        - name: tmp
+          emptyDir:
+            sizeLimit: {{ .Values.tmpSizeLimit }}
+      {{- with .Values.topologySpreadConstraints }}
+      topologySpreadConstraints:
+        {{- include "geoassets-web.topologySpreadConstraints" $ | nindent 8 }}
+      {{- end }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}

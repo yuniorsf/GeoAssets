@@ -1,0 +1,24 @@
+# kind overlay of the shared kernel (release "kernel", chart geoassets-kernel). up.sh adds the image tag and the CIAM
+# registration (from the git-ignored deploy/server/.env) on top. No secret or id in this file.
+replicaCount: 1
+image:
+  repository: localhost:5001/geoassets/server
+secret:
+  name: kernel-secrets
+broker:
+  transport: ServiceBus
+  serviceBus:
+    subscriptionName: kernel-ledger
+    consumers:
+      AssetMutationApply: kernel-apply
+observability:
+  serviceName: geoassets-server
+nodeSelector:
+  geoassets.io/tier: shared
+resources:
+  requests:
+    cpu: 100m
+    memory: 384Mi
+  limits:
+    cpu: "2"
+    memory: 1Gi

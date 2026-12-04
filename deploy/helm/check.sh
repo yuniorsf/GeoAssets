@@ -1,0 +1,91 @@
+#!/usr/bin/env bash
+# XD01-553: the static checks of the GeoAssets Helm charts — `helm lint --strict` and `helm template` piped through
+# `kubeconform -strict` for every chart, with its defaults and with every values file it is deployed with (the COELBA silo,
+# the kind overlays). Nothing touches a cluster.
+#
+#   deploy/helm/check.sh [--kubernetes-version <x.y.z>]
+#
+# Requires helm and kubeconform (kubeconform downloads the Kubernetes JSON schemas on first use). Exit 0 = every check
+# passed; 1 = a check failed; 3 = a tool is missing.
+set -euo pipefail
+
+helm_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+kubernetes_version=1.37.0
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --kubernetes-version) [[ $# -ge 2 ]] || { echo "check: --kubernetes-version needs a value" >&2; exit 2; }; kubernetes_version="$2"; shift 2 ;;
+    -h|--help) sed -n '2,/^set -euo pipefail/p' "$0" | sed -e '$d' -e 's/^# \{0,1\}//'; exit 0 ;;
+    *) echo "check: unknown option '$1'" >&2; exit 2 ;;
+  esac
+done
+
+for tool in helm kubeconform; do
+  command -v "$tool" >/dev/null 2>&1 || { echo "check: $tool is not on the PATH" >&2; exit 3; }
+done
+
+# The values every chart requires (image, Secret name, URLs) — placeholders that only make the templates render.
+common=(--set image.repository=registry.invalid/geoassets --set image.tag=check)
+failed=0
+
+run() {
+  local label="$1" chart="$2"
+  shift 2
+  printf '== %s\n' "$label"
+  if ! helm lint --strict "$helm_dir/$chart" "${common[@]}" "$@" >/dev/null; then
+    helm lint --strict "$helm_dir/$chart" "${common[@]}" "$@" || true
+    echo "FAIL: helm lint ($label)" >&2
+    failed=1
+    return
+  fi
+  if ! helm template "check-${chart#geoassets-}" "$helm_dir/$chart" --namespace geoassets "${common[@]}" "$@" \
+      | kubeconform -strict -summary -kubernetes-version "$kubernetes_version" -; then
+    echo "FAIL: kubeconform ($label)" >&2
+    failed=1
+  fi
+}
+
+kind="$helm_dir/kind/values"
+run "kernel (defaults)" geoassets-kernel --set secret.name=kernel-secrets
+run "kernel (shared kernel, kind)" geoassets-kernel -f "$kind/kernel.yaml"
+# A production-shaped silo: an organization id and the database peer of its egress policy are per environment.
+silo_env=(--set silo.organizationId=00000000-0000-4000-8000-000000000000
+  --set-json 'networkPolicy.egress.database.to=[{"ipBlock":{"cidr":"10.40.4.4/32"}}]')
+run "kernel (silo COELBA)" geoassets-kernel -f "$helm_dir/geoassets-kernel/values-silo-coelba.yaml" "${silo_env[@]}"
+run "kernel (silo COELBA, kind)" geoassets-kernel -f "$helm_dir/geoassets-kernel/values-silo-coelba.yaml" -f "$kind/silo-coelba.yaml"
+run "kernel (Kafka, Secrets Store CSI)" geoassets-kernel --set secret.name=kernel-secrets --set broker.transport=Kafka \
+  --set broker.kafka.bootstrapServers=kafka:9092 --set secretsStoreCsi.enabled=true --set secretsStoreCsi.secretProviderClass=geoassets-kernel
+run "gateway (defaults)" geoassets-gateway
+run "gateway (kind)" geoassets-gateway -f "$kind/gateway.yaml"
+run "web (defaults)" geoassets-web --set gatewayUrl=https://api.example.invalid
+run "web (kind)" geoassets-web -f "$kind/web.yaml"
+run "neutral-operator (defaults)" geoassets-neutral-operator --set secret.name=neutral-operator-secrets --set kernelBaseUrl=http://kernel:8080
+run "neutral-operator (kind)" geoassets-neutral-operator -f "$kind/neutral-operator.yaml" --set serviceAuth.enabled=true \
+  --set serviceAuth.tenantId=check --set serviceAuth.clientId=check --set serviceAuth.scope=check
+
+# Values the charts must refuse (the render fails with the message given).
+refuse() {
+  local label="$1" expected="$2" chart="$3" output
+  shift 3
+  printf '== refused: %s\n' "$label"
+  if output="$(helm template "check-${chart#geoassets-}" "$helm_dir/$chart" "${common[@]}" "$@" 2>&1)"; then
+    echo "FAIL: rendered, expected a refusal ($label)" >&2
+    failed=1
+  elif ! grep -q "$expected" <<< "$output"; then
+    printf 'FAIL: refused for another reason (%s):\n%s\n' "$label" "$output" >&2
+    failed=1
+  fi
+}
+refuse "silo without an organization id" "silo.organizationId is required" geoassets-kernel \
+  -f "$helm_dir/geoassets-kernel/values-silo-coelba.yaml" --set-json 'networkPolicy.egress.database.to=[{"ipBlock":{"cidr":"10.40.4.4/32"}}]'
+refuse "silo egress without a database peer" "egress.database.to is required" geoassets-kernel \
+  -f "$helm_dir/geoassets-kernel/values-silo-coelba.yaml" --set silo.organizationId=00000000-0000-4000-8000-000000000000
+refuse "kernel NetworkPolicy without peers" "networkPolicy.from is empty" geoassets-kernel --set secret.name=s --set-json 'networkPolicy.from=[]'
+refuse "neutral-operator NetworkPolicy without peers" "networkPolicy.from is empty" geoassets-neutral-operator \
+  --set secret.name=s --set kernelBaseUrl=http://kernel:8080 --set-json 'networkPolicy.from=[]'
+
+if [[ "$failed" -ne 0 ]]; then
+  echo "check: FAILED" >&2
+  exit 1
+fi
+echo "check: every chart passed helm lint --strict and kubeconform -strict (Kubernetes $kubernetes_version)"

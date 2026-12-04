@@ -1,0 +1,138 @@
+# The Web client (nginx-unprivileged, uid 101). Every setting below ends up in the public appsettings.Production.json the
+# browser downloads — none of it is a secret. See README.md.
+
+image:
+  repository: ""   # required, e.g. <registry>/geoassets-web
+  tag: ""          # required unless digest is set; never "latest"
+  digest: ""       # sha256:… — wins over tag
+  pullPolicy: IfNotPresent
+
+imagePullSecrets: []
+
+replicaCount: 2
+
+# GEOASSETS_GATEWAY_URL — the gateway's public URL as the browser reaches it (GeoAssetsServer:BaseUrl,
+# ServiceOrders:ApiBaseUrl, …). Required.
+gatewayUrl: ""
+# GEOASSETS_IPBILLING_SERVER_URL — blank = gatewayUrl.
+ipBillingServerUrl: ""
+
+# Sign-in (Entra External ID / CIAM): the Web SPA registration and the API scopes it asks for. The SPA registration
+# must list <public URL>/authentication/login-callback as a redirect URI.
+signIn:
+  authority: ""                # GEOASSETS_CIAM_AUTHORITY, https://<tenant subdomain>.ciamlogin.com/<tenant id>
+  clientId: ""                 # GEOASSETS_CIAM_CLIENT_ID
+  apiScope: ""                 # GEOASSETS_API_SCOPE, api://<kernel API client id>/access_as_user
+  ipBillingApiScope: ""        # GEOASSETS_IPBILLING_API_SCOPE; blank = apiScope
+  neutralOperatorApiScope: ""  # GEOASSETS_NEUTRAL_OPERATOR_API_SCOPE; blank = apiScope (CIAM model (a))
+
+map:
+  renderMode: MapLibre   # GEOASSETS_MAP_RENDER_MODE: MapLibre, Leaflet, Canvas or WebGL
+  iconOrigins: ""        # GEOASSETS_MAP_ICON_ORIGINS (XD01-509), space- or comma-separated origins
+
+telemetry:
+  exportEnabled: false   # GEOASSETS_TELEMETRY_EXPORT
+  # The browser's Application Insights connection string (GEOASSETS_APPINSIGHTS_CONNECTION_STRING) is read from this
+  # existing Secret's key when secret.name is set — the browser receives it anyway, but it stays out of values files.
+
+secret:
+  name: ""   # optional
+  keys:
+    appInsightsConnectionString: appInsightsConnectionString
+
+extraEnv: []
+
+# AKS behind deploy/terraform/azure's Application Gateway (no in-cluster ingress there): an internal LoadBalancer on the
+# fixed node-subnet address the gateway's backend pool names — annotations
+# service.beta.kubernetes.io/azure-load-balancer-internal: "true" and service.beta.kubernetes.io/azure-load-balancer-ipv4
+# — with externalTrafficPolicy Local, so the pod sees the Application Gateway's address instead of a node's.
+service:
+  type: ClusterIP
+  port: 8080
+  annotations: {}
+  externalTrafficPolicy: ""   # Local or Cluster; rendered only for LoadBalancer/NodePort
+
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  host: ""          # e.g. app.example.com
+  tls: []
+
+# nginx has no health endpoint: the probes read the site root.
+probes:
+  readiness:
+    path: /
+    periodSeconds: 10
+    timeoutSeconds: 3
+    failureThreshold: 3
+  liveness:
+    path: /
+    periodSeconds: 20
+    timeoutSeconds: 3
+    failureThreshold: 3
+
+preStopSleepSeconds: 5
+terminationGracePeriodSeconds: 30
+
+resources:
+  requests:
+    cpu: 20m
+    memory: 32Mi
+  limits:
+    cpu: 500m
+    memory: 128Mi
+
+# nginx-unprivileged's "nginx" user (uid/gid 101). The root filesystem is read-only: an init container copies the
+# published site into the writable `site` emptyDir, where nginx's entrypoint renders appsettings.Production.json; nginx's
+# pid and temp files go to /tmp.
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 101
+  runAsGroup: 101
+  fsGroup: 101
+  seccompProfile:
+    type: RuntimeDefault
+
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  runAsNonRoot: true
+  capabilities:
+    drop:
+      - ALL
+
+siteSizeLimit: 256Mi
+tmpSizeLimit: 64Mi
+
+serviceAccount:
+  create: true
+  name: ""
+  annotations: {}
+
+podAnnotations: {}
+podLabels: {}
+
+podDisruptionBudget:
+  enabled: true
+  maxUnavailable: 1
+
+# Ingress to nginx's port. Empty `from` = any source on that port only (a public static site); list the ingress
+# controller's peers to narrow it.
+networkPolicy:
+  enabled: true
+  from: []
+
+# Spread over nodes and zones. Size every pool for it: at least 2 nodes across zones, or a drain leaves no replica
+# elsewhere.
+topologySpreadConstraints:
+  - maxSkew: 1
+    topologyKey: topology.kubernetes.io/zone
+    whenUnsatisfiable: ScheduleAnyway
+  - maxSkew: 1
+    topologyKey: kubernetes.io/hostname
+    whenUnsatisfiable: ScheduleAnyway
+
+nodeSelector: {}
+tolerations: []
+affinity: {}

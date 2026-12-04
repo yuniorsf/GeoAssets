@@ -1,0 +1,31 @@
+# kind overlay of NeutralOperator.Server (release "neutral-operator", chart geoassets-neutral-operator). up.sh adds the
+# image tag, its CIAM registration and the service-caller credentials (from the git-ignored deploy/neutral-operator/.env;
+# the client secret goes to the Secret neutral-operator-secrets).
+replicaCount: 1
+image:
+  repository: localhost:5001/geoassets/neutral-operator
+kernelBaseUrl: http://kernel:8080
+gatewayBaseUrl: http://gateway:8080
+siloSources:
+  - tenantDomain: coelba.local
+    # The COELBA organization of the test seed — the silo's silo.organizationId.
+    organizationId: c1000000-0000-4000-8000-000000000526
+secret:
+  name: neutral-operator-secrets
+broker:
+  transport: ServiceBus
+  serviceBus:
+    consumers:
+      OccupancyApplySagaApplied: neutral-operator-applied
+      OccupancyApplySagaRejected: neutral-operator-rejected
+observability:
+  serviceName: geoassets-neutral-operator-server
+nodeSelector:
+  geoassets.io/tier: shared
+resources:
+  requests:
+    cpu: 100m
+    memory: 256Mi
+  limits:
+    cpu: "1"
+    memory: 768Mi

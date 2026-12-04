@@ -1,0 +1,10 @@
+apiVersion: v2
+name: geoassets-kernel
+description: >-
+  GeoAssets.Server, the domain-agnostic spatial kernel (XD01-553). One chart for the shared kernel and for every
+  distributor silo: a silo is the same image and the same chart with a values file of its own
+  (values-silo-coelba.yaml) — tenant domain, owning organization, catalog instance id, its own database, its own broker
+  subscriptions and its own node pool.
+type: application
+version: 0.1.0
+appVersion: "1.0.0"

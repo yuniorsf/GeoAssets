@@ -1,0 +1,231 @@
+# GeoAssets.Server (apps/GeoAssets.Server/Dockerfile). The defaults describe the shared kernel; a distributor silo is a
+# release of this chart with values-silo-coelba.yaml (or a copy for another company) on top. See README.md.
+
+image:
+  repository: ""   # required, e.g. <registry>/geoassets-server
+  tag: ""          # required unless digest is set; never "latest"
+  digest: ""       # sha256:… — when set it wins over tag (production: pin by digest)
+  pullPolicy: IfNotPresent
+
+imagePullSecrets: []
+
+replicaCount: 2
+
+# ASPNETCORE_ENVIRONMENT. Production reads appsettings.json only (+ the environment below).
+aspnetcoreEnvironment: Production
+
+# GeoAssets:Modules — the kernel's default is [postgres-spatial] (XD01-385). An unknown id fails the startup.
+modules:
+  - postgres-spatial
+
+# A distributor silo (XD01-447). tenantDomain set = this release is a silo: its pods carry the label
+# geoassets.io/tenant-domain and the settings below are rendered. Empty = the shared kernel.
+silo:
+  tenantDomain: ""        # the gateway's X-Tenant-Domain value, e.g. coelba.local
+  organizationId: ""      # GeoAssets:Tenancy:SiloOrganizationId (XD01-493) — the company's organization id, the same in
+                          # the kernel and the silo (ADR-003 D4). Required once tenantDomain is set.
+  catalogInstanceId: ""   # GeoAssets:Catalog:InstanceId (XD01-521); blank = tenantDomain
+
+# GeoAssets:Catalog:InstanceId of the shared kernel; blank = the host's default ("default"). Ignored for a silo.
+catalogInstanceId: ""
+
+tenancy:
+  # GeoAssets:Tenancy:OrganizationFromMembership (XD01-471) — on for every silo.
+  organizationFromMembership: false
+
+# GeoAssets:ForwardedPrefix (XD01-483): the peers whose X-Forwarded-Prefix style.json believes — the gateway's pods.
+# Needed by a silo (the gateway's /silos/{domain}/tiles/** route); empty = the prefix is ignored. In a cluster that is the
+# pod CIDR the gateway's pods get their addresses from: kind 10.244.0.0/16; AKS with Azure CNI Overlay the cluster's pod
+# CIDR (deploy/terraform/azure: modules/aks pod_cidr, default 10.244.0.0/16).
+forwardedPrefix:
+  trustedNetworks: []
+  trustedProxies: []
+
+# Bearer-token validation (Entra External ID / CIAM): the kernel API's own registration. Blank values are not rendered,
+# so appsettings.json's placeholders stay (Microsoft.Identity.Web refuses a blank Instance/ClientId even on /healthz):
+# every authenticated call then answers 401, /healthz still 200.
+azureAdCiam:
+  instance: ""             # https://<tenant subdomain>.ciamlogin.com/
+  tenantId: ""
+  clientId: ""
+  additionalAudiences: []  # XD01-390: the vertical APIs' registrations whose tokens reach the kernel
+  lastKnownGoodLifetime: ""  # XD01-544, e.g. 00:05:00; blank = the host's default (5 min)
+
+# Secrets come from an existing Kubernetes Secret, never from this file. Production: synced from Azure Key Vault (the
+# Secrets Store CSI driver's secretObjects — see secretsStoreCsi — or External Secrets Operator); locally the kind script
+# creates a plain Secret. See README.md "Secrets".
+secret:
+  name: ""   # required
+  keys:
+    connectionString: connectionString                    # ConnectionStrings:GeoAssets (required key)
+    serviceBusConnectionString: serviceBusConnectionString  # read only when broker.transport = ServiceBus
+
+# Mounts a Secrets Store CSI volume so the driver syncs its secretObjects into `secret.name` (it syncs only while a pod
+# mounts it). The SecretProviderClass itself (Azure Key Vault provider, workload identity client id, …) lives outside
+# this chart. Disabled: the Secret must already exist.
+secretsStoreCsi:
+  enabled: false
+  secretProviderClass: ""
+  mountPath: /mnt/secrets-store
+
+# The workflow broker (Workflow:Outbox:Transport, XD01-357/XD01-551): None, ServiceBus or Kafka.
+broker:
+  transport: None
+  serviceBus:
+    topicName: geoassets.workflow
+    # WorkflowServiceBusConsumer:SubscriptionName — the default consumer (the target ledger, OrderStateChangedV1).
+    subscriptionName: ""
+    # WorkflowServiceBusConsumer:Consumers:<key>:SubscriptionName, e.g. AssetMutationApply: kernel-apply.
+    consumers: {}
+  kafka:
+    bootstrapServers: ""
+    topicName: geoassets.workflow
+    groupId: ""   # WorkflowKafkaConsumer:GroupId — a silo's own, never the kernel's (XD01-521)
+
+observability:
+  serviceName: ""        # blank = the release name
+  serviceVersion: ""     # blank = the chart's appVersion
+  exportEnabled: false
+  otlpEndpoint: ""
+  otlpProtocol: Grpc
+
+# Anything else, as plain EnvVar entries (e.g. GeoAssets__Tiles__…). Never a secret value: use valueFrom.secretKeyRef.
+extraEnv: []
+
+service:
+  type: ClusterIP
+  port: 8080
+
+# The kernel has /healthz only (no /readyz): readiness and liveness both use it. The host listens only once its catalog
+# is built and its seeding is done, so /healthz answering means it is ready to serve.
+probes:
+  startup:
+    path: /healthz
+    periodSeconds: 5
+    timeoutSeconds: 3
+    failureThreshold: 60
+  readiness:
+    path: /healthz
+    periodSeconds: 10
+    timeoutSeconds: 3
+    failureThreshold: 3
+  liveness:
+    path: /healthz
+    periodSeconds: 20
+    timeoutSeconds: 3
+    failureThreshold: 3
+
+# Endpoints drain before SIGTERM reaches the process; 0 = no preStop hook.
+preStopSleepSeconds: 5
+terminationGracePeriodSeconds: 30
+
+# Memory request = limit: the runtime sizes its GC to the limit, and the scheduler never overcommits the node with it.
+resources:
+  requests:
+    cpu: 250m
+    memory: 2Gi
+  limits:
+    cpu: "2"
+    memory: 2Gi
+
+# Pod Security Standards "restricted": the image's unprivileged "app" user (APP_UID 1654), read-only root filesystem,
+# writable /tmp only.
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 1654
+  runAsGroup: 1654
+  fsGroup: 1654
+  seccompProfile:
+    type: RuntimeDefault
+
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  runAsNonRoot: true
+  capabilities:
+    drop:
+      - ALL
+
+tmpSizeLimit: 256Mi
+
+serviceAccount:
+  create: true
+  name: ""           # blank = the release name
+  annotations: {}    # e.g. azure.workload.identity/client-id: <managed identity client id>
+
+podAnnotations: {}
+podLabels: {}        # e.g. azure.workload.identity/use: "true"
+
+podDisruptionBudget:
+  enabled: true
+  maxUnavailable: 1
+
+# NetworkPolicy. Enforced only where the cluster runs a network-policy engine: kindnet in kind; in AKS the cluster's
+# network policy (Cilium in deploy/terraform/azure) — without one these objects are accepted and ignored.
+networkPolicy:
+  enabled: true
+  # Ingress to the kernel's port: only these peers. The kernel is reached through the gateway and by the vertical hosts,
+  # never by an Ingress. The peers match each release by its chart name and release name. An empty list fails the
+  # render unless allowAll is true (then any source may reach the port).
+  allowAll: false
+  from:
+    - podSelector:
+        matchLabels:
+          app.kubernetes.io/name: geoassets-gateway
+          app.kubernetes.io/instance: gateway
+    - podSelector:
+        matchLabels:
+          app.kubernetes.io/name: geoassets-neutral-operator
+          app.kubernetes.io/instance: neutral-operator
+  # Egress allow-list (on for every silo, values-silo-coelba.yaml): DNS, the database, the broker, the CIAM tenant and
+  # OTLP — and never the cloud's instance metadata endpoint (169.254.169.254, excluded from every ipBlock below). A rule
+  # whose `to` is empty is not rendered; the database's is required once egress is enabled.
+  egress:
+    enabled: false
+    # kube-dns (CoreDNS) in kube-system: the same labels in kind and AKS.
+    dns:
+      - namespaceSelector:
+          matchLabels:
+            kubernetes.io/metadata.name: kube-system
+        podSelector:
+          matchLabels:
+            k8s-app: kube-dns
+    database:
+      # AKS: the silo's own Flexible Server — its private address as a /32 (or the delegated Postgres subnet).
+      to: []
+      ports: [5432]
+    broker:
+      # Azure Service Bus (AMQP over TLS 5671, AMQP over WebSockets 443).
+      to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except: [169.254.169.254/32]
+      ports: [5671, 443]
+    identity:
+      # The CIAM tenant's metadata and signing keys (https://<tenant>.ciamlogin.com), and Microsoft Entra for workload
+      # identity tokens.
+      to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except: [169.254.169.254/32]
+      ports: [443]
+    otlp:
+      # The OpenTelemetry Collector (XD01-555), e.g. a namespaceSelector + podSelector; empty = no rule.
+      to: []
+      ports: [4317, 4318]
+    # Any further rule, as NetworkPolicyEgressRule objects.
+    extra: []
+
+# Spread over nodes and zones. Size every pool for it: at least 2 nodes across zones (the Terraform's node pools span
+# the region's zones), or a drain leaves no replica elsewhere.
+topologySpreadConstraints:
+  - maxSkew: 1
+    topologyKey: topology.kubernetes.io/zone
+    whenUnsatisfiable: ScheduleAnyway
+  - maxSkew: 1
+    topologyKey: kubernetes.io/hostname
+    whenUnsatisfiable: ScheduleAnyway
+
+nodeSelector: {}
+tolerations: []
+affinity: {}

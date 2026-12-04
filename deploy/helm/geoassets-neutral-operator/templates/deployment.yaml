@@ -1,0 +1,174 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "geoassets-neutral-operator.fullname" . }}
+  labels:
+    {{- include "geoassets-neutral-operator.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.replicaCount }}
+  revisionHistoryLimit: 5
+  selector:
+    matchLabels:
+      {{- include "geoassets-neutral-operator.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "geoassets-neutral-operator.labels" . | nindent 8 }}
+        {{- with .Values.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      {{- with .Values.podAnnotations }}
+      annotations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+    spec:
+      serviceAccountName: {{ include "geoassets-neutral-operator.serviceAccountName" . }}
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: {{ .Values.terminationGracePeriodSeconds }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: neutral-operator
+          image: {{ include "geoassets-neutral-operator.image" . | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          ports:
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+          env:
+            - name: ASPNETCORE_ENVIRONMENT
+              value: {{ .Values.aspnetcoreEnvironment | quote }}
+            - name: ConnectionStrings__NeutralOperator
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "geoassets-neutral-operator.secretName" . }}
+                  key: {{ .Values.secret.keys.connectionString }}
+            - name: GeoCoreServer__BaseUrl
+              value: {{ required "kernelBaseUrl is required (the kernel's root URL)" .Values.kernelBaseUrl | quote }}
+            {{- if .Values.gatewayBaseUrl }}
+            - name: GeoCoreServer__GatewayBaseUrl
+              value: {{ .Values.gatewayBaseUrl | quote }}
+            {{- else if .Values.siloSources }}
+            {{- fail "gatewayBaseUrl is required when siloSources lists a silo" }}
+            {{- end }}
+            {{- range $i, $source := .Values.siloSources }}
+            - name: ServiceOrders__SiloSources__{{ $i }}__TenantDomain
+              value: {{ required "siloSources[].tenantDomain is required" $source.tenantDomain | quote }}
+            - name: ServiceOrders__SiloSources__{{ $i }}__OrganizationId
+              value: {{ required "siloSources[].organizationId is required" $source.organizationId | quote }}
+            {{- end }}
+            - name: ServiceAuth__Enabled
+              value: {{ .Values.serviceAuth.enabled | quote }}
+            {{- if .Values.serviceAuth.enabled }}
+            {{- with .Values.serviceAuth.instance }}
+            - name: ServiceAuth__Instance
+              value: {{ . | quote }}
+            {{- end }}
+            - name: ServiceAuth__TenantId
+              value: {{ required "serviceAuth.tenantId is required when serviceAuth.enabled" .Values.serviceAuth.tenantId | quote }}
+            - name: ServiceAuth__ClientId
+              value: {{ required "serviceAuth.clientId is required when serviceAuth.enabled" .Values.serviceAuth.clientId | quote }}
+            - name: ServiceAuth__ClientSecret
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "geoassets-neutral-operator.secretName" . }}
+                  key: {{ .Values.secret.keys.serviceAuthClientSecret }}
+            - name: ServiceAuth__Scope
+              value: {{ required "serviceAuth.scope is required when serviceAuth.enabled" .Values.serviceAuth.scope | quote }}
+            {{- end }}
+            {{- with .Values.azureAdCiam.instance }}
+            - name: AzureAdCiam__Instance
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .Values.azureAdCiam.tenantId }}
+            - name: AzureAdCiam__TenantId
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .Values.azureAdCiam.clientId }}
+            - name: AzureAdCiam__ClientId
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .Values.azureAdCiam.lastKnownGoodLifetime }}
+            - name: AzureAdCiam__LastKnownGoodLifetime
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .Values.saga.applyTimeout }}
+            - name: Saga__ApplyTimeout
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with (include "geoassets-neutral-operator.brokerEnv" . | trim) }}{{ . | nindent 12 }}{{ end }}
+            {{- with (include "geoassets-neutral-operator.observabilityEnv" . | trim) }}{{ . | nindent 12 }}{{ end }}
+            {{- with .Values.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          startupProbe:
+            httpGet:
+              path: {{ .Values.probes.startup.path }}
+              port: http
+            periodSeconds: {{ .Values.probes.startup.periodSeconds }}
+            timeoutSeconds: {{ .Values.probes.startup.timeoutSeconds }}
+            failureThreshold: {{ .Values.probes.startup.failureThreshold }}
+          readinessProbe:
+            httpGet:
+              path: {{ .Values.probes.readiness.path }}
+              port: http
+            periodSeconds: {{ .Values.probes.readiness.periodSeconds }}
+            timeoutSeconds: {{ .Values.probes.readiness.timeoutSeconds }}
+            failureThreshold: {{ .Values.probes.readiness.failureThreshold }}
+          livenessProbe:
+            httpGet:
+              path: {{ .Values.probes.liveness.path }}
+              port: http
+            periodSeconds: {{ .Values.probes.liveness.periodSeconds }}
+            timeoutSeconds: {{ .Values.probes.liveness.timeoutSeconds }}
+            failureThreshold: {{ .Values.probes.liveness.failureThreshold }}
+          {{- if gt (int .Values.preStopSleepSeconds) 0 }}
+          lifecycle:
+            preStop:
+              sleep:
+                seconds: {{ .Values.preStopSleepSeconds }}
+          {{- end }}
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            {{- if .Values.secretsStoreCsi.enabled }}
+            - name: secrets-store
+              mountPath: {{ .Values.secretsStoreCsi.mountPath }}
+              readOnly: true
+            {{- end }}
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: {{ .Values.tmpSizeLimit }}
+        {{- if .Values.secretsStoreCsi.enabled }}
+        - name: secrets-store
+          csi:
+            driver: secrets-store.csi.k8s.io
+            readOnly: true
+            volumeAttributes:
+              secretProviderClass: {{ required "secretsStoreCsi.secretProviderClass is required when secretsStoreCsi.enabled" .Values.secretsStoreCsi.secretProviderClass | quote }}
+        {{- end }}
+      {{- with .Values.topologySpreadConstraints }}
+      topologySpreadConstraints:
+        {{- include "geoassets-neutral-operator.topologySpreadConstraints" $ | nindent 8 }}
+      {{- end }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}

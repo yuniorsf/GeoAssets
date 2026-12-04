@@ -1,0 +1,73 @@
+# The COELBA distributor silo (XD01-447, epic XD01-550): this chart's values.yaml plus this file. A second company is a
+# copy of this file with its own values — never a change to the chart or the image.
+#
+#   helm upgrade --install silo-coelba deploy/helm/geoassets-kernel -n geoassets \
+#     -f deploy/helm/geoassets-kernel/values-silo-coelba.yaml -f <environment values> \
+#     --set silo.organizationId=<COELBA organization id>
+#
+# The environment values add the image, the CIAM registration, the forwarded-prefix trust (the gateway pods' CIDR) and
+# the database peer of the egress policy (networkPolicy.egress.database.to).
+
+silo:
+  tenantDomain: coelba.local
+  # The COELBA organization's id — the same in the kernel and in this silo (ADR-003 D4). Required; set per environment,
+  # not committed.
+  organizationId: ""
+  # ADR-003 D5: NeutralOperator.Server addresses a COELBA order's occupancy write-back to this id.
+  catalogInstanceId: coelba.local
+
+tenancy:
+  organizationFromMembership: true
+
+# Its own database: a Secret of its own, whose connectionString names the silo's database (production: its own Azure
+# Database for PostgreSQL Flexible Server, docs/runbooks/silo-backup-restore.md).
+secret:
+  name: silo-coelba-secrets
+
+# Its own broker subscriptions (deploy/broker/Config.json: silo-coelba-ledger, silo-coelba-apply) — never the kernel's,
+# nor another silo's: each would take the other's messages.
+broker:
+  transport: ServiceBus
+  serviceBus:
+    subscriptionName: silo-coelba-ledger
+    consumers:
+      AssetMutationApply: silo-coelba-apply
+  kafka:
+    groupId: geoassets-silo-coelba
+
+observability:
+  serviceName: geoassets-server-coelba
+
+# The silo's own node pool, one per company: nodes labelled geoassets.io/silo=coelba and tainted
+# geoassets.io/silo=coelba:NoSchedule, so only COELBA's silo pods run there and they run nowhere else. The same label and
+# taint as deploy/terraform/azure's silo module (node pool "scoelba": node_labels/node_taints geoassets.io/silo=<company>);
+# another company's copy of this file names its own value, never "coelba".
+nodeSelector:
+  geoassets.io/silo: coelba
+tolerations:
+  - key: geoassets.io/silo
+    operator: Equal
+    value: coelba
+    effect: NoSchedule
+
+# A COELBA-sized catalog (≈ 784 k features) is held in memory: deploy/distributor-silo caps the container at 6 GiB.
+resources:
+  requests:
+    cpu: 500m
+    memory: 6Gi
+  limits:
+    cpu: "4"
+    memory: 6Gi
+
+# Only the gateway reaches a silo (NeutralOperator.Server goes through the gateway with X-Tenant-Domain); and the silo
+# reaches only DNS, its own database, the broker, the CIAM tenant (and OTLP once configured). database.to is set per
+# environment: AKS the silo's own Flexible Server's private address as a /32 (deploy/terraform/azure: module silo's
+# postgres, in the delegated Postgres subnet — production 10.40.4.0/24, staging 10.41.4.0/24).
+networkPolicy:
+  from:
+    - podSelector:
+        matchLabels:
+          app.kubernetes.io/name: geoassets-gateway
+          app.kubernetes.io/instance: gateway
+  egress:
+    enabled: true
