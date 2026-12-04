@@ -12,7 +12,7 @@ Both are off in the shipped defaults, so a deployment changes nothing until thes
 | Where | What | Ticket |
 |---|---|---|
 | Local `deploy/server` stack | Model (b) end to end for the Web client, and validated partitioning | XD01-537 |
-| iOS Simulator against the local stack, with NeutralOperator.Server standalone | MAUI sign-in consents to the extra scope; per-route tokens are acquired silently | **Not proven yet.** XD01-403's first run (2026-12-03) stopped before sign-in because the MAUI app rendered nothing (fixed by XD01-571), and its redirect URI did not match the registration's (fixed by XD01-573). Check 8 is pending XD01-403's simulator sign-in. |
+| A physical iPhone against the local stack, with NeutralOperator.Server standalone | MAUI sign-in consents to the extra scope; per-route tokens are acquired silently | XD01-403, 2026-12-04 (check 8). It needed the fix of XD01-581: before it, a successful sign-in landed back on the sign-in page. The iOS Simulator can't complete an MSAL sign-in (it ignores the app's keychain entitlements), so this check needs a device. |
 | Each deployed environment | This runbook | XD01-572 (no deployed environment existed on 2026-12-03) |
 
 The repository is public: client and tenant ids below are placeholders. The real ones are in the tenant and on the Jira

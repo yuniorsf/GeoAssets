@@ -13,6 +13,7 @@
     SQLCipher package the app ships (every test that opens SQLite selects it first, as the app does), and the
     pre-XD01-438 tile table's additive migration on an existing database with data.
     XD01-573: the MSAL settings, redirect URI and unconfigured behaviour.
+    XD01-581: the signed-in authentication state, with MSAL.NET over a seeded token cache and an in-process token endpoint.
   -->
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
