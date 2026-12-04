@@ -1,0 +1,15 @@
+# actionlint configuration (checked with rhysd/actionlint:1.7.12).
+#
+# XD01-575 (https://xdicor.atlassian.net/browse/XD01-575): actionlint's built-in
+# metadata for anthropics/claude-code-action@v1 predates the action's Workload
+# Identity Federation inputs, so it reports them as undefined although the
+# action's own action.yml at v1 defines them. Only those five input names, only
+# on that action and only in the two workflows that use it are ignored; any
+# other undefined input (a typo included) is still reported.
+paths:
+  .github/workflows/claude-on-demand-agent.yml:
+    ignore:
+      - '^input "anthropic_(federation_rule_id|organization_id|service_account_id|workspace_id|oidc_audience)" is not defined in action "anthropics/claude-code-action@v1"\. '
+  .github/workflows/claude-auto-pr-review.yml:
+    ignore:
+      - '^input "anthropic_(federation_rule_id|organization_id|service_account_id|workspace_id|oidc_audience)" is not defined in action "anthropics/claude-code-action@v1"\. '
