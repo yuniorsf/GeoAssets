@@ -39,7 +39,7 @@ language features, or planning a future migration.
 
 | File | Topic | Status |
 |---|---|---|
-| [future-language-features.md](references/future-language-features.md) | Closed hierarchies, union types, closed enums (C# 15 / .NET 11) | `future` — GA targeted November 2026 |
+| [future-language-features.md](references/future-language-features.md) | Closed hierarchies, union types (C# 15 / .NET 11, GA 2026-11-10; closed enums did not ship) | `future` — deferred to .NET 12 LTS, revisit at .NET 12 RC1 (XD01-25) |
 | [code-quality-metrics-and-safe-coding.md](references/code-quality-metrics-and-safe-coding.md) | Cyclomatic complexity, coupling, IDisposable, static analysis tooling | `current` |
 | [code-reusability-and-net-libraries.md](references/code-reusability-and-net-libraries.md) | DRY, the reuse lifecycle, .NET Standard vs. netX.0, refactoring triggers, NuGet/OpenAPI | `current` |
 | [design-patterns-and-dotnet.md](references/design-patterns-and-dotnet.md) | SOLID, GoF patterns, dependency injection lifetimes, .NET Generic Host, AI-agent patterns | `current` |
