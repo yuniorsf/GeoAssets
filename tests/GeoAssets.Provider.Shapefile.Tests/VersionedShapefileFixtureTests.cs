@@ -12,8 +12,8 @@ namespace GeoAssets.Provider.Shapefile.Tests;
 /// (<c>tests/fixtures/providers/</c>): a SIRGAS 2000 / UTM 24S point set with a UTF-8 <c>.cpg</c>, reprojected by its
 /// <c>.prj</c> to WGS84 within a centimetre of where the poles are. Run natively and by
 /// <c>scripts/test-providers-linux.sh</c> in a Linux container (macOS-vs-Linux drift). The DBF's numeric attributes are
-/// turned to text with the process's current culture — pinned to the invariant culture here, and characterised under
-/// pt-BR by <see cref="ANumericAttribute_IsTextInTheCurrentCulture"/>.
+/// turned to invariant text whatever the machine's culture (XD01-546) — checked under comma-decimal and other-grouping
+/// cultures by <see cref="TheImport_IsTheSame_InAnyCulture"/>.
 /// </summary>
 public sealed class VersionedShapefileFixtureTests
 {
@@ -23,7 +23,9 @@ public sealed class VersionedShapefileFixtureTests
     [Fact]
     public async Task TheVersionedArchive_ImportsEveryPole_ReprojectedToWgs84_WithItsAttributes()
     {
-        var features = await WithCultureAsync(CultureInfo.InvariantCulture, ImportAsync);
+        IReadOnlyList<GeoFeature> features;
+        using (CultureScope.Use(CultureInfo.InvariantCulture))
+            features = await ImportAsync();
 
         features.Should().HaveCount(ProviderFixtureDataset.Poles.Count);
         foreach (var (feature, pole) in features.Zip(ProviderFixtureDataset.Poles))
@@ -37,12 +39,30 @@ public sealed class VersionedShapefileFixtureTests
         }
     }
 
-    [Fact]
-    public async Task ANumericAttribute_IsTextInTheCurrentCulture()
+    [Theory]
+    [InlineData("pt-BR")]
+    [InlineData("de-DE")]
+    [InlineData("fr-FR")]
+    [InlineData("de-CH")]
+    public async Task TheImport_IsTheSame_InAnyCulture(string cultureName)
     {
-        var features = await WithCultureAsync(new CultureInfo("pt-BR"), ImportAsync);
+        IReadOnlyList<GeoFeature> invariant;
+        using (CultureScope.Use(CultureInfo.InvariantCulture))
+            invariant = await ImportAsync();
 
-        features[0].Properties.CustomAttributes["HEIGHT"].Should().Be("11,5", "the DBF value is formatted with the current culture (reported by XD01-529)");
+        var culture = new CultureInfo(cultureName);
+        IReadOnlyList<GeoFeature> features;
+        using (CultureScope.Use(culture))
+        {
+            (1234567.5).ToString("N1", CultureInfo.CurrentCulture).Should().NotBe("1,234,567.5", "the test must really run under {0}'s separators", cultureName);
+            features = await ImportAsync();
+        }
+
+        features.Select(f => (f.Properties.Name, f.Properties.CustomAttributes)).Should().BeEquivalentTo(
+            invariant.Select(f => (f.Properties.Name, f.Properties.CustomAttributes)),
+            options => options.WithStrictOrdering(),
+            "a DBF value must not depend on the machine's culture (XD01-546)");
+        features[0].Properties.CustomAttributes["HEIGHT"].Should().Be(ProviderFixtureDataset.Poles[0].Height);
     }
 
     private static async Task<IReadOnlyList<GeoFeature>> ImportAsync()
@@ -54,19 +74,5 @@ public sealed class VersionedShapefileFixtureTests
 
         IAssetProvider provider = await new ShapefileProviderPlugin().CreateAsync(config, null!);
         return provider.GetAll();
-    }
-
-    private static async Task<T> WithCultureAsync<T>(CultureInfo culture, Func<Task<T>> action)
-    {
-        var previous = CultureInfo.CurrentCulture;
-        CultureInfo.CurrentCulture = culture;
-        try
-        {
-            return await action();
-        }
-        finally
-        {
-            CultureInfo.CurrentCulture = previous;
-        }
     }
 }
