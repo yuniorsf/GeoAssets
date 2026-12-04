@@ -10,7 +10,13 @@ deploy/helm/kind/up.sh                                   # create or reuse every
 deploy/helm/kind/up.sh --env-root ~/src/GeoAssets        # read the git-ignored env files of another checkout
 deploy/helm/kind/up.sh --no-build --tag <tag>            # reinstall with images already in the registry
 deploy/helm/kind/down.sh                                 # delete the cluster and the registry
+scripts/release-local.sh <tag> --env-root ~/src/GeoAssets   # a release, as the release workflow does it (XD01-557)
 ```
+
+`scripts/release-local.sh` rehearses a release (XD01-557, [`docs/runbooks/release.md`](../../../docs/runbooks/release.md))
+on a cluster `up.sh` created: it builds the images once under the tag and the commit SHA, deploys them **by digest** with
+[`../release.sh`](../release.sh) and runs [`../smoke.sh`](../smoke.sh). `up.sh` and it share [`lib.sh`](lib.sh) (the
+images, the CIAM values generated from the env files).
 
 Requires Docker, `kind`, `kubectl`, `helm`, `kubeconform`, `openssl`, `curl` and `jq`. Docker needs about 4 GiB of
 memory for the cluster; stop the local Compose stacks first (they hold port 8081 and memory):
@@ -41,7 +47,8 @@ memory for the cluster; stop the local Compose stacks first (they hold port 8081
    `kubectl apply --server-side` (no `last-applied-configuration` copy of the data), never onto a command line or into
    the repository.
 9. The releases, each `helm upgrade --install --wait` with [`values/`](values) on top of the chart defaults (the silo:
-   `values-silo-coelba.yaml`, then `values/silo-coelba.yaml`). `kernel`, `silo-coelba` and `neutral-operator` first run
+   `values-silo-coelba.yaml`, then `values/silo-coelba.yaml`), through [`../release.sh`](../release.sh) — the release
+   workflow's deploy step (XD01-557). `kernel`, `silo-coelba` and `neutral-operator` first run
    their migration Jobs (pre-install/pre-upgrade hooks, the `migrations` image of the same tag): every chain of
    `geoassets`, `geoassets_coelba` and `geoassets_neutral_operator` — see [`../README.md`](../README.md#database-migrations-xd01-554).
    After `kernel` and `silo-coelba`, the sample data (`deploy/test/db/seed/kernel.sql`, `silo-coelba.sql`, re-runnable)

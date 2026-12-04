@@ -8,6 +8,16 @@ output "namespace" {
   value       = local.namespace
 }
 
+output "release" {
+  description = "The silo's Helm release (deploy/helm), whose pods and migration Jobs the workload identity is federated for."
+  value       = local.release
+}
+
+output "federated_subjects" {
+  description = "The service accounts federated to the silo's workload identity: its pods', then its migration Jobs'."
+  value       = module.identity.federated_subjects
+}
+
 output "key_vault_name" {
   description = "The silo's own vault."
   value       = module.key_vault.name

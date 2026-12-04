@@ -67,13 +67,13 @@ variable "postgres" {
 }
 
 variable "namespace" {
-  description = "Kubernetes namespace of the silo's kernel; null = silo-<name>."
+  description = "Kubernetes namespace of the silo's kernel release (deploy/helm installs every release of an environment in one namespace)."
   type        = string
-  default     = null
+  default     = "geoassets"
 }
 
 variable "service_account" {
-  description = "Service account of the silo's kernel (federated to its workload identity)."
+  description = "Service account of the silo kernel's pods (federated to its workload identity with its migration Jobs' silo-<name>-migrations); null = the release name silo-<name> (the chart's default)."
   type        = string
-  default     = "geoassets-server"
+  default     = null
 }

@@ -1,0 +1,263 @@
+# XD01-557: the pilot's release (epic XD01-550). A tag v* builds every image once, pushes it to the shared Azure Container
+# Registry under the tag and the commit SHA, then deploys those digests with Helm — staging automatically, production
+# after the `production` environment's required reviewer approves (promoted by digest, never rebuilt). One tag releases
+# the shared tier and every silo. Runbook: docs/runbooks/release.md.
+#
+# GitHub Actions does not run on this repository yet (a known account issue): this workflow is written and checked with
+# actionlint, not run. Until it runs, scripts/release-local.sh rehearses the same steps against deploy/helm/kind.
+#
+# No secret is stored: every job that touches Azure signs in through OIDC federation, one identity per GitHub
+# environment (federated credential subject repo:<owner>/<repo>:environment:<name>). Setup, done at go-live
+# (docs/runbooks/release.md "Go-live setup"):
+#   repository variables   ACR_NAME (the registry, <name>.azurecr.io); DEPLOY_RUNS_ON (optional: the deploy jobs' runner
+#                          as JSON, e.g. '["self-hosted","geoassets-deploy"]' — the AKS API server admits only
+#                          api_server_authorized_ip_ranges; default "ubuntu-latest")
+#   environment registry   AZURE_CLIENT_ID, AZURE_TENANT_ID, AZURE_SUBSCRIPTION_ID (an identity with AcrPush only)
+#   environments staging, production
+#                          AZURE_CLIENT_ID, AZURE_TENANT_ID, AZURE_SUBSCRIPTION_ID, AKS_RESOURCE_GROUP, AKS_CLUSTER_NAME,
+#                          GATEWAY_URL (https://<api host>), WEB_URL (optional), and one HELM_VALUES_<RELEASE> per values
+#                          file of deploy/helm/environments/<env> (KERNEL, SILO_COELBA, GATEWAY, WEB, NEUTRAL_OPERATOR):
+#                          the YAML that is not committed (ids, host names). production: a required reviewer.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+# One release at a time, end to end: a tag waits while another is building, deploying or awaiting its production
+# approval (reject that deployment to let the next one through). A newer waiting tag replaces an older waiting one.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions: {}
+
+env:
+  # AKS's node pools are amd64 (Standard_D*s_v5): one platform. A list (linux/amd64,linux/arm64) builds multi-arch images;
+  # every Dockerfile builds for BuildKit's TARGETARCH.
+  IMAGE_PLATFORMS: linux/amd64
+  HELM_VERSION: v4.3.1
+  KUBECTL_VERSION: v1.36.1
+  KUBELOGIN_VERSION: v0.2.22
+
+jobs:
+  prepare:
+    name: Prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      tag: ${{ steps.release.outputs.tag }}
+      commit: ${{ steps.release.outputs.commit }}
+      created: ${{ steps.release.outputs.created }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Check the tag and its commit
+        id: release
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          # An image tag (at most 128 characters) that is also a Helm --set-string value.
+          if [[ ! "$TAG" =~ ^v[0-9A-Za-z][0-9A-Za-z._-]{0,126}$ ]]; then
+            echo "::error::'$TAG' is not a release tag: v, then letters, digits, '.', '_' or '-'"
+            exit 1
+          fi
+          commit="$(git rev-parse HEAD)"
+          # Releases come from the integration branch's history only.
+          if ! git merge-base --is-ancestor "$commit" origin/develop; then
+            echo "::error::$TAG ($commit) is not on develop's history"
+            exit 1
+          fi
+          {
+            echo "tag=$TAG"
+            echo "commit=$commit"
+            echo "created=$(git log -1 --format=%cI "$commit")"
+          } >> "$GITHUB_OUTPUT"
+          echo "### Release $TAG ($commit)" >> "$GITHUB_STEP_SUMMARY"
+
+  build:
+    name: Image ${{ matrix.image.name }}
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    environment: registry
+    permissions:
+      contents: read
+      id-token: write
+    strategy:
+      fail-fast: true
+      matrix:
+        image:
+          - { name: server, dockerfile: apps/GeoAssets.Server/Dockerfile }
+          - { name: gateway, dockerfile: apps/GeoAssets.Gateway/Dockerfile }
+          - { name: web, dockerfile: apps/GeoAssets.Web/Dockerfile }
+          - { name: neutral-operator, dockerfile: apps/GeoAssets.NeutralOperator.Server/Dockerfile }
+          - { name: migrations, dockerfile: deploy/migrations/Dockerfile }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check the environment's variables
+        env:
+          ACR_NAME: ${{ vars.ACR_NAME }}
+          AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+          AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+          AZURE_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+        run: |
+          missing=()
+          for name in ACR_NAME AZURE_CLIENT_ID AZURE_TENANT_ID AZURE_SUBSCRIPTION_ID; do
+            [[ -n "${!name}" ]] || missing+=("$name")
+          done
+          if [[ ${#missing[@]} -gt 0 ]]; then
+            echo "::error::Variables missing for the registry environment: ${missing[*]} (docs/runbooks/release.md \"Go-live setup\")"
+            exit 1
+          fi
+
+      - name: Sign in to Azure (OIDC)
+        uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Sign in to the registry
+        env:
+          ACR_NAME: ${{ vars.ACR_NAME }}
+        run: az acr login --name "$ACR_NAME"
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Build and push
+        id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: ${{ matrix.image.dockerfile }}
+          platforms: ${{ env.IMAGE_PLATFORMS }}
+          push: true
+          # No build cache: a tag's cache is visible to no other tag, and every release builds from scratch.
+          no-cache: true
+          pull: true
+          provenance: mode=max
+          sbom: true
+          tags: |
+            ${{ vars.ACR_NAME }}.azurecr.io/geoassets/${{ matrix.image.name }}:${{ needs.prepare.outputs.tag }}
+            ${{ vars.ACR_NAME }}.azurecr.io/geoassets/${{ matrix.image.name }}:${{ needs.prepare.outputs.commit }}
+          labels: |
+            org.opencontainers.image.title=geoassets/${{ matrix.image.name }}
+            org.opencontainers.image.version=${{ needs.prepare.outputs.tag }}
+            org.opencontainers.image.revision=${{ needs.prepare.outputs.commit }}
+            org.opencontainers.image.created=${{ needs.prepare.outputs.created }}
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+
+      - name: Record the digest
+        env:
+          NAME: ${{ matrix.image.name }}
+          DIGEST: ${{ steps.build.outputs.digest }}
+          REPOSITORY: ${{ vars.ACR_NAME }}.azurecr.io/geoassets/${{ matrix.image.name }}
+        run: |
+          [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::no digest for $NAME"; exit 1; }
+          mkdir -p "$RUNNER_TEMP/digests"
+          printf '%s\n' "$DIGEST" > "$RUNNER_TEMP/digests/$NAME"
+          echo "| \`$NAME\` | \`$REPOSITORY@$DIGEST\` |" >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: digest-${{ matrix.image.name }}
+          path: ${{ runner.temp }}/digests/${{ matrix.image.name }}
+          if-no-files-found: error
+          retention-days: 90
+
+  staging:
+    name: Deploy to staging
+    needs: [prepare, build]
+    runs-on: ${{ fromJSON(vars.DEPLOY_RUNS_ON || '"ubuntu-latest"') }}
+    timeout-minutes: 180
+    environment:
+      name: staging
+      url: ${{ vars.WEB_URL }}
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Download the image digests
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: digest-*
+          path: ${{ runner.temp }}/digests
+          merge-multiple: true
+
+      - name: Release to staging
+        uses: ./.github/actions/helm-release
+        with:
+          environment: staging
+          tag: ${{ needs.prepare.outputs.tag }}
+          commit: ${{ needs.prepare.outputs.commit }}
+          digests-dir: ${{ runner.temp }}/digests
+          acr-name: ${{ vars.ACR_NAME }}
+          azure-client-id: ${{ vars.AZURE_CLIENT_ID }}
+          azure-tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          azure-subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+          aks-resource-group: ${{ vars.AKS_RESOURCE_GROUP }}
+          aks-cluster-name: ${{ vars.AKS_CLUSTER_NAME }}
+          gateway-url: ${{ vars.GATEWAY_URL }}
+          web-url: ${{ vars.WEB_URL }}
+          vars-json: ${{ toJSON(vars) }}
+          helm-version: ${{ env.HELM_VERSION }}
+          kubectl-version: ${{ env.KUBECTL_VERSION }}
+          kubelogin-version: ${{ env.KUBELOGIN_VERSION }}
+
+  production:
+    name: Deploy to production
+    # The same digests as staging, after staging passed its smoke check and the production environment's required
+    # reviewer approved.
+    needs: [prepare, build, staging]
+    runs-on: ${{ fromJSON(vars.DEPLOY_RUNS_ON || '"ubuntu-latest"') }}
+    timeout-minutes: 180
+    environment:
+      name: production
+      url: ${{ vars.WEB_URL }}
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Download the image digests
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: digest-*
+          path: ${{ runner.temp }}/digests
+          merge-multiple: true
+
+      - name: Release to production
+        uses: ./.github/actions/helm-release
+        with:
+          environment: production
+          tag: ${{ needs.prepare.outputs.tag }}
+          commit: ${{ needs.prepare.outputs.commit }}
+          digests-dir: ${{ runner.temp }}/digests
+          acr-name: ${{ vars.ACR_NAME }}
+          azure-client-id: ${{ vars.AZURE_CLIENT_ID }}
+          azure-tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          azure-subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+          aks-resource-group: ${{ vars.AKS_RESOURCE_GROUP }}
+          aks-cluster-name: ${{ vars.AKS_CLUSTER_NAME }}
+          gateway-url: ${{ vars.GATEWAY_URL }}
+          web-url: ${{ vars.WEB_URL }}
+          vars-json: ${{ toJSON(vars) }}
+          helm-version: ${{ env.HELM_VERSION }}
+          kubectl-version: ${{ env.KUBECTL_VERSION }}
+          kubelogin-version: ${{ env.KUBELOGIN_VERSION }}

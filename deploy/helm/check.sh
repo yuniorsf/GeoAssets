@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # XD01-553: the static checks of the GeoAssets Helm charts — `helm lint --strict` and `helm template` piped through
 # `kubeconform -strict` for every chart, with its defaults and with every values file it is deployed with (the COELBA silo,
-# the kind overlays). Nothing touches a cluster.
+# the kind overlays, and — XD01-557 — the staging and production environments, rendered by release.sh). Nothing touches
+# a cluster.
 #
 #   deploy/helm/check.sh [--kubernetes-version <x.y.z>]
 #
@@ -71,6 +72,36 @@ run "neutral-operator (defaults)" geoassets-neutral-operator --set secret.name=n
   "${migrations[@]}"
 run "neutral-operator (kind)" geoassets-neutral-operator -f "$kind/neutral-operator.yaml" --set serviceAuth.enabled=true \
   --set serviceAuth.tenantId=check --set serviceAuth.clientId=check --set serviceAuth.scope=check
+
+# The release workflow's environments (XD01-557): every release of environments/<env>, composed by release.sh exactly as
+# the workflow deploys them (silo values layered, images by digest), with placeholders for what the GitHub environment
+# variables HELM_VALUES_<RELEASE> add (ids, host names, the silo's database address).
+placeholders="$(mktemp -d "${TMPDIR:-/tmp}/geoassets-check.XXXXXX")"
+trap 'rm -rf "$placeholders"' EXIT
+mkdir -p "$placeholders/values" "$placeholders/digests"
+cat > "$placeholders/values/silo-coelba.yaml" <<'YAML'
+silo:
+  organizationId: 00000000-0000-4000-8000-000000000000
+networkPolicy:
+  egress:
+    database:
+      to:
+        - ipBlock:
+            cidr: 10.40.4.4/32
+YAML
+printf 'gatewayUrl: https://api.example.invalid\n' > "$placeholders/values/web.yaml"
+for name in server gateway web neutral-operator migrations; do
+  printf 'sha256:%064d\n' 0 > "$placeholders/digests/$name"
+done
+for environment in staging production; do
+  printf '== environment %s (release.sh --dry-run)\n' "$environment"
+  if ! "$helm_dir/release.sh" --dry-run --values-dir "$helm_dir/environments/$environment" \
+      --extra-values-dir "$placeholders/values" --registry registry.invalid --tag check --digests-dir "$placeholders/digests" \
+      2>/dev/null | kubeconform -strict -summary -kubernetes-version "$kubernetes_version" -; then
+    echo "FAIL: release.sh --dry-run | kubeconform (environment $environment)" >&2
+    failed=1
+  fi
+done
 
 # Values the charts must refuse (the render fails with the message given).
 refuse() {

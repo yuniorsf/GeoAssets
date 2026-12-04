@@ -26,6 +26,7 @@
 
 ## Runbooks (`runbooks/`)
 - [Geo Entity Table Rewrites](runbooks/geo-entity-table-rewrites.md)
+- [Release (tag → images → Helm, rollback, go-live setup)](runbooks/release.md)
 - [MAUI Device Verification](runbooks/maui-device-verification.md)
 - [Silo Backup and Restore](runbooks/silo-backup-restore.md)
 - [Tier 2 Silo Onboarding](runbooks/tier2-silo-onboarding.md)

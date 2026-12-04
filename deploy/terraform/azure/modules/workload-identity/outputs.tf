@@ -7,3 +7,11 @@ output "principal_id" {
   description = "Object id of the identity."
   value       = azurerm_user_assigned_identity.this.principal_id
 }
+
+output "federated_subjects" {
+  description = "The service accounts federated to the identity: the release's pods, then its migration Jobs' hook account."
+  value = tolist([
+    "system:serviceaccount:${var.namespace}:${local.service_account}",
+    "system:serviceaccount:${var.namespace}:${local.migrations_service_account}",
+  ])
+}

@@ -179,6 +179,7 @@ module "kernel_identity" {
   resource_group_name = azurerm_resource_group.this.name
   oidc_issuer_url     = module.aks.oidc_issuer_url
   namespace           = var.workload_namespace
+  release             = var.kernel_release
   service_account     = var.kernel_service_account
   key_vault_id        = module.key_vault.id
   tags                = local.tags
@@ -192,6 +193,7 @@ module "neutral_operator_identity" {
   resource_group_name = azurerm_resource_group.this.name
   oidc_issuer_url     = module.aks.oidc_issuer_url
   namespace           = var.workload_namespace
+  release             = var.neutral_operator_release
   service_account     = var.neutral_operator_service_account
   key_vault_id        = module.key_vault.id
   tags                = local.tags
