@@ -31,7 +31,7 @@ namespace GeoAssets.Server.Tests.FeatureCatalogs;
 /// </summary>
 [Trait("Category", "Integration")]
 [Trait("SubCategory", "Postgres")]
-public sealed class WfsGetFeatureBboxPostgresTests : IAsyncLifetime
+public sealed class WfsGetFeatureBboxPostgresTests : IAsyncLifetime, IClassFixture<ClassDatabases<WfsGetFeatureBboxPostgresTests>>
 {
     private const int Seeded = 25_000;
     private const string Box = "&BBOX=-50,-20,-49,-19,urn:ogc:def:crs:EPSG::4326";
@@ -98,7 +98,7 @@ public sealed class WfsGetFeatureBboxPostgresTests : IAsyncLifetime
 
             var org = Guid.NewGuid();
             var largeOrg = Guid.NewGuid();
-            var connectionString = await OrganizationGrantsPostgres.CreateGeoAssetsDatabaseAsync();
+            var connectionString = await OrganizationGrantsPostgres.CreateGeoAssetsDatabaseAsync(ClassDatabases<WfsGetFeatureBboxPostgresTests>.Databases);
             await using (var db = new GeoAssetsDbContext(Options(connectionString).Options))
                 await db.Database.MigrateAsync();
 

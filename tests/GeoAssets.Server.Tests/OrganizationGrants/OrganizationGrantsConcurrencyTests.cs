@@ -2,6 +2,7 @@ using FluentAssertions;
 using GeoAssets.Identity.Authorization.EFCore;
 using GeoAssets.Identity.Authorization.EFCore.Repositories;
 using GeoAssets.Identity.Authorization.Services;
+using GeoAssets.Testing.Postgres;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Time.Testing;
 using Xunit;
@@ -16,7 +17,7 @@ namespace GeoAssets.Server.Tests.OrganizationGrants;
 [Collection("OrganizationGrantsPostgres")]
 [Trait("Category", "Integration")]
 [Trait("SubCategory", "Postgres")]
-public sealed class OrganizationGrantsConcurrencyTests
+public sealed class OrganizationGrantsConcurrencyTests : IAsyncLifetime, IAsyncDisposable
 {
     private const int Callers = 16;
 
@@ -33,11 +34,19 @@ public sealed class OrganizationGrantsConcurrencyTests
         { null, "3550308" },
     };
 
+    private readonly TrackedDatabases _databases = new();
+
+    public Task InitializeAsync() => Task.CompletedTask;
+
+    public Task DisposeAsync() => _databases.DisposeAsync().AsTask();
+
+    ValueTask IAsyncDisposable.DisposeAsync() => _databases.DisposeAsync();
+
     [Theory]
     [MemberData(nameof(Keys))]
     public async Task UpsertAsync_ParallelUpsertsOfOneKey_StoreOneActiveGrantAndOneCreated(string? resourceType, string? scopeId)
     {
-        var connectionString = await OrganizationGrantsPostgres.CreateMigratedDatabaseAsync();
+        var connectionString = await OrganizationGrantsPostgres.CreateMigratedDatabaseAsync(_databases);
         var key = new OrganizationGrantKey(Grantee, Resource, resourceType, scopeId);
         var requests = Enumerable.Range(0, Callers).Select(_ => Request(key, ["ip-billing:read"])).ToList();
 
@@ -60,7 +69,7 @@ public sealed class OrganizationGrantsConcurrencyTests
     [MemberData(nameof(Keys))]
     public async Task UpsertAsync_ParallelUpsertsWithDifferentActions_StoreOneActiveGrantEqualToOneRequest(string? resourceType, string? scopeId)
     {
-        var connectionString = await OrganizationGrantsPostgres.CreateMigratedDatabaseAsync();
+        var connectionString = await OrganizationGrantsPostgres.CreateMigratedDatabaseAsync(_databases);
         var key = new OrganizationGrantKey(Grantee, Resource, resourceType, scopeId);
         var requests = Enumerable.Range(0, Callers).Select(i => Request(key, [$"ip-billing:action-{i}"])).ToList();
 
@@ -77,7 +86,7 @@ public sealed class OrganizationGrantsConcurrencyTests
     [Fact]
     public async Task UpsertAsync_ParallelUpsertsOfDifferentKeys_EachKeyGetsItsOwnGrant()
     {
-        var connectionString = await OrganizationGrantsPostgres.CreateMigratedDatabaseAsync();
+        var connectionString = await OrganizationGrantsPostgres.CreateMigratedDatabaseAsync(_databases);
         var requests = Enumerable.Range(0, Callers)
             .Select(i => Request(new OrganizationGrantKey(Grantee, Resource, null, $"scope-{i % 4}"), ["ip-billing:read"]))
             .ToList();

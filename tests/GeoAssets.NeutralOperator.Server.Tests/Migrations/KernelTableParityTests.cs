@@ -14,7 +14,7 @@ namespace GeoAssets.NeutralOperator.Server.Tests.Migrations;
 /// </summary>
 [Trait("Category", "Integration")]
 [Trait("SubCategory", "Postgres")]
-public sealed class KernelTableParityTests
+public sealed class KernelTableParityTests : IClassFixture<ClassDatabases<KernelTableParityTests>>
 {
     private const string TablesSql =
         """SELECT table_name::text AS "Value" FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE'""";
@@ -63,11 +63,11 @@ public sealed class KernelTableParityTests
 
     private static async Task<(string Host, string Reference)> MigratedPairAsync()
     {
-        var host = await NeutralOperatorDatabase.NewNameOnEmptyServerAsync();
+        var host = await NeutralOperatorDatabase.NewNameOnEmptyServerAsync(ClassDatabases<KernelTableParityTests>.Databases);
         await using (var db = NeutralOperatorDatabase.ServiceOrderContext(host))
             await db.Database.MigrateAsync();
 
-        var reference = await NeutralOperatorDatabase.NewNameOnEmptyServerAsync();
+        var reference = await NeutralOperatorDatabase.NewNameOnEmptyServerAsync(ClassDatabases<KernelTableParityTests>.Databases);
         await using (var db = NeutralOperatorDatabase.FieldServiceChainContext(reference))
             await db.Database.MigrateAsync();
 

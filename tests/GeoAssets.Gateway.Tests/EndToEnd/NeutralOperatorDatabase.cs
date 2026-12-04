@@ -25,10 +25,10 @@ internal static class NeutralOperatorDatabase
             await vertical.Database.MigrateAsync();
     }, [typeof(ServiceOrderDbContext).Assembly, typeof(NeutralOperatorDbContext).Assembly, Assembly.Load(MigrationsAssembly)]);
 
-    /// <summary>A new, fully migrated database; returns its connection string.</summary>
-    public static async Task<string> CreateMigratedAsync()
+    /// <summary>A new, fully migrated database, dropped with <paramref name="databases"/>; returns its connection string.</summary>
+    public static async Task<string> CreateMigratedAsync(TrackedDatabases databases)
     {
-        var database = await (await SharedPostgis.GetServerAsync()).CreateDatabaseAsync("gateway_no", Template);
+        var database = await databases.CreateAsync("gateway_no", Template);
         return database.UnpooledConnectionString;
     }
 

@@ -1,4 +1,5 @@
 using FluentAssertions;
+using GeoAssets.Testing.Postgres;
 using GeoAssets.Tools.NeutralOperatorDataMove.Tests.Support;
 
 namespace GeoAssets.Tools.NeutralOperatorDataMove.Tests;
@@ -6,7 +7,7 @@ namespace GeoAssets.Tools.NeutralOperatorDataMove.Tests;
 /// <summary>What the tool refuses or reports as a conflict — and that, when it does, it has written nothing.</summary>
 [Trait("Category", "Integration")]
 [Trait("SubCategory", "Postgres")]
-public sealed class RefusalTests
+public sealed class RefusalTests : IAsyncLifetime, IAsyncDisposable
 {
     private const string Org = "a0a0a0a0-0000-4000-8000-000000000382";
 
@@ -17,10 +18,18 @@ public sealed class RefusalTests
 
     // ── conflicts ─────────────────────────────────────────────────────────
 
+    private readonly TrackedDatabases _databases = new();
+
+    public Task InitializeAsync() => Task.CompletedTask;
+
+    public Task DisposeAsync() => _databases.DisposeAsync().AsTask();
+
+    ValueTask IAsyncDisposable.DisposeAsync() => _databases.DisposeAsync();
+
     [Fact]
     public async Task Copy_WhenTheTargetHoldsADifferentRowWithTheSameId_ExitsTwo_AndWritesNothing()
     {
-        var (kernel, target) = await MoveTool.SeededPairAsync();
+        var (kernel, target) = await MoveTool.SeededPairAsync(_databases);
         await Sql.ExecAsync(target, OrderInsert("no-created", "A different order the target made itself"));
         var kernelBefore = await DatabaseState.CaptureAsync(kernel);
         var targetBefore = await DatabaseState.CaptureAsync(target);
@@ -39,7 +48,7 @@ public sealed class RefusalTests
     [Fact]
     public async Task Verify_AfterACopyWhoseTargetRowChanged_ExitsTwo()
     {
-        var (kernel, target) = await MoveTool.SeededPairAsync();
+        var (kernel, target) = await MoveTool.SeededPairAsync(_databases);
         await MoveTool.RunAsync(kernel, target, "copy", "--include-pending-outbox");
         await Sql.ExecAsync(target, """UPDATE public."ServiceOrders" SET "Title" = 'edited' WHERE "Id" = 'no-staged'""");
 
@@ -52,7 +61,7 @@ public sealed class RefusalTests
     [Fact]
     public async Task Verify_BeforeTheCopy_ExitsTwo_ReportingEveryRowMissing()
     {
-        var (kernel, target) = await MoveTool.SeededPairAsync();
+        var (kernel, target) = await MoveTool.SeededPairAsync(_databases);
 
         var result = await MoveTool.RunAsync(kernel, target, "verify");
 
@@ -63,7 +72,7 @@ public sealed class RefusalTests
     [Fact]
     public async Task Plan_WhenAMovedOrdersParentIsNeitherMovedNorInTheTarget_IsAConflict()
     {
-        var (kernel, target) = await MoveTool.SeededPairAsync();
+        var (kernel, target) = await MoveTool.SeededPairAsync(_databases);
         await Sql.ExecAsync(kernel, OrderInsert("kernel-parent", "A kernel parent", "inspection"));
         await Sql.ExecAsync(kernel, OrderInsert("no-orphan", "Orphaned child", parent: "kernel-parent"));
 
@@ -79,7 +88,7 @@ public sealed class RefusalTests
     [Fact]
     public async Task Plan_WhenTheKernelsLedgerAlreadyHoldsAMovedOrderUnderTheVertical_IsAConflict()
     {
-        var (kernel, target) = await MoveTool.SeededPairAsync();
+        var (kernel, target) = await MoveTool.SeededPairAsync(_databases);
         await Sql.ExecAsync(kernel, $$"""
             INSERT INTO "ServiceOrderTargets" ("Id","ServiceOrderId","VerticalId","FeatureId","AssetTypeId","ActivityIdsJson","Status","ConflictLevel","AddedAt","AddedBy","OrganizationId","Version")
             VALUES ('t-keyed','no-created','neutral-operator','pole-k','pole','[]','Pending',0,'2026-11-20T10:00:00Z','svc','{{Org}}',1)
@@ -105,7 +114,7 @@ public sealed class RefusalTests
     [MemberData(nameof(NotAtHead))]
     public async Task Plan_WhenADatabaseIsNotAtTheMigrationHead_Refuses_NamingTheChain(string database, string sql, string code)
     {
-        var (kernel, target) = await MoveTool.SeededPairAsync();
+        var (kernel, target) = await MoveTool.SeededPairAsync(_databases);
         await Sql.ExecAsync(string.Equals(database, "kernel", StringComparison.Ordinal) ? kernel : target, sql);
 
         foreach (var verb in new[] { "plan", "copy", "verify" })
@@ -124,7 +133,7 @@ public sealed class RefusalTests
     [Fact]
     public async Task Plan_WhenTheKernelHasNoMigrationHistoryAtAll_RefusesToApplyTheChainsFirst()
     {
-        var (_, target) = await MoveTool.SeededPairAsync();
+        var (_, target) = await MoveTool.SeededPairAsync(_databases);
         var admin = await MoveDatabases.AdminAsync();
         var empty = MoveDatabases.WithDatabase(admin, "postgres");
 
@@ -148,7 +157,7 @@ public sealed class RefusalTests
     [MemberData(nameof(Drift))]
     public async Task Copy_WhenTheSchemaDriftedFromTheModel_Refuses_AndWritesNothing(string database, string sql, string code)
     {
-        var (kernel, target) = await MoveTool.SeededPairAsync();
+        var (kernel, target) = await MoveTool.SeededPairAsync(_databases);
         await Sql.ExecAsync(string.Equals(database, "kernel", StringComparison.Ordinal) ? kernel : target, sql);
         var targetBefore = await Sql.CountAsync(target, "public.\"ServiceOrders\"");
 
@@ -162,7 +171,7 @@ public sealed class RefusalTests
     [Fact]
     public async Task Plan_WithARoleRowLevelSecurityFilters_Refuses_ForEveryVerb_AndNeverTheOwner()
     {
-        var (kernel, target) = await MoveTool.SeededPairAsync();
+        var (kernel, target) = await MoveTool.SeededPairAsync(_databases);
         var role = $"mover_{Guid.NewGuid():N}";
         await GrantReadAsync(role, "NOBYPASSRLS", kernel, target);
         var filtered = (Kernel: MoveDatabases.WithRole(kernel, role, "pw"), Target: MoveDatabases.WithRole(target, role, "pw"));
@@ -182,7 +191,7 @@ public sealed class RefusalTests
     [Fact]
     public async Task Plan_WithARoleThatBypassesRowLevelSecurity_IsNotRefused()
     {
-        var (kernel, target) = await MoveTool.SeededPairAsync();
+        var (kernel, target) = await MoveTool.SeededPairAsync(_databases);
         var role = $"bypass_{Guid.NewGuid():N}";
         await GrantReadAsync(role, "BYPASSRLS", kernel, target);
 
@@ -195,7 +204,7 @@ public sealed class RefusalTests
     [Fact]
     public async Task Copy_WithARoleThatCannotWriteTheTarget_Refuses_NamingThePrivilege()
     {
-        var (kernel, target) = await MoveTool.SeededPairAsync();
+        var (kernel, target) = await MoveTool.SeededPairAsync(_databases);
         var role = $"reader_{Guid.NewGuid():N}";
         await GrantReadAsync(role, "BYPASSRLS", kernel, target);
 
@@ -209,7 +218,7 @@ public sealed class RefusalTests
     [Fact]
     public async Task AnyVerb_WithTheSameDatabaseForSourceAndTarget_IsRefusedBeforeConnecting()
     {
-        var (kernel, _) = await MoveTool.SeededPairAsync();
+        var (kernel, _) = await MoveTool.SeededPairAsync(_databases);
         var sameDatabaseOtherCredentials = MoveDatabases.WithRole(kernel, "someone-else", "other-pw");
 
         foreach (var verb in new[] { "plan", "copy", "verify" })
@@ -227,7 +236,7 @@ public sealed class RefusalTests
     [Fact]
     public async Task Plan_WhenADatabaseIsUnreachable_ExitsFour_WithoutLeakingTheConnectionString()
     {
-        var (kernel, _) = await MoveTool.SeededPairAsync();
+        var (kernel, _) = await MoveTool.SeededPairAsync(_databases);
         const string unreachable = "Host=127.0.0.1;Port=1;Database=nowhere;Username=nobody;Password=leaky-password-123;Timeout=2;Pooling=false";
 
         var result = await MoveTool.RunAsync(kernel, unreachable, "plan");

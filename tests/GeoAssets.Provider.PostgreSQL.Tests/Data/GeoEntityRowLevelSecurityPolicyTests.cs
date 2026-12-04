@@ -55,7 +55,7 @@ public sealed class GeoEntityRowLevelSecurityPolicyTests(PostgresContainerFixtur
         // in a later test — its session predates the GRANT issued for the new OID, so queries on
         // it fail with "permission denied" even though the role genuinely has the privilege.
         // Clearing the pool forces the next test to open a fresh, correctly-privileged session.
-        NpgsqlConnection.ClearAllPools();
+        ConnectionPools.Clear(fixture.ConnectionString, BuildTenantScopedRoleConnectionString());
     }
 
     private async Task ClearAsync()

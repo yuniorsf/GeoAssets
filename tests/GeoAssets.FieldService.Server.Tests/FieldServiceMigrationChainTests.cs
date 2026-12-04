@@ -28,7 +28,7 @@ namespace GeoAssets.FieldService.Server.Tests;
 /// </summary>
 [Trait("Category", "Integration")]
 [Trait("SubCategory", "Postgres")]
-public partial class FieldServiceMigrationChainTests
+public partial class FieldServiceMigrationChainTests : IAsyncLifetime, IAsyncDisposable
 {
     private const string MigrationsAssemblyName = "GeoAssets.FieldService.Server";
     private const string MigrationName = "AddOrderTypeTargetPolicyAndAttributesSchema";
@@ -51,6 +51,17 @@ public partial class FieldServiceMigrationChainTests
         WHERE oid = '"OrderTypes"'::regclass
         """;
 
+    private readonly TrackedDatabases _databases = new();
+
+    public Task InitializeAsync() => Task.CompletedTask;
+
+    public async Task DisposeAsync() => await _databases.DisposeAsync();
+
+    async ValueTask IAsyncDisposable.DisposeAsync()
+    {
+        await _databases.DisposeAsync();
+        GC.SuppressFinalize(this);
+    }
 
     [Fact]
     public async Task MigrateAsync_OnEmptyPostgres_AppliesEveryMigrationInTheChain()
@@ -451,13 +462,15 @@ public partial class FieldServiceMigrationChainTests
 
     /// <summary>
     /// A context pointed at a database that does not exist yet — the migrator creates it,
-    /// exactly as it would on a brand-new environment.
+    /// exactly as it would on a brand-new environment — dropped once the test is done.
     /// </summary>
-    private static async Task<ServiceOrderDbContext> NewContextOnEmptyDatabaseAsync()
+    private async Task<ServiceOrderDbContext> NewContextOnEmptyDatabaseAsync()
     {
         var server = await SharedPostgis.GetServerAsync();
+        var name = PostgisServer.NewDatabaseName("fieldservice_chain");
+        _databases.TrackName(name);
         var options = new DbContextOptionsBuilder<ServiceOrderDbContext>()
-            .UseNpgsql(server.ConnectionStringFor(PostgisServer.NewDatabaseName("fieldservice_chain")), npgsql => npgsql.MigrationsAssembly(MigrationsAssemblyName))
+            .UseNpgsql(server.ConnectionStringFor(name), npgsql => npgsql.MigrationsAssembly(MigrationsAssemblyName))
             .Options;
         return new ServiceOrderDbContext(options);
     }

@@ -3,6 +3,7 @@ using GeoAssets.Core.Models.Geometry;
 using GeoAssets.Provider.PostgreSQL.Data;
 using GeoAssets.Provider.PostgreSQL.Repositories;
 using GeoAssets.Server.Tests.OrganizationGrants;
+using GeoAssets.Testing.Postgres;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Npgsql;
@@ -19,9 +20,9 @@ internal static class FeatureCacheDatabase
 {
     private static readonly DateTime SeedTime = new(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
 
-    public static async Task<string> CreateAsync()
+    public static async Task<string> CreateAsync(TrackedDatabases databases)
     {
-        var connectionString = await OrganizationGrantsPostgres.CreateGeoAssetsDatabaseAsync();
+        var connectionString = await OrganizationGrantsPostgres.CreateGeoAssetsDatabaseAsync(databases);
         await using var db = new GeoAssetsDbContext(Options(connectionString));
         await db.Database.MigrateAsync();
         return connectionString;

@@ -6,6 +6,7 @@ using GeoAssets.NeutralOperator.Server.Tests.Support;
 using GeoAssets.Server.Tests.IpBillingBridge;
 using GeoAssets.Server.Tests.TokenAudiences;
 using GeoAssets.Testing.Oidc;
+using GeoAssets.Testing.Postgres;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
@@ -107,19 +108,22 @@ public sealed class NeutralOperatorOidcForwardingTests : IDisposable
     {
         private readonly WebApplicationFactory<NeutralOperatorEntryPoint> _factory;
         private readonly HttpMessageHandler _kernelHandler;
+        private readonly TrackedDatabases _databases;
 
-        private Run(StubKernel kernel, HttpMessageHandler kernelHandler, WebApplicationFactory<NeutralOperatorEntryPoint> factory)
+        private Run(StubKernel kernel, HttpMessageHandler kernelHandler, WebApplicationFactory<NeutralOperatorEntryPoint> factory, TrackedDatabases databases)
         {
             Kernel = kernel;
             _kernelHandler = kernelHandler;
             _factory = factory;
+            _databases = databases;
         }
 
         public StubKernel Kernel { get; }
 
         public static async Task<Run> StartAsync(OidcTestServer idp, params string[] kernelAdditionalAudiences)
         {
-            var connectionString = await NeutralOperatorDatabase.CreateMigratedAsync();
+            var databases = new TrackedDatabases();
+            var connectionString = await NeutralOperatorDatabase.CreateMigratedAsync(databases);
             var kernel = new StubKernel();
             await kernel.StartAsync(new KernelJwtAuthentication(kernelAdditionalAudiences, idp));
             var kernelHandler = kernel.CreateHandler();
@@ -141,7 +145,7 @@ public sealed class NeutralOperatorOidcForwardingTests : IDisposable
             });
 
             _ = factory.Services; // starts the host
-            return new Run(kernel, kernelHandler, factory);
+            return new Run(kernel, kernelHandler, factory, databases);
         }
 
         public HttpClient ClientFor(string token)
@@ -156,6 +160,7 @@ public sealed class NeutralOperatorOidcForwardingTests : IDisposable
             await _factory.DisposeAsync();
             await Kernel.DisposeAsync();
             _kernelHandler.Dispose();
+            await _databases.DisposeAsync();
         }
     }
 }

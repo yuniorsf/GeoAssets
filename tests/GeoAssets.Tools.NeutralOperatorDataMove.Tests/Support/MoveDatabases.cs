@@ -14,7 +14,7 @@ namespace GeoAssets.Tools.NeutralOperatorDataMove.Tests.Support;
 /// the vertical's <c>NeutralOperatorDbContext</c> chain) and NeutralOperator.Server's (its own <c>ServiceOrderDbContext</c>
 /// chain, then the vertical's) — handing each test a copy of both as one <see cref="PostgisDatabaseSet"/>
 /// (<see cref="CreatePairAsync"/>), so a test starts on migrated databases of its own in
-/// milliseconds.
+/// milliseconds — dropped with the <see cref="TrackedDatabases"/> of the test or class that made them (XD01-564).
 /// </summary>
 internal static class MoveDatabases
 {
@@ -51,12 +51,12 @@ internal static class MoveDatabases
 
     /// <summary>
     /// A kernel database (<see cref="GeoAssetsDatabases.Kernel"/>) and a NeutralOperator.Server one
-    /// (<see cref="GeoAssetsDatabases.NeutralOperator"/>), created together; returns their connection strings.
+    /// (<see cref="GeoAssetsDatabases.NeutralOperator"/>), created together and dropped with <paramref name="databases"/>;
+    /// returns their connection strings.
     /// </summary>
-    public static async Task<(string Kernel, string Target)> CreatePairAsync()
+    public static async Task<(string Kernel, string Target)> CreatePairAsync(TrackedDatabases databases)
     {
-        var server = await SharedPostgis.GetServerAsync().ConfigureAwait(false);
-        var set = await server.CreateDatabaseSetAsync(
+        var set = await databases.CreateSetAsync(
         [
             new DatabaseRequest(GeoAssetsDatabases.Kernel, KernelTemplate),
             new DatabaseRequest(GeoAssetsDatabases.NeutralOperator, TargetTemplate),

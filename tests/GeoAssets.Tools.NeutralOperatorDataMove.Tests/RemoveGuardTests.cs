@@ -1,4 +1,5 @@
 using FluentAssertions;
+using GeoAssets.Testing.Postgres;
 using GeoAssets.Tools.NeutralOperatorDataMove.Tests.Support;
 
 namespace GeoAssets.Tools.NeutralOperatorDataMove.Tests;
@@ -9,7 +10,7 @@ namespace GeoAssets.Tools.NeutralOperatorDataMove.Tests;
 /// </summary>
 [Trait("Category", "Integration")]
 [Trait("SubCategory", "Postgres")]
-public sealed class RemoveGuardTests
+public sealed class RemoveGuardTests : IAsyncLifetime, IAsyncDisposable
 {
     private const string ServiceOrder = """
         INSERT INTO "ServiceOrders" ("Id","Title","Description","OrderTypeId","Status","Priority","CreatedBy","OrganizationId","CreatedAt","AttributesJson","FeatureIdsJson","RowVersion")
@@ -34,13 +35,21 @@ public sealed class RemoveGuardTests
         { "target", "a copied action log entry was edited", """UPDATE public."OrderActionLogs" SET "Comment" = 'edited' WHERE "ServiceOrderId" = 'no-closed' AND "ActionCode" = 'Cancel'""" },
     };
 
-    private static async Task<(string Kernel, string Target)> CopiedPairAsync()
+    private async Task<(string Kernel, string Target)> CopiedPairAsync()
     {
-        var (kernel, target) = await MoveTool.SeededPairAsync();
+        var (kernel, target) = await MoveTool.SeededPairAsync(_databases);
         (await MoveTool.RunAsync(kernel, target, "copy", "--include-pending-outbox")).ExitCode.Should().Be(0);
         (await MoveTool.RunAsync(kernel, target, "verify")).ExitCode.Should().Be(0);
         return (kernel, target);
     }
+
+    private readonly TrackedDatabases _databases = new();
+
+    public Task InitializeAsync() => Task.CompletedTask;
+
+    public Task DisposeAsync() => _databases.DisposeAsync().AsTask();
+
+    ValueTask IAsyncDisposable.DisposeAsync() => _databases.DisposeAsync();
 
     [Theory]
     [MemberData(nameof(AlterationsAfterTheCopy))]
@@ -78,7 +87,7 @@ public sealed class RemoveGuardTests
     [Fact]
     public async Task Remove_BeforeAnyCopy_RefusesAndDeletesNothing()
     {
-        var (kernel, target) = await MoveTool.SeededPairAsync();
+        var (kernel, target) = await MoveTool.SeededPairAsync(_databases);
         var kernelBefore = await DatabaseState.CaptureAsync(kernel);
 
         var result = await MoveTool.RunAsync(kernel, target, "remove", "--confirm");

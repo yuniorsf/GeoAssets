@@ -23,16 +23,23 @@ internal static class NeutralOperatorDatabase
             await vertical.Database.MigrateAsync();
     }, [typeof(ServiceOrderDbContext).Assembly, typeof(NeutralOperatorDbContext).Assembly, Assembly.Load(NeutralOperatorServerPersistence.MigrationsAssembly)]);
 
-    /// <summary>A new, fully migrated database; returns its connection string.</summary>
-    public static async Task<string> CreateMigratedAsync()
+    /// <summary>A new, fully migrated database, dropped with <paramref name="databases"/>; returns its connection string.</summary>
+    public static async Task<string> CreateMigratedAsync(TrackedDatabases databases)
     {
-        var database = await (await SharedPostgis.GetServerAsync()).CreateDatabaseAsync("no", Template);
+        var database = await databases.CreateAsync("no", Template);
         return database.UnpooledConnectionString;
     }
 
-    /// <summary>The connection string of a database that does not exist yet — the migrator creates it, as it would on a brand-new environment.</summary>
-    public static async Task<string> NewNameOnEmptyServerAsync() =>
-        (await SharedPostgis.GetServerAsync()).ConnectionStringFor(PostgisServer.NewDatabaseName("no_empty"), pooling: false);
+    /// <summary>
+    /// The connection string of a database that does not exist yet — the migrator creates it, as it would on a brand-new
+    /// environment — dropped with <paramref name="databases"/> if it was created.
+    /// </summary>
+    public static async Task<string> NewNameOnEmptyServerAsync(TrackedDatabases databases)
+    {
+        var name = PostgisServer.NewDatabaseName("no_empty");
+        databases.TrackName(name);
+        return (await SharedPostgis.GetServerAsync()).ConnectionStringFor(name, pooling: false);
+    }
 
     /// <summary>The host's own <c>ServiceOrderDbContext</c>, built the way the host builds it, over <paramref name="connectionString"/>.</summary>
     public static ServiceOrderDbContext ServiceOrderContext(string connectionString) =>

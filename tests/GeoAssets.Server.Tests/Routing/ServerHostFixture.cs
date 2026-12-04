@@ -13,6 +13,9 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Xunit;
+
+[assembly: TestFramework(ProcessDatabasesTestFramework.TypeName, ProcessDatabasesTestFramework.AssemblyName)]
 
 namespace GeoAssets.Server.Tests.Routing;
 
@@ -21,7 +24,8 @@ namespace GeoAssets.Server.Tests.Routing;
 /// server (XD01-525) with the production EF Core migrations applied, so the route inventory is read from the host exactly as Program.cs
 /// composes it — including whatever module bootstrap later phases put there — rather than from a hand-built test host.
 /// Program needs a live database before and after <c>Build()</c> (warmed asset provider, registry overlay, seeders).
-/// Same lazily-created static pattern as <c>SecurityTestContainerFixture</c>.
+/// Same lazily-created static pattern as <c>SecurityTestContainerFixture</c>; the database and the hosts kept here live as long as
+/// the test process, which stops the hosts and then drops the database when it exits (<see cref="ProcessDatabases"/>, XD01-564).
 /// The factory is keyed on <see cref="HttpTenantContext"/> (any type of the Server assembly locates its entry point):
 /// <c>Program</c> itself is ambiguous here, since this project also references <c>GeoAssets.IpBilling.Server</c>.
 /// </summary>
@@ -42,7 +46,7 @@ internal static class ServerHostFixture
         await StartLock.WaitAsync().ConfigureAwait(false);
         try
         {
-            _factory ??= CreateFactory(await GetConnectionStringAsync().ConfigureAwait(false), modules: null);
+            _factory ??= ProcessDatabases.DisposeAtExit(CreateFactory(await GetConnectionStringAsync().ConfigureAwait(false), modules: null));
             return _factory.Services;
         }
         finally
@@ -61,8 +65,8 @@ internal static class ServerHostFixture
         await StartLock.WaitAsync().ConfigureAwait(false);
         try
         {
-            _neutralOperatorEnabledFactory ??= CreateFactory(
-                await GetConnectionStringAsync().ConfigureAwait(false), modules: ["postgres-spatial", "neutral-operator"]);
+            _neutralOperatorEnabledFactory ??= ProcessDatabases.DisposeAtExit(CreateFactory(
+                await GetConnectionStringAsync().ConfigureAwait(false), modules: ["postgres-spatial", "neutral-operator"]));
             return _neutralOperatorEnabledFactory.Services;
         }
         finally
@@ -80,8 +84,8 @@ internal static class ServerHostFixture
         await StartLock.WaitAsync().ConfigureAwait(false);
         try
         {
-            _neutralOperatorDisabledFactory ??= CreateFactory(
-                await GetConnectionStringAsync().ConfigureAwait(false), modules: ["postgres-spatial"]);
+            _neutralOperatorDisabledFactory ??= ProcessDatabases.DisposeAtExit(CreateFactory(
+                await GetConnectionStringAsync().ConfigureAwait(false), modules: ["postgres-spatial"]));
             return _neutralOperatorDisabledFactory.Services;
         }
         finally
@@ -118,8 +122,8 @@ internal static class ServerHostFixture
         await StartLock.WaitAsync().ConfigureAwait(false);
         try
         {
-            _kernelOnlyFactory ??= CreateFactory(
-                await GetConnectionStringAsync().ConfigureAwait(false), modules: [], kernelTestDoubles: true);
+            _kernelOnlyFactory ??= ProcessDatabases.DisposeAtExit(CreateFactory(
+                await GetConnectionStringAsync().ConfigureAwait(false), modules: [], kernelTestDoubles: true));
             _ = _kernelOnlyFactory.Services; // start the host inside the lock: every host seeds the same database on startup
             return _kernelOnlyFactory;
         }
@@ -138,8 +142,8 @@ internal static class ServerHostFixture
         await StartLock.WaitAsync().ConfigureAwait(false);
         try
         {
-            _secondCatalogFactory ??= CreateFactory(
-                await GetConnectionStringAsync().ConfigureAwait(false), modules: null, secondCatalogPlugin: true);
+            _secondCatalogFactory ??= ProcessDatabases.DisposeAtExit(CreateFactory(
+                await GetConnectionStringAsync().ConfigureAwait(false), modules: null, secondCatalogPlugin: true));
             _ = _secondCatalogFactory.Services; // start the host inside the lock: every host seeds the same database on startup
             return _secondCatalogFactory;
         }
@@ -159,8 +163,8 @@ internal static class ServerHostFixture
         await StartLock.WaitAsync().ConfigureAwait(false);
         try
         {
-            _providerPluginDirectoryFactory ??= CreateFactory(
-                await GetConnectionStringAsync().ConfigureAwait(false), modules: null, providerPluginDirectory: directory);
+            _providerPluginDirectoryFactory ??= ProcessDatabases.DisposeAtExit(CreateFactory(
+                await GetConnectionStringAsync().ConfigureAwait(false), modules: null, providerPluginDirectory: directory));
             _ = _providerPluginDirectoryFactory.Services; // start the host inside the lock: every host seeds the same database on startup
             return _providerPluginDirectoryFactory;
         }
@@ -236,11 +240,8 @@ internal static class ServerHostFixture
         }
     }, typeof(GeoAssetsDbContext), typeof(GeoIdentityDbContext), typeof(ServiceOrderDbContext), typeof(ProjectDbContext), typeof(HttpTenantContext));
 
-    private static async Task<string> StartDatabaseAsync()
-    {
-        var server = await SharedPostgis.GetServerAsync().ConfigureAwait(false);
-        return (await server.CreateDatabaseAsync("route_inventory", KernelSchema).ConfigureAwait(false)).ConnectionString;
-    }
+    private static async Task<string> StartDatabaseAsync() =>
+        (await ProcessDatabases.CreateAsync("route_inventory", KernelSchema).ConfigureAwait(false)).ConnectionString;
 
     private static DbContextOptions<TContext> ServerMigrationsOptions<TContext>(string connectionString)
         where TContext : DbContext =>

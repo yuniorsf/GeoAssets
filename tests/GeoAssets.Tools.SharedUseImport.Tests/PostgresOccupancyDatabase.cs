@@ -2,6 +2,9 @@ using GeoAssets.NeutralOperator.Persistence;
 using GeoAssets.Testing.Postgres;
 using GeoAssets.Workflow.Persistence;
 using Microsoft.EntityFrameworkCore;
+using Xunit;
+
+[assembly: TestFramework(ProcessDatabasesTestFramework.TypeName, ProcessDatabasesTestFramework.AssemblyName)]
 
 namespace GeoAssets.Tools.SharedUseImport.Tests;
 
@@ -9,7 +12,8 @@ namespace GeoAssets.Tools.SharedUseImport.Tests;
 /// The project's one database, created on first use on the shared PostGIS server (XD01-525, <see cref="SharedPostgis"/>)
 /// as a copy of <see cref="Schema"/>.
 /// The kernel schema comes from the EF model (<c>EnsureCreated</c>), the occupancy tables from the NeutralOperator migrations; those migrations and their
-/// row-level security are exercised by GeoAssets.Security.Tests.
+/// row-level security are exercised by GeoAssets.Security.Tests. The database is dropped when the test process exits
+/// (<see cref="ProcessDatabases"/>, XD01-564).
 /// </summary>
 internal static class PostgresOccupancyDatabase
 {
@@ -32,7 +36,7 @@ internal static class PostgresOccupancyDatabase
         await StartLock.WaitAsync();
         try
         {
-            _connectionString ??= (await (await SharedPostgis.GetServerAsync()).CreateDatabaseAsync("shared_use_import", Schema)).ConnectionString;
+            _connectionString ??= (await ProcessDatabases.CreateAsync("shared_use_import", Schema)).ConnectionString;
             return _connectionString;
         }
         finally

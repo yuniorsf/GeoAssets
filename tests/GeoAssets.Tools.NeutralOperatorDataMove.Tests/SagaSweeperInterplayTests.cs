@@ -1,4 +1,5 @@
 using FluentAssertions;
+using GeoAssets.Testing.Postgres;
 using GeoAssets.Tools.NeutralOperatorDataMove.Tests.Support;
 
 namespace GeoAssets.Tools.NeutralOperatorDataMove.Tests;
@@ -11,12 +12,20 @@ namespace GeoAssets.Tools.NeutralOperatorDataMove.Tests;
 /// </summary>
 [Trait("Category", "Integration")]
 [Trait("SubCategory", "Postgres")]
-public sealed class SagaSweeperInterplayTests
+public sealed class SagaSweeperInterplayTests : IAsyncLifetime, IAsyncDisposable
 {
+    private readonly TrackedDatabases _databases = new();
+
+    public Task InitializeAsync() => Task.CompletedTask;
+
+    public Task DisposeAsync() => _databases.DisposeAsync().AsTask();
+
+    ValueTask IAsyncDisposable.DisposeAsync() => _databases.DisposeAsync();
+
     [Fact]
     public async Task Verify_AfterNeutralOperatorServerStampedAPendingSagaOfTheCopy_ReportsTheSagaAsDifferent_AndRemoveRefuses()
     {
-        var (kernel, target) = await MoveTool.SeededPairAsync();
+        var (kernel, target) = await MoveTool.SeededPairAsync(_databases);
         (await MoveTool.RunAsync(kernel, target, "copy", "--include-pending-outbox")).ExitCode.Should().Be(0);
         (await MoveTool.RunAsync(kernel, target, "verify")).ExitCode.Should().Be(0, "before the host runs, the copy is exact");
 

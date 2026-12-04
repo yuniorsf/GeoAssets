@@ -1,6 +1,7 @@
 using FluentAssertions;
 using GeoAssets.NeutralOperator.Persistence;
 using GeoAssets.NeutralOperator.Server.Tests.Support;
+using GeoAssets.Testing.Postgres;
 using GeoAssets.Workflow.Persistence.Contracts;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
@@ -14,16 +15,24 @@ namespace GeoAssets.NeutralOperator.Server.Tests.Migrations;
 /// </summary>
 [Trait("Category", "Integration")]
 [Trait("SubCategory", "Postgres")]
-public sealed class NeutralOperatorMigrationChainTests
+public sealed class NeutralOperatorMigrationChainTests : IAsyncLifetime, IAsyncDisposable
 {
     private static readonly string[] KernelTablesWithRowLevelSecurity = ["OrderActionLogs", "OrderDispatches", "ServiceOrderTargets", "ServiceOrders"];
 
     private static readonly string[] VerticalTables = ["field_pole_occupancies", "field_pole_occupancy_entries", "ServiceOrderOccupancyChangeSets", "occupancy_apply_saga_poles"];
 
+    private readonly TrackedDatabases _databases = new();
+
+    public Task InitializeAsync() => Task.CompletedTask;
+
+    public Task DisposeAsync() => _databases.DisposeAsync().AsTask();
+
+    ValueTask IAsyncDisposable.DisposeAsync() => _databases.DisposeAsync();
+
     [Fact]
     public async Task ServiceOrderChain_OnAnEmptyDatabase_AppliesEveryMigration_AndTheVerticalsChainApplies_OnTopOfIt()
     {
-        var connectionString = await NeutralOperatorDatabase.NewNameOnEmptyServerAsync();
+        var connectionString = await NeutralOperatorDatabase.NewNameOnEmptyServerAsync(_databases);
         await using var serviceOrders = NeutralOperatorDatabase.ServiceOrderContext(connectionString);
         await using var vertical = NeutralOperatorDatabase.VerticalContext(connectionString);
 
@@ -74,7 +83,7 @@ public sealed class NeutralOperatorMigrationChainTests
     [Fact]
     public async Task VerticalChain_WithoutTheServiceOrderChainUnderIt_Refuses_AndCreatesNothing()
     {
-        var connectionString = await NeutralOperatorDatabase.NewNameOnEmptyServerAsync();
+        var connectionString = await NeutralOperatorDatabase.NewNameOnEmptyServerAsync(_databases);
         await using var vertical = NeutralOperatorDatabase.VerticalContext(connectionString);
 
         var act = async () => await vertical.Database.MigrateAsync();
@@ -88,7 +97,7 @@ public sealed class NeutralOperatorMigrationChainTests
     [Fact]
     public async Task ServiceOrderModel_HasNoChangesTheHostsChainDoesNotAlreadyContain()
     {
-        var connectionString = await NeutralOperatorDatabase.CreateMigratedAsync();
+        var connectionString = await NeutralOperatorDatabase.CreateMigratedAsync(_databases);
         await using var db = NeutralOperatorDatabase.ServiceOrderContext(connectionString);
 
         db.Database.HasPendingModelChanges().Should().BeFalse("a model change without a migration would leave this host's database behind the code");
@@ -97,7 +106,7 @@ public sealed class NeutralOperatorMigrationChainTests
     [Fact]
     public async Task NeutralOperatorModel_HasNoChangesItsChainDoesNotAlreadyContain()
     {
-        var connectionString = await NeutralOperatorDatabase.CreateMigratedAsync();
+        var connectionString = await NeutralOperatorDatabase.CreateMigratedAsync(_databases);
         await using var db = NeutralOperatorDatabase.VerticalContext(connectionString);
 
         db.Database.HasPendingModelChanges().Should().BeFalse("a model change without a migration would leave this host's database behind the code");
@@ -106,7 +115,7 @@ public sealed class NeutralOperatorMigrationChainTests
     [Fact]
     public async Task RowLevelSecurity_IsEnabledNotForced_OnEveryOrderTable_WithTheTenantIsolationPolicy()
     {
-        var connectionString = await NeutralOperatorDatabase.CreateMigratedAsync();
+        var connectionString = await NeutralOperatorDatabase.CreateMigratedAsync(_databases);
 
         (await DatabaseProbe.ValuesAsync(connectionString, """
             SELECT (c.relname || ':' || c.relrowsecurity::text || ':' || c.relforcerowsecurity::text)::text AS "Value"
@@ -136,7 +145,7 @@ public sealed class NeutralOperatorMigrationChainTests
     [Fact]
     public async Task RowLevelSecurity_IsEnabledOnTheVerticalsTables_WithTheirTenantIsolationPolicy()
     {
-        var connectionString = await NeutralOperatorDatabase.CreateMigratedAsync();
+        var connectionString = await NeutralOperatorDatabase.CreateMigratedAsync(_databases);
 
         (await DatabaseProbe.ValuesAsync(connectionString, """
             SELECT (c.relname || ':' || c.relrowsecurity::text || ':' || c.relforcerowsecurity::text)::text AS "Value"
@@ -153,7 +162,7 @@ public sealed class NeutralOperatorMigrationChainTests
     [Fact]
     public async Task TheRowVersionTrigger_StampsAFreshVersion_OnEveryInsertAndUpdate()
     {
-        var connectionString = await NeutralOperatorDatabase.CreateMigratedAsync();
+        var connectionString = await NeutralOperatorDatabase.CreateMigratedAsync(_databases);
         await using (var owner = await KernelTables.OpenAsOwnerAsync(connectionString))
             await KernelTables.InsertOrderAsync(owner, "ord-rv", TestIdentities.OwnerOrganization);
         var inserted = await DatabaseProbe.ValueAsync(connectionString, """SELECT encode("RowVersion", 'hex') AS "Value" FROM "ServiceOrders" WHERE "Id" = 'ord-rv'""");
@@ -169,7 +178,7 @@ public sealed class NeutralOperatorMigrationChainTests
     [Fact]
     public async Task TheKernelOrderIdTrigger_FillsKernelOrderIdForKernelTargetsOnly()
     {
-        var connectionString = await NeutralOperatorDatabase.CreateMigratedAsync();
+        var connectionString = await NeutralOperatorDatabase.CreateMigratedAsync(_databases);
         await using (var owner = await KernelTables.OpenAsOwnerAsync(connectionString))
         {
             await KernelTables.InsertOrderAsync(owner, "ord-k", TestIdentities.OwnerOrganization);
@@ -182,7 +191,7 @@ public sealed class NeutralOperatorMigrationChainTests
     [Fact]
     public async Task TheChain_SeedsTheSharedUseNoticesRecipientActions_AndNothingElse()
     {
-        var connectionString = await NeutralOperatorDatabase.CreateMigratedAsync();
+        var connectionString = await NeutralOperatorDatabase.CreateMigratedAsync(_databases);
 
         (await DatabaseProbe.ValuesAsync(connectionString, """
             SELECT (a."OrderTypeId" || '|' || coalesce(a."Action"::text, '-') || '|' || coalesce(a."ActionCode", '-') || '|' || coalesce(a."FromStateKey", '-') || '|' || coalesce(a."ToStateKey", '-'))::text AS "Value"
@@ -198,7 +207,7 @@ public sealed class NeutralOperatorMigrationChainTests
     [Fact]
     public async Task ServiceOrderSource_OnThisHostsChain_RoundTripsAndStaysFixed()
     {
-        var connectionString = await NeutralOperatorDatabase.CreateMigratedAsync();
+        var connectionString = await NeutralOperatorDatabase.CreateMigratedAsync(_databases);
 
         await ServiceOrderSourceContract.AssertRoundTripsAndStaysFixedAsync(() => NeutralOperatorDatabase.ServiceOrderContext(connectionString));
     }

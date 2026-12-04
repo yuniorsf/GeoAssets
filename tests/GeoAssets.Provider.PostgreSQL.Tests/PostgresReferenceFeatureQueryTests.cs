@@ -51,8 +51,15 @@ public sealed class PostgresReferenceFeatureQueryTests(PostgresContainerFixture 
     {
         await ClearAsync();
         // The app-role test opens pooled connections as geoassets_app; drop them so no later test class is handed one.
-        NpgsqlConnection.ClearAllPools();
+        ConnectionPools.Clear(fixture.ConnectionString, AppRoleConnectionString);
     }
+
+    private string AppRoleConnectionString => new NpgsqlConnectionStringBuilder(fixture.ConnectionString)
+    {
+        Username = AppRole,
+        Password = AppRolePassword,
+        ApplicationName = nameof(PostgresReferenceFeatureQueryTests),
+    }.ConnectionString;
 
     private async Task ClearAsync()
     {
@@ -219,12 +226,7 @@ public sealed class PostgresReferenceFeatureQueryTests(PostgresContainerFixture 
         // A connection string of its own, so its pool too: EF Core's Npgsql data source keeps a pool that ClearAllPools does
         // not reach, and a session another class's app-role test already stamped reads the setting as '' (not NULL), which
         // the unstamped control below could not cast to uuid.
-        var appRoleConnectionString = new NpgsqlConnectionStringBuilder(fixture.ConnectionString)
-        {
-            Username = AppRole,
-            Password = AppRolePassword,
-            ApplicationName = nameof(PostgresReferenceFeatureQueryTests),
-        }.ConnectionString;
+        var appRoleConnectionString = AppRoleConnectionString;
         var appRoleOptions = new DbContextOptionsBuilder<GeoAssetsDbContext>()
             .UseNpgsql(appRoleConnectionString, npgsql => npgsql.UseNetTopologySuite())
             .Options;

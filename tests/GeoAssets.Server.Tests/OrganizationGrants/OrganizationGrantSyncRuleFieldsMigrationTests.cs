@@ -1,6 +1,7 @@
 using FluentAssertions;
 using GeoAssets.Identity.Authorization.EFCore;
 using GeoAssets.Identity.Authorization.EFCore.Repositories;
+using GeoAssets.Testing.Postgres;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
@@ -17,7 +18,7 @@ namespace GeoAssets.Server.Tests.OrganizationGrants;
 [Collection("OrganizationGrantsPostgres")]
 [Trait("Category", "Integration")]
 [Trait("SubCategory", "Postgres")]
-public sealed class OrganizationGrantSyncRuleFieldsMigrationTests
+public sealed class OrganizationGrantSyncRuleFieldsMigrationTests : IAsyncLifetime, IAsyncDisposable
 {
     private const string MigrationName = "AddOrganizationGrantSyncRuleFields";
 
@@ -55,10 +56,18 @@ public sealed class OrganizationGrantSyncRuleFieldsMigrationTests
         await command.ExecuteNonQueryAsync();
     }
 
+    private readonly TrackedDatabases _databases = new();
+
+    public Task InitializeAsync() => Task.CompletedTask;
+
+    public Task DisposeAsync() => _databases.DisposeAsync().AsTask();
+
+    ValueTask IAsyncDisposable.DisposeAsync() => _databases.DisposeAsync();
+
     [Fact]
     public async Task Up_KeepsTheOlderEntries_ThenReRecordsEveryGrantWithItsRuleFields_AndDownReverts()
     {
-        var connectionString = await OrganizationGrantsPostgres.CreateDatabaseAsync();
+        var connectionString = await OrganizationGrantsPostgres.CreateDatabaseAsync(_databases);
         await using var db = OrganizationGrantsPostgres.NewContext(connectionString);
         var migrator = db.GetService<IMigrator>();
         await migrator.MigrateAsync(MigrationId(db, -1));

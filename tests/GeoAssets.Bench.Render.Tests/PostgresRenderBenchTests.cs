@@ -6,6 +6,7 @@ using GeoAssets.Core.Rendering;
 using GeoAssets.Core.Services;
 using GeoAssets.Provider.PostgreSQL.Data;
 using GeoAssets.Provider.PostgreSQL.Repositories;
+using GeoAssets.Testing.Postgres;
 using Microsoft.Extensions.Logging.Abstractions;
 using Npgsql;
 using Xunit;
@@ -82,12 +83,13 @@ public sealed class PostgresRenderBenchTests : IAsyncLifetime
     [Fact]
     public async Task Seed_RefusesADatabaseWithoutTheSchema()
     {
-        await using (var create = DataSource.CreateCommand("DROP DATABASE IF EXISTS geoassets_bench_unmigrated; "))
-            await create.ExecuteNonQueryAsync();
-        await using (var create = DataSource.CreateCommand("CREATE DATABASE geoassets_bench_unmigrated"))
+        await using var databases = new TrackedDatabases();
+        var name = PostgisServer.NewDatabaseName("bench_unmigrated");
+        databases.TrackName(name);
+        await using (var create = DataSource.CreateCommand($"""CREATE DATABASE "{name}" """))
             await create.ExecuteNonQueryAsync();
 
-        var unmigrated = new NpgsqlConnectionStringBuilder(_connectionString) { Database = "geoassets_bench_unmigrated" }.ConnectionString;
+        var unmigrated = new NpgsqlConnectionStringBuilder(_connectionString) { Database = name }.ConnectionString;
         await using var dataSource = PostgresBenchDatabase.CreateDataSource(unmigrated);
         var seed = () => new DatasetSeeder(dataSource, TimeProvider.System, TextWriter.Null)
             .SeedAsync(new DatasetGenerator(1), 10, CancellationToken.None);

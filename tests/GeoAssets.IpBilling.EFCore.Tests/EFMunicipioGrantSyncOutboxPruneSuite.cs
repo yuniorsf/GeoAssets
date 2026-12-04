@@ -34,7 +34,7 @@ public abstract class EFMunicipioGrantSyncOutboxPruneSuite : IAsyncLifetime
         _outbox = new EFMunicipioGrantSyncOutbox(_db, new FakeTimeProvider(Now));
     }
 
-    public async Task DisposeAsync()
+    public virtual async Task DisposeAsync()
     {
         await _db.DisposeAsync();
         foreach (var owned in _owned) owned.Dispose();

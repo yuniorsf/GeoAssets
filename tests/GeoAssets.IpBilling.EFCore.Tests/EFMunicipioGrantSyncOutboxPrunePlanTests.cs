@@ -1,5 +1,6 @@
 using FluentAssertions;
 using GeoAssets.IpBilling.Persistence;
+using GeoAssets.Testing.Postgres;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Time.Testing;
 using Npgsql;
@@ -18,7 +19,7 @@ namespace GeoAssets.IpBilling.EFCore.Tests;
 /// </summary>
 [Trait("Category", "Integration")]
 [Trait("SubCategory", "Postgres")]
-public sealed class EFMunicipioGrantSyncOutboxPrunePlanTests(ITestOutputHelper output)
+public sealed class EFMunicipioGrantSyncOutboxPrunePlanTests(ITestOutputHelper output) : IAsyncLifetime, IAsyncDisposable
 {
     /// <summary>The <c>GrantSync:PruneBatchSize</c> default.</summary>
     private const int BatchSize = 500;
@@ -81,6 +82,14 @@ public sealed class EFMunicipioGrantSyncOutboxPrunePlanTests(ITestOutputHelper o
          ORDER BY r.at, r.m
         """;
 
+    private readonly TrackedDatabases _databases = new();
+
+    public Task InitializeAsync() => Task.CompletedTask;
+
+    public async Task DisposeAsync() => await _databases.DisposeAsync();
+
+    ValueTask IAsyncDisposable.DisposeAsync() => _databases.DisposeAsync();
+
     [Fact]
     public async Task PruneSelect_FullBacklog_WalksAnIndex_AndStopsAtTheBatch()
     {
@@ -138,9 +147,9 @@ public sealed class EFMunicipioGrantSyncOutboxPrunePlanTests(ITestOutputHelper o
         plan.Should().Contain("""using "IX_MunicipioGrantSyncRequests_MunicipioId_Id" on "MunicipioGrantSyncRequests" m0 """);
     }
 
-    private static async Task<string> SeedAsync()
+    private async Task<string> SeedAsync()
     {
-        var database = await IpBillingPostgres.NewMigratedDatabaseAsync();
+        var database = await IpBillingPostgres.NewMigratedDatabaseAsync(_databases);
         await using var db = IpBillingPostgres.NewContext(database);
         await db.Database.MigrateAsync();
         (await db.Database.ExecuteSqlRawAsync(SeedSql)).Should().Be(SeededRows);

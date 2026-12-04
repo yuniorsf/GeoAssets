@@ -1,6 +1,7 @@
 using FluentAssertions;
 using GeoAssets.NeutralOperator.Persistence;
 using GeoAssets.NeutralOperator.Server.Tests.Support;
+using GeoAssets.Testing.Postgres;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
@@ -16,12 +17,20 @@ namespace GeoAssets.NeutralOperator.Server.Tests.Migrations;
 /// </summary>
 [Trait("Category", "Integration")]
 [Trait("SubCategory", "Postgres")]
-public sealed class OccupancyApplySagaMigrationTests
+public sealed class OccupancyApplySagaMigrationTests : IAsyncLifetime, IAsyncDisposable
 {
     private const string BaselineName = "AdoptOccupancyTables";
 
     private static readonly Guid OrgA = TestIdentities.OwnerOrganization;
     private static readonly Guid OrgB = TestIdentities.OtherOrganization;
+
+    private readonly TrackedDatabases _databases = new();
+
+    public Task InitializeAsync() => Task.CompletedTask;
+
+    public Task DisposeAsync() => _databases.DisposeAsync().AsTask();
+
+    ValueTask IAsyncDisposable.DisposeAsync() => _databases.DisposeAsync();
 
     [Fact]
     public async Task Up_OverADatabaseAtTheBaseline_AddsTheSagaTablesColumnIndexesAndPolicy_AndChangesNoExistingRow()
@@ -156,7 +165,7 @@ public sealed class OccupancyApplySagaMigrationTests
     [Fact]
     public async Task SagaPoles_AsANonOwnerRole_AreSeenOnlyByTheirOrganization_AndAnotherOrganizationsRowIsRefused()
     {
-        var connectionString = await NeutralOperatorDatabase.CreateMigratedAsync();
+        var connectionString = await NeutralOperatorDatabase.CreateMigratedAsync(_databases);
         var batch = Guid.NewGuid();
         await InsertSagaAsync(connectionString, batch, "ord-rls", OrgA);
         await using var scoped = await KernelTables.OpenAsScopedRoleAsync(connectionString);
@@ -178,9 +187,9 @@ public sealed class OccupancyApplySagaMigrationTests
     // ── Helpers ───────────────────────────────────────────────────────────────
 
     /// <summary>A new database with the host's kernel chain and the vertical's chain up to its baseline.</summary>
-    private static async Task<string> AtBaselineAsync()
+    private async Task<string> AtBaselineAsync()
     {
-        var connectionString = await NeutralOperatorDatabase.NewNameOnEmptyServerAsync();
+        var connectionString = await NeutralOperatorDatabase.NewNameOnEmptyServerAsync(_databases);
         await using (var serviceOrders = NeutralOperatorDatabase.ServiceOrderContext(connectionString))
             await serviceOrders.Database.MigrateAsync();
 

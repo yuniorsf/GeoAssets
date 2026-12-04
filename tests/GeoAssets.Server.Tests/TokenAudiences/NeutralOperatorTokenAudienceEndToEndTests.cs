@@ -4,6 +4,7 @@ using FluentAssertions;
 using GeoAssets.Identity.Authentication;
 using GeoAssets.NeutralOperator.Server.Tests.Support;
 using GeoAssets.Server.Tests.IpBillingBridge;
+using GeoAssets.Testing.Postgres;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
@@ -78,19 +79,22 @@ public sealed class NeutralOperatorTokenAudienceEndToEndTests
     {
         private readonly WebApplicationFactory<NeutralOperatorEntryPoint> _factory;
         private readonly HttpMessageHandler _kernelHandler;
+        private readonly TrackedDatabases _databases;
 
-        private NeutralOperatorRun(StubKernel kernel, HttpMessageHandler kernelHandler, WebApplicationFactory<NeutralOperatorEntryPoint> factory)
+        private NeutralOperatorRun(StubKernel kernel, HttpMessageHandler kernelHandler, WebApplicationFactory<NeutralOperatorEntryPoint> factory, TrackedDatabases databases)
         {
             Kernel = kernel;
             _kernelHandler = kernelHandler;
             _factory = factory;
+            _databases = databases;
         }
 
         public StubKernel Kernel { get; }
 
         public static async Task<NeutralOperatorRun> StartAsync(params string[] kernelAdditionalAudiences)
         {
-            var connectionString = await NeutralOperatorDatabase.CreateMigratedAsync();
+            var databases = new TrackedDatabases();
+            var connectionString = await NeutralOperatorDatabase.CreateMigratedAsync(databases);
             var kernel = new StubKernel();
             await kernel.StartAsync(new KernelJwtAuthentication(kernelAdditionalAudiences));
             var kernelHandler = kernel.CreateHandler();
@@ -118,7 +122,7 @@ public sealed class NeutralOperatorTokenAudienceEndToEndTests
             });
 
             _ = factory.Services; // starts the host
-            return new NeutralOperatorRun(kernel, kernelHandler, factory);
+            return new NeutralOperatorRun(kernel, kernelHandler, factory, databases);
         }
 
         public HttpClient ClientFor(string token)
@@ -133,6 +137,7 @@ public sealed class NeutralOperatorTokenAudienceEndToEndTests
             await _factory.DisposeAsync();
             await Kernel.DisposeAsync();
             _kernelHandler.Dispose();
+            await _databases.DisposeAsync();
         }
     }
 }
