@@ -1,0 +1,14 @@
+# Copy to terraform.tfvars (git-ignored) and replace every placeholder. 203.0.113.0/24 is a documentation range.
+name_prefix           = "<the shared root's name_prefix>"
+owner                 = "<team alias>"
+container_registry_id = "<the shared root's registry_id output>"
+
+api_server_authorized_ip_ranges = ["203.0.113.0/24"]
+aks_admin_group_object_ids      = ["<entra group object id>"]
+deployer_ip_ranges              = ["203.0.113.0/24"]
+
+app_host_name = "app.example.com"
+api_host_name = "api.example.com"
+
+# Second apply, once both certificates are imported into the shared vault (README, "Apply order").
+tls_certificates_imported = false

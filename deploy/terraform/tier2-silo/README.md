@@ -1,5 +1,8 @@
 # deploy/terraform/tier2-silo
 
+> **Not used by the COELBA silo pilot (XD01-550).** The pilot runs kernel-only silos on Azure, provisioned by
+> `deploy/terraform/azure` (XD01-556: one `silo` module call per silo). This module is kept as it is.
+
 Provisions one Tier-2 client's dedicated silo: a dedicated Postgres
 database+role on an existing Postgres server, a Kubernetes namespace and
 connection-string Secret, and the `geoassets-fieldservice` Helm chart

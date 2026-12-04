@@ -94,8 +94,8 @@ broker's delivered messages, and tile caches keyed by an older `{v}`. After a re
 ## Azure: Flexible Server
 
 Written only; proven at go-live (XD01-217). The silo's server is an Azure Database for PostgreSQL Flexible Server of its
-own with 14 days of backup retention, provisioned by the pilot's Azure Terraform (XD01-556, not written yet: this
-section names no resource of it).
+own with 14 days of backup retention, provisioned by the pilot's Azure Terraform (XD01-556, `deploy/terraform/azure`,
+module `silo`: server `psql-<prefix>-<env>-<company>` in resource group `rg-<prefix>-<env>-silo-<company>`).
 
 1. **Restore to a new server** (a point-in-time restore never overwrites the source):
 
