@@ -18,7 +18,8 @@ them named `Poste São Joaquim` (non-ASCII), all of asset type `11111111-1111-11
 Provenance: written once on 2026-12-03 on macOS arm64 with GeoAssets.Provider.Gdal's MaxRev GDAL 3.13.3.611 runtime, from
 `ProviderFixtureDataset.Poles`. The suites that read them (`GeoAssets.Provider.Gdal.Tests/Fixtures/VersionedFixtureTests`,
 `GeoAssets.Provider.Shapefile.Tests/VersionedShapefileFixtureTests`) also write the dataset again with the same writers and
-compare it with the committed files feature for feature (tile for tile for the archive).
+compare it with the committed files feature for feature (tile for tile for the archive). `GeoAssets.Provider.Integration.Tests/Wire/PMTilesRangeWireTests`
+(XD01-549) serves `poles.pmtiles` over HTTP Range requests and compares it with the local file tile for tile.
 
 To change a fixture: write it the same way, replace the file, and update its line in `SHA256SUMS`
 (`shasum -a 256 <file>`) in the same commit — and say why in the commit message.

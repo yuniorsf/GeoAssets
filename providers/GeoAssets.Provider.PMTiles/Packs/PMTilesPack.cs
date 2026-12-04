@@ -28,7 +28,7 @@ public sealed class PMTilesPack : IDisposable
     /// </summary>
     public string Id { get; }
 
-    /// <summary>The pack's file.</summary>
+    /// <summary>The pack's file — or, for a remote pack, its URL.</summary>
     public string Path => Archive.Path;
 
     /// <summary>The pack's header (zoom range, bounds, compression).</summary>
@@ -62,6 +62,31 @@ public sealed class PMTilesPack : IDisposable
         }
     }
 
+    /// <summary>
+    /// Opens the remote pack at <paramref name="url"/> (XD01-549) over HTTP Range requests
+    /// (<see cref="PMTilesArchive.OpenRemoteAsync"/>), checking that this device can decode its tiles. Its
+    /// <see cref="Id"/> is the one the same archive has as a local file — its first <see cref="FingerprintBytes"/> bytes,
+    /// read on opening, and its length — so its tiles share the tile cache's entries with a downloaded copy.
+    /// </summary>
+    /// <exception cref="ArgumentException"><paramref name="url"/> is not a URL a remote archive may be read from.</exception>
+    /// <exception cref="Remote.PMTilesRemoteException">The server didn't answer the archive's byte ranges as it must.</exception>
+    /// <exception cref="PMTilesFormatException">The bytes are not a PMTiles v3 archive of tiles this device can decode.</exception>
+    public static async Task<PMTilesPack> OpenRemoteAsync(Uri url, Remote.PMTilesRemoteOptions options, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        var archive = await PMTilesArchive.OpenRemoteAsync(url, options.Client, options.RequestTimeout, ct).ConfigureAwait(false);
+        try
+        {
+            EnsureDecodable(archive);
+            return new PMTilesPack(IdOf(archive.Head.AsSpan(0, (int)Math.Min(FingerprintBytes, archive.Head.Length)), archive.Length), archive);
+        }
+        catch
+        {
+            archive.Dispose();
+            throw;
+        }
+    }
+
     /// <summary>The <see cref="Id"/> the file at <paramref name="path"/> would have.</summary>
     /// <exception cref="FileNotFoundException">There is no file at <paramref name="path"/>.</exception>
     public static async Task<string> ComputeIdAsync(string path, CancellationToken ct)
@@ -80,15 +105,20 @@ public sealed class PMTilesPack : IDisposable
             filled += read;
         }
 
+        return IdOf(head.AsSpan(0, filled), length);
+    }
+
+    public void Dispose() => Archive.Dispose();
+
+    private static string IdOf(ReadOnlySpan<byte> head, long length)
+    {
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-        hash.AppendData(head.AsSpan(0, filled));
+        hash.AppendData(head);
         Span<byte> lengthBytes = stackalloc byte[sizeof(long)];
         BinaryPrimitives.WriteInt64LittleEndian(lengthBytes, length);
         hash.AppendData(lengthBytes);
         return Convert.ToHexStringLower(hash.GetHashAndReset().AsSpan(0, 8));
     }
-
-    public void Dispose() => Archive.Dispose();
 
     private static void EnsureDecodable(PMTilesArchive archive)
     {

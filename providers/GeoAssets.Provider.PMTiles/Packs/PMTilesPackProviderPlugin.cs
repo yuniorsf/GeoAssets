@@ -1,6 +1,7 @@
 using GeoAssets.Core.Interfaces;
 using GeoAssets.Core.Models;
 using GeoAssets.Core.Rendering;
+using GeoAssets.Provider.PMTiles.Remote;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace GeoAssets.Provider.PMTiles.Packs;
@@ -59,7 +60,7 @@ public sealed class PMTilesPackProviderPlugin : IProviderPlugin
             PathOnly: true),
     ];
 
-    /// <exception cref="InvalidOperationException">No pack was picked, the file is gone, or it is not an offline map pack this device can read.</exception>
+    /// <exception cref="InvalidOperationException">No pack was picked, the file is gone, a remote pack's URL or server can't be read from, or it is not an offline map pack this device can read.</exception>
     public async Task<IAssetProvider> CreateAsync(ProviderConfig config, IServiceProvider services, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(config);
@@ -69,7 +70,7 @@ public sealed class PMTilesPackProviderPlugin : IProviderPlugin
         if (string.IsNullOrWhiteSpace(path))
             throw new InvalidOperationException("Select an offline map pack (.pmtiles file) on this device.");
 
-        var pack = await OpenAsync(path, config, services.GetService<PMTilesPackStorage>(), ct).ConfigureAwait(false);
+        var pack = await OpenAsync(path, config, services, ct).ConfigureAwait(false);
         try
         {
             config.Set(PackPathKey, pack.Path);
@@ -84,6 +85,30 @@ public sealed class PMTilesPackProviderPlugin : IProviderPlugin
         {
             pack.Dispose();
             throw;
+        }
+    }
+
+    private static Task<PMTilesPack> OpenAsync(string path, ProviderConfig config, IServiceProvider services, CancellationToken ct)
+    {
+        if (PMTilesRemoteLocation.IsRemote(path))
+            return OpenRemoteAsync(path, services.GetService<PMTilesRemoteOptions>() ?? PMTilesRemoteOptions.Default, ct);
+
+        return OpenAsync(path, config, services.GetService<PMTilesPackStorage>(), ct);
+    }
+
+    private static async Task<PMTilesPack> OpenRemoteAsync(string location, PMTilesRemoteOptions options, CancellationToken ct)
+    {
+        if (!PMTilesRemoteLocation.TryGet(location, out var url, out var problem))
+            throw new InvalidOperationException(problem);
+
+        try
+        {
+            return await PMTilesPack.OpenRemoteAsync(url, options, ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is PMTilesRemoteException or PMTilesFormatException)
+        {
+            throw new InvalidOperationException(
+                $"The remote map pack '{PMTilesRemoteLocation.Redact(url)}' can't be used: {ex.Message}", ex);
         }
     }
 
