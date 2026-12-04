@@ -129,6 +129,7 @@ internal sealed class FakeKernel(IReadOnlyDictionary<string, TestIdentity> ident
 
         var token = request.Authorization?.StartsWith("Bearer ", StringComparison.Ordinal) == true ? request.Authorization["Bearer ".Length..] : null;
         if (token is null || !identities.TryGetValue(token, out var identity)) return new HttpResponseMessage(HttpStatusCode.Unauthorized);
+        if (identity.KernelRefusesAsMismatched) return MismatchRefusal();
 
         return Json(HttpStatusCode.OK, JsonSerializer.Serialize(
             new
@@ -150,10 +151,15 @@ internal sealed class FakeKernel(IReadOnlyDictionary<string, TestIdentity> ident
         if (IdentityRejection is not null) return new HttpResponseMessage(HttpStatusCode.Unauthorized);
 
         var token = request.Authorization?.StartsWith("Bearer ", StringComparison.Ordinal) == true ? request.Authorization["Bearer ".Length..] : null;
-        if (token is null || !identities.ContainsKey(token)) return new HttpResponseMessage(HttpStatusCode.Unauthorized);
+        if (token is null || !identities.TryGetValue(token, out var identity)) return new HttpResponseMessage(HttpStatusCode.Unauthorized);
+        if (identity.KernelRefusesAsMismatched) return MismatchRefusal();
 
         return Json(HttpStatusCode.OK, JsonSerializer.Serialize(Entitlements.GetValueOrDefault(token) ?? CrossOrgEntitlementsDto.None, _web));
     }
+
+    /// <summary>The kernel's refusal of a token naming another organization than the identity record (XD01-492).</summary>
+    private static HttpResponseMessage MismatchRefusal() =>
+        Problem(HttpStatusCode.Forbidden, "organization.mismatch", "The token names an organization other than the one the user is a member of.");
 
     private HttpResponseMessage AssetTypesOf(RecordedRequest request)
     {
