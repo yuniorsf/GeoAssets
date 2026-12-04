@@ -1,0 +1,60 @@
+# XD01-555 — Alertmanager's routing, a template: start.sh fills every ${NAME} / ${NAME:-default} from the container's
+# environment — in Kubernetes the Secret alertmanager-receivers, in Compose the git-ignored deploy/otel/.env — and starts
+# Alertmanager on the result. No address, token or chat id is in this file.
+#
+#   ALERT_SMTP_SMARTHOST, ALERT_SMTP_FROM, ALERT_SMTP_USERNAME, ALERT_SMTP_PASSWORD, ALERT_SMTP_REQUIRE_TLS, ALERT_EMAIL_TO
+#   ALERT_TELEGRAM_BOT_TOKEN, ALERT_TELEGRAM_CHAT_ID, ALERT_TELEGRAM_API_URL (default https://api.telegram.org)
+#
+# Unset, the defaults below keep the file valid and send nowhere real: each notification fails and is logged
+# (alertmanager_notifications_failed_total), which is the state of a stack whose receivers were never configured.
+global:
+  resolve_timeout: 5m
+  smtp_smarthost: "${ALERT_SMTP_SMARTHOST:-localhost:25}"
+  smtp_from: "${ALERT_SMTP_FROM:-geoassets-alerts@localhost}"
+  smtp_auth_username: "${ALERT_SMTP_USERNAME:-}"
+  smtp_auth_password: "${ALERT_SMTP_PASSWORD:-}"
+  smtp_require_tls: ${ALERT_SMTP_REQUIRE_TLS:-true}
+
+# Business hours in Brazil (BRT, no daylight saving): Monday to Friday, 08:00–18:00. America/Bahia is UTC−3 all year, as
+# America/Sao_Paulo has been since 2019.
+time_intervals:
+  - name: business-hours
+    time_intervals:
+      - weekdays: ["monday:friday"]
+        times:
+          - start_time: "08:00"
+            end_time: "18:00"
+        location: America/Bahia
+
+route:
+  receiver: "null"
+  group_by: [alertname, severity, environment]
+  group_wait: 30s
+  group_interval: 5m
+  repeat_interval: 4h
+  routes:
+    # Local stacks (Prometheus' external label environment: local = deploy/otel's Compose, kind = the kind cluster)
+    # route at any hour, so routing can be tried whenever someone works on it.
+    - receiver: team
+      matchers:
+        - environment=~"local|kind"
+        - severity=~"warning|critical"
+    # Every other environment (the pilot): the team, in business hours only. An alert still firing when the window
+    # opens is sent at the next group interval; one that resolved outside it is never sent.
+    - receiver: team
+      matchers:
+        - severity=~"warning|critical"
+      active_time_intervals: [business-hours]
+
+receivers:
+  - name: "null"
+  - name: team
+    email_configs:
+      - to: "${ALERT_EMAIL_TO:-root@localhost}"
+        send_resolved: true
+    telegram_configs:
+      - api_url: "${ALERT_TELEGRAM_API_URL:-https://api.telegram.org}"
+        bot_token: "${ALERT_TELEGRAM_BOT_TOKEN:-unset}"
+        chat_id: ${ALERT_TELEGRAM_CHAT_ID:--1}
+        parse_mode: HTML
+        send_resolved: true

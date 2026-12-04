@@ -1,0 +1,29 @@
+# XD01-555 — chart grafana-community/tempo 3.2.1 (Tempo 3.1.1), release "tempo" in "observability": monolithic, one pod
+# on a volume. install.sh passes deploy/otel/tempo/tempo.yaml — the Compose file — as the chart's config
+# (--set-file config=…).
+tempo:
+  tag: 3.1.1@sha256:64e2fbd56d9c2b3412a4b430a58ea59e91a670b1e75f920a0c702213ad145044
+  reportingEnabled: false
+  securityContext:
+    allowPrivilegeEscalation: false
+    readOnlyRootFilesystem: true
+    capabilities:
+      drop: [ALL]
+  resources:
+    requests:
+      cpu: 50m
+      memory: 192Mi
+    limits:
+      memory: 768Mi
+
+securityContext:
+  runAsUser: 10001
+  runAsGroup: 10001
+  fsGroup: 10001
+  runAsNonRoot: true
+  seccompProfile:
+    type: RuntimeDefault
+
+persistence:
+  enabled: true
+  size: 8Gi

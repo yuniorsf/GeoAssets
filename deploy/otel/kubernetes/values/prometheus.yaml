@@ -1,0 +1,158 @@
+# XD01-555 — chart prometheus-community/prometheus 31.0.2 (Prometheus v3.16.0, Alertmanager v0.35.1), release
+# "prometheus" in the namespace "observability". install.sh adds the rule files of deploy/otel/alerts (--set-file
+# ruleFiles.<name>) and the environment label (server.global.external_labels.environment). Same settings as the Compose
+# stack's prometheus/prometheus.yml: OTLP in, 14 days, the alert rules, Alertmanager.
+server:
+  image:
+    digest: sha256:9332054523223e2ddc18d8101799d54a4a8d823b030c53216f063a6c117773cd # v3.16.0
+  extraFlags:
+    - web.enable-lifecycle
+    - web.enable-otlp-receiver
+  retention: 14d
+  # A ceiling below the volume's size: the oldest blocks go first when it is reached before 14 days.
+  retentionSize: 7GB
+  global:
+    scrape_interval: 30s
+    scrape_timeout: 10s
+    evaluation_interval: 30s
+    external_labels:
+      environment: kind
+  otlp:
+    promote_resource_attributes:
+      - deployment.environment
+      - postgresql.server
+      - postgresql.database.name
+  tsdb:
+    out_of_order_time_window: 10m
+  persistentVolume:
+    enabled: true
+    size: 8Gi
+  securityContext:
+    runAsUser: 65534
+    runAsGroup: 65534
+    runAsNonRoot: true
+    fsGroup: 65534
+    seccompProfile:
+      type: RuntimeDefault
+  containerSecurityContext:
+    allowPrivilegeEscalation: false
+    readOnlyRootFilesystem: true
+    capabilities:
+      drop: [ALL]
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      memory: 768Mi
+
+configmapReload:
+  prometheus:
+    image:
+      digest: sha256:cc74ddedad4ab1c49446971f6d51302ad4303d8660a2018af925c7f62c114304 # v0.95.2
+    containerSecurityContext:
+      allowPrivilegeEscalation: false
+      readOnlyRootFilesystem: true
+      capabilities:
+        drop: [ALL]
+    resources:
+      requests:
+        cpu: 5m
+        memory: 16Mi
+      limits:
+        memory: 32Mi
+
+serverFiles:
+  prometheus.yml:
+    # install.sh names each file of deploy/otel/alerts after itself (ruleFiles.<file>), mounted in /etc/config.
+    rule_files:
+      - /etc/config/*-alerts.yaml
+
+# Only the observability stack is scraped; the GeoAssets hosts push over OTLP through the Collector. cAdvisor stays for
+# the containers' memory and CPU (the footprint), nothing else of it.
+scrapeConfigs:
+  kubernetes-api-servers:
+    enabled: false
+  kubernetes-nodes:
+    enabled: false
+  kubernetes-service-endpoints:
+    enabled: false
+  kubernetes-service-endpoints-slow:
+    enabled: false
+  kubernetes-services:
+    enabled: false
+  kubernetes-pods:
+    enabled: false
+  kubernetes-pods-slow:
+    enabled: false
+  prometheus-pushgateway:
+    enabled: false
+  kubernetes-nodes-cadvisor:
+    enabled: true
+    metric_relabel_configs:
+      - source_labels: [__name__]
+        action: keep
+        regex: container_memory_working_set_bytes|container_cpu_usage_seconds_total
+  otel-collector:
+    static_configs:
+      - targets: [otel-collector:8888]
+  loki:
+    static_configs:
+      - targets: [loki:3100]
+  tempo:
+    static_configs:
+      - targets: [tempo:3200]
+
+kube-state-metrics:
+  enabled: false
+prometheus-node-exporter:
+  enabled: false
+prometheus-pushgateway:
+  enabled: false
+
+alertmanager:
+  enabled: true
+  image:
+    tag: v0.35.1@sha256:03d4e362b9948eee910802ddac55f9175b320862a2de1fdef5206c3213875a09
+  # deploy/otel/alertmanager/alertmanager.yml is a template: start.sh (ConfigMap alertmanager-template, made by
+  # install.sh) renders it from the Secret alertmanager-receivers — every key optional — into the storage volume and
+  # starts Alertmanager on it. No receiver setting is in a values file.
+  config:
+    enabled: false
+  configmapReload:
+    enabled: false
+  command: [/bin/sh, /etc/alertmanager-template/start.sh, /alertmanager/alertmanager.yml]
+  extraArgs:
+    config.file: /alertmanager/alertmanager.yml
+    cluster.listen-address: ""
+  extraVolumes:
+    - name: template
+      configMap:
+        name: alertmanager-template
+  extraVolumeMounts:
+    - name: template
+      mountPath: /etc/alertmanager-template
+      readOnly: true
+  extraEnv:
+    - { name: ALERT_SMTP_SMARTHOST, valueFrom: { secretKeyRef: { name: alertmanager-receivers, key: ALERT_SMTP_SMARTHOST, optional: true } } }
+    - { name: ALERT_SMTP_FROM, valueFrom: { secretKeyRef: { name: alertmanager-receivers, key: ALERT_SMTP_FROM, optional: true } } }
+    - { name: ALERT_SMTP_USERNAME, valueFrom: { secretKeyRef: { name: alertmanager-receivers, key: ALERT_SMTP_USERNAME, optional: true } } }
+    - { name: ALERT_SMTP_PASSWORD, valueFrom: { secretKeyRef: { name: alertmanager-receivers, key: ALERT_SMTP_PASSWORD, optional: true } } }
+    - { name: ALERT_SMTP_REQUIRE_TLS, valueFrom: { secretKeyRef: { name: alertmanager-receivers, key: ALERT_SMTP_REQUIRE_TLS, optional: true } } }
+    - { name: ALERT_EMAIL_TO, valueFrom: { secretKeyRef: { name: alertmanager-receivers, key: ALERT_EMAIL_TO, optional: true } } }
+    - { name: ALERT_TELEGRAM_BOT_TOKEN, valueFrom: { secretKeyRef: { name: alertmanager-receivers, key: ALERT_TELEGRAM_BOT_TOKEN, optional: true } } }
+    - { name: ALERT_TELEGRAM_CHAT_ID, valueFrom: { secretKeyRef: { name: alertmanager-receivers, key: ALERT_TELEGRAM_CHAT_ID, optional: true } } }
+    - { name: ALERT_TELEGRAM_API_URL, valueFrom: { secretKeyRef: { name: alertmanager-receivers, key: ALERT_TELEGRAM_API_URL, optional: true } } }
+  persistence:
+    enabled: true
+    size: 1Gi
+  podSecurityContext:
+    fsGroup: 65534
+    seccompProfile:
+      type: RuntimeDefault
+  resources:
+    requests:
+      cpu: 10m
+      memory: 32Mi
+    limits:
+      memory: 128Mi

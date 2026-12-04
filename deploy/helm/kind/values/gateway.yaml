@@ -12,6 +12,12 @@ destinations:
 cors:
   allowedOrigins:
     - http://localhost:8081
+observability:
+  serviceName: geoassets-gateway
+  # XD01-555: telemetry to the in-cluster Collector of deploy/otel/kubernetes (install.sh). Without that stack the exporter
+  # finds no endpoint and the host only loses its telemetry.
+  exportEnabled: true
+  otlpEndpoint: http://otel-collector.observability.svc.cluster.local:4317
 rateLimiting:
   # Traefik's pods forward the browser's address (kind's pod CIDR).
   trustedNetworks:
@@ -29,6 +35,14 @@ networkPolicy:
         matchLabels:
           app.kubernetes.io/name: geoassets-neutral-operator
           app.kubernetes.io/instance: neutral-operator
+    # XD01-555: the OpenTelemetry Collector of deploy/otel/kubernetes, which probes the readiness endpoint.
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: observability
+      podSelector:
+        matchLabels:
+          app.kubernetes.io/name: opentelemetry-collector
+          app.kubernetes.io/instance: otel-collector
 nodeSelector:
   geoassets.io/tier: shared
 resources:

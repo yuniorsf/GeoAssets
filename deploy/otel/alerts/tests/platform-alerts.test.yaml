@@ -1,0 +1,81 @@
+# XD01-555 — unit tests of platform-alerts.yaml (promtool test rules; README.md "Alerts"):
+#   docker run --rm -v "$PWD/deploy/otel/alerts:/a:ro" --entrypoint promtool prom/prometheus:v3.16.0 \
+#     test rules /a/tests/platform-alerts.test.yaml
+rule_files:
+  - ../platform-alerts.yaml
+
+evaluation_interval: 30s
+
+tests:
+  # 1 request a second, a fifth of them 502: fires after 5 minutes of it (for: 5m), not before.
+  - interval: 30s
+    input_series:
+      - series: 'http_server_request_duration_seconds_count{job="geoassets-gateway", http_route="/api/{**catch-all}", http_response_status_code="200"}'
+        values: '0+24x30'
+      - series: 'http_server_request_duration_seconds_count{job="geoassets-gateway", http_route="/api/field-service/{**catch-all}", http_response_status_code="502"}'
+        values: '0+6x30'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: GeoAssetsGateway5xxRate
+        exp_alerts: []
+      - eval_time: 11m
+        alertname: GeoAssetsGateway5xxRate
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              job: geoassets-gateway
+            exp_annotations:
+              summary: "The gateway answers more than 5 % of its requests with a 5xx"
+              description: "20% of the gateway's requests failed with a 5xx over the last 5 minutes. The \"Gateway\" dashboard splits them by route (http_route) and by tenant (proxy failures per YARP cluster); a 502 or 504 is the gateway failing to reach the backend, any other 5xx is the backend's own — see its dashboard and its logs in Loki by trace id."
+
+  # A handful of 5xx in a quiet period (under 10 in 5 minutes) stays silent, whatever the ratio.
+  - interval: 30s
+    input_series:
+      - series: 'http_server_request_duration_seconds_count{job="geoassets-gateway", http_response_status_code="502"}'
+        values: '0+0.25x30'
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: GeoAssetsGateway5xxRate
+        exp_alerts: []
+
+  # A probe without a 2xx for 5 minutes fires; one that answers 2xx again stops.
+  - interval: 30s
+    input_series:
+      - series: 'httpcheck_status{http_url="http://neutral-operator:8080/readyz", http_status_class="2xx"}'
+        values: '1x4 0x20 1x10'
+      - series: 'httpcheck_status{http_url="http://server:8080/healthz", http_status_class="2xx"}'
+        values: '1x34'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: GeoAssetsHostNotReady
+        exp_alerts: []
+      - eval_time: 9m
+        alertname: GeoAssetsHostNotReady
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              http_url: http://neutral-operator:8080/readyz
+            exp_annotations:
+              summary: "http://neutral-operator:8080/readyz has not been ready for 5 minutes"
+              description: "The readiness probe of http://neutral-operator:8080/readyz gets no 2xx answer. A vertical host's /readyz stays 503 while the kernel refuses its registration (ServiceCaller credentials, the kernel down): check its logs for the registration warnings. A kernel's or the gateway's /healthz failing means the process does not answer."
+      - eval_time: 16m
+        alertname: GeoAssetsHostNotReady
+        exp_alerts: []
+
+  # Storage: 120 GiB of databases on the shared server's 128 GiB fires; the COELBA silo's 100 GiB of 256 does not.
+  - interval: 1m
+    input_series:
+      - series: 'postgresql_db_size_bytes{postgresql_server="shared", postgresql_database_name="geoassets"}'
+        values: '128849018880x30'
+      - series: 'postgresql_db_size_bytes{postgresql_server="silo-coelba", postgresql_database_name="geoassets_coelba"}'
+        values: '107374182400x30'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: GeoAssetsPostgresStorageHigh
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              postgresql_server: shared
+            exp_annotations:
+              summary: "Postgres server shared uses 93.75% of its storage"
+              description: "Its databases hold more than 80 % of the storage planned for it (geoassets:postgres_storage_capacity_bytes). The Flexible Server auto-grows its disk, so nothing stops yet; raise storage_mb in the Terraform (and the capacity here) or find what grew — the \"Pilot overview\" dashboard lists the databases' sizes."

@@ -1,0 +1,58 @@
+# XD01-555 — chart grafana-community/loki 21.6.5 (Loki 3.7.11), release "loki" in "observability": one single-binary
+# pod on a volume, no gateway, caches, canary or self-monitoring. Its configuration is deploy/otel/loki/loki.yaml, the
+# Compose file, in the ConfigMap loki-config install.sh makes (key config.yaml).
+deploymentMode: Monolithic
+
+loki:
+  image:
+    tag: 3.7.11
+    digest: sha256:4c86f2ad5003304c8da84d29da2279b04eb999d716f8089c88e4fa4a44b0781e
+  configStorageType: ConfigMap
+  configObjectName: loki-config
+  generatedConfigObjectName: ""
+  # Only for the chart's own validation (it insists on both); the configuration Loki runs is loki-config's, whose
+  # schema_config and storage say the same.
+  schemaConfig:
+    configs:
+      - from: "2026-01-01"
+        store: tsdb
+        object_store: filesystem
+        schema: v13
+        index:
+          prefix: index_
+          period: 24h
+  storage:
+    type: filesystem
+
+singleBinary:
+  replicas: 1
+  persistence:
+    enabled: true
+    size: 8Gi
+  resources:
+    requests:
+      cpu: 50m
+      memory: 192Mi
+    limits:
+      memory: 512Mi
+
+gateway:
+  enabled: false
+chunksCache:
+  enabled: false
+resultsCache:
+  enabled: false
+lokiCanary:
+  enabled: false
+test:
+  enabled: false
+sidecar:
+  rules:
+    enabled: false
+# The simple-scalable targets the chart defaults to 3 replicas of.
+backend:
+  replicas: 0
+read:
+  replicas: 0
+write:
+  replicas: 0

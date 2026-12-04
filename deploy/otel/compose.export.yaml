@@ -1,0 +1,23 @@
+# XD01-555 — turns OTLP export on for the hosts of the "geoassets" project and points it at deploy/otel's Collector
+# (otel-collector:4317 on geoassets_default). An override of deploy/docker-compose.yaml, recreating only the hosts named:
+#
+#   docker compose -f deploy/docker-compose.yaml -f deploy/otel/compose.export.yaml up -d --no-build --no-deps \
+#     server gateway neutral-operator ipbilling-server
+#
+# The same command without this file puts them back as they were (export off). The silos take the same two settings from
+# the environment: GEOASSETS_TELEMETRY_EXPORT=true Observability__Otlp__Endpoint=http://otel-collector:4317 docker
+# compose … --env-file deploy/distributor-silo/<company>.env up -d --no-build --no-deps kernel-silo (README.md).
+x-export: &export
+  Observability__ExportEnabled: "true"
+  Observability__Otlp__Endpoint: http://otel-collector:4317
+  Observability__Otlp__Protocol: Grpc
+
+services:
+  server:
+    environment: *export
+  gateway:
+    environment: *export
+  neutral-operator:
+    environment: *export
+  ipbilling-server:
+    environment: *export

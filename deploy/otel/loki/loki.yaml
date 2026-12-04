@@ -1,0 +1,61 @@
+# XD01-555 — Loki in single-binary (monolithic) mode on the local filesystem, the same file in Compose (mounted at
+# /etc/loki/config.yaml) and Kubernetes (ConfigMap loki-config, key config.yaml). Logs arrive over OTLP from the Collector
+# (/otlp): service.name and deployment.environment become the stream labels (service_name, deployment_environment), the
+# trace and span ids structured metadata (trace_id, span_id) that Grafana links to Tempo. Kept 14 days. Read with
+# -config.expand-env=true: LOKI_DATA_DIR is the data directory — unset, /var/loki (the chart's volume); Compose sets
+# /loki, the directory the image owns.
+auth_enabled: false
+
+server:
+  http_listen_port: 3100
+  grpc_listen_port: 9095
+  log_level: warn
+
+common:
+  instance_addr: 127.0.0.1
+  path_prefix: ${LOKI_DATA_DIR:-/var/loki}
+  replication_factor: 1
+  ring:
+    kvstore:
+      store: inmemory
+  storage:
+    filesystem:
+      chunks_directory: ${LOKI_DATA_DIR:-/var/loki}/chunks
+      rules_directory: ${LOKI_DATA_DIR:-/var/loki}/rules
+
+schema_config:
+  configs:
+    - from: "2026-01-01"
+      store: tsdb
+      object_store: filesystem
+      schema: v13
+      index:
+        prefix: index_
+        period: 24h
+
+limits_config:
+  retention_period: 336h
+  allow_structured_metadata: true
+  volume_enabled: true
+  ingestion_rate_mb: 8
+  ingestion_burst_size_mb: 16
+
+compactor:
+  working_directory: ${LOKI_DATA_DIR:-/var/loki}/compactor
+  compaction_interval: 10m
+  retention_enabled: true
+  retention_delete_delay: 2h
+  delete_request_store: filesystem
+
+pattern_ingester:
+  enabled: false
+
+query_range:
+  results_cache:
+    cache:
+      embedded_cache:
+        enabled: true
+        max_size_mb: 64
+
+analytics:
+  reporting_enabled: false

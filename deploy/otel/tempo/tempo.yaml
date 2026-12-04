@@ -1,0 +1,41 @@
+# XD01-555 — Tempo 3 in monolithic mode (one process: distributor, live store, querier, backend scheduler and worker) on
+# the local filesystem, the same file in Compose (mounted at /conf/tempo.yaml) and Kubernetes (the chart's config). Traces
+# arrive over OTLP/gRPC from the Collector. Blocks are kept 14 days (block_retention).
+stream_over_http_enabled: true
+multitenancy_enabled: false
+
+usage_report:
+  reporting_enabled: false
+
+server:
+  http_listen_port: 3200
+  grpc_listen_port: 9095
+  log_level: warn
+
+distributor:
+  receivers:
+    otlp:
+      protocols:
+        grpc:
+          endpoint: 0.0.0.0:4317
+
+backend_scheduler:
+  provider:
+    compaction:
+      compaction:
+        block_retention: 336h
+
+backend_worker:
+  compaction:
+    block_retention: 336h
+
+storage:
+  trace:
+    backend: local
+    local:
+      path: /var/tempo/traces
+    wal:
+      path: /var/tempo/wal
+
+overrides:
+  defaults: {}

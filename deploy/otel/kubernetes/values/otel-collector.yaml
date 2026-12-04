@@ -1,0 +1,84 @@
+# XD01-555 — chart open-telemetry/opentelemetry-collector 0.184.3 (Collector contrib 0.166.0), release
+# "otel-collector" in "observability": one Deployment, Service otel-collector (OTLP 4317/4318). Its configuration is
+# deploy/otel/collector/pipelines.yaml (ConfigMap otel-collector-pipelines, key relay) merged with the cluster's checks
+# file (ConfigMap otel-collector-checks, key checks.yaml), both made by install.sh.
+mode: deployment
+fullnameOverride: otel-collector
+
+image:
+  repository: otel/opentelemetry-collector-contrib
+  tag: 0.166.0
+  digest: sha256:3e18fe04181de50bdd72e23ad4a4d6214b54351e63d496f1c58127cc4541ad7f
+command:
+  name: otelcol-contrib
+  extraArgs:
+    - --config=/conf-checks/checks.yaml
+
+configMap:
+  create: false
+  existingName: otel-collector-pipelines
+
+extraVolumes:
+  - name: checks
+    configMap:
+      name: otel-collector-checks
+extraVolumeMounts:
+  - name: checks
+    mountPath: /conf-checks
+    readOnly: true
+
+extraEnvs:
+  - name: PROMETHEUS_OTLP_ENDPOINT
+    value: http://prometheus-server/api/v1/otlp
+  - name: TEMPO_OTLP_ENDPOINT
+    value: tempo:4317
+  - name: LOKI_OTLP_ENDPOINT
+    value: http://loki:3100/otlp
+  # A Postgres login with pg_monitor (install.sh --kind creates one in kind's Postgres).
+  - name: POSTGRES_MONITOR_USER
+    valueFrom:
+      secretKeyRef:
+        name: otel-collector-postgres
+        key: username
+        optional: true
+  - name: POSTGRES_MONITOR_PASSWORD
+    valueFrom:
+      secretKeyRef:
+        name: otel-collector-postgres
+        key: password
+        optional: true
+
+ports:
+  otlp:
+    enabled: true
+  otlp-http:
+    enabled: true
+  jaeger-compact:
+    enabled: false
+  jaeger-thrift:
+    enabled: false
+  jaeger-grpc:
+    enabled: false
+  zipkin:
+    enabled: false
+  metrics:
+    enabled: true
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 10001
+  runAsGroup: 10001
+  seccompProfile:
+    type: RuntimeDefault
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop: [ALL]
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 128Mi
+  limits:
+    memory: 384Mi

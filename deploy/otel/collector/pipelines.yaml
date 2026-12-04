@@ -1,0 +1,116 @@
+# XD01-555 — the self-hosted pipeline of the OpenTelemetry Collector, the same file in Compose (deploy/otel/docker-compose.yaml)
+# and Kubernetes (deploy/otel/kubernetes, ConfigMap key "relay"): OTLP from every host → Prometheus (metrics), Tempo
+# (traces) and Loki (logs). The backends' addresses come from the environment, so the file names no host:
+#
+#   PROMETHEUS_OTLP_ENDPOINT  Prometheus' OTLP receiver, e.g. http://prometheus:9090/api/v1/otlp
+#   TEMPO_OTLP_ENDPOINT       Tempo's OTLP/gRPC receiver, e.g. tempo:4317
+#   LOKI_OTLP_ENDPOINT        Loki's OTLP endpoint, e.g. http://loki:3100/otlp
+#
+# Merged with a second file per setup (--config twice): collector/checks.compose.yaml or collector/checks.kind.yaml add
+# the probes of the hosts' /readyz|/healthz and the Postgres servers' sizes; ../otel-collector-config.yaml adds the vendor
+# exporters (New Relic, Datadog, Azure Monitor), optional. Each adds pipelines of its own, never edits these.
+#
+# Component names are the Collector's current ones (0.166: otlp_grpc, otlp_http, span_metrics, http_check).
+extensions:
+  health_check:
+    endpoint: 0.0.0.0:13133
+
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 0.0.0.0:4317
+      http:
+        endpoint: 0.0.0.0:4318
+
+processors:
+  memory_limiter:
+    check_interval: 1s
+    limit_percentage: 80
+    spike_limit_percentage: 25
+  batch: {}
+
+  # The gateway's per-tenant route metrics (dashboards "Gateway" and "Pilot overview"): YARP's forwarder span
+  # (proxy.forwarder, source Yarp.ReverseProxy) carries the route and cluster ids GatewayRouteCatalog builds —
+  # "<service>-shared" or "<service>-silo-<TENANT-DOMAIN SLUG>" — so the tenant needs no new instrumentation. Only those
+  # spans reach the span_metrics connector below; every span still goes to Tempo through the "traces" pipeline.
+  filter/gateway-forwarder:
+    error_mode: ignore
+    traces:
+      span:
+        - name != "proxy.forwarder"
+  transform/gateway-routes:
+    error_mode: ignore
+    trace_statements:
+      - context: span
+        statements:
+          # geoassets.tenant: "shared", or the silo's tenant-domain slug in lower case (coelba.local → coelba-local).
+          - set(span.attributes["geoassets.tenant"], span.attributes["proxy.cluster_id"])
+          - replace_pattern(span.attributes["geoassets.tenant"], "^.*-shared$$", "shared")
+          - replace_pattern(span.attributes["geoassets.tenant"], "^.*-silo-(.+)$$", "$$1")
+          - set(span.attributes["geoassets.tenant"], ConvertCase(span.attributes["geoassets.tenant"], "lower")) where span.attributes["geoassets.tenant"] != nil
+          # geoassets.backend: the proxied service (geoassets, neutral-operator, ip-billing, field-service).
+          - set(span.attributes["geoassets.backend"], span.attributes["proxy.cluster_id"])
+          - replace_pattern(span.attributes["geoassets.backend"], "^(.+)-(shared|silo-.+)$$", "$$1")
+          # geoassets.route_class: "tiles" for /tiles/**, /wms, /wfs and /silos/{domain}/tiles/** (the gateway's tiles rate
+          # limit policy), "api" for the rest.
+          - set(span.attributes["geoassets.route_class"], "api")
+          - set(span.attributes["geoassets.route_class"], "tiles") where IsMatch(span.attributes["proxy.route_id"], "^(kernel-(tiles|wms|wfs)|silo-tiles-path)")
+
+connectors:
+  # → geoassets_gateway_routes_calls_total and geoassets_gateway_routes_duration_seconds_bucket in Prometheus, by
+  # geoassets_tenant, geoassets_route_class, geoassets_backend and status_code (STATUS_CODE_ERROR = the forward itself
+  # failed: the gateway's own 502/504).
+  span_metrics/gateway-routes:
+    namespace: geoassets.gateway.routes
+    histogram:
+      unit: s
+      explicit:
+        buckets: [5ms, 10ms, 25ms, 50ms, 100ms, 250ms, 500ms, 1s, 2.5s, 5s, 10s, 30s]
+    dimensions:
+      - name: geoassets.tenant
+      - name: geoassets.route_class
+      - name: geoassets.backend
+    metrics_flush_interval: 15s
+
+exporters:
+  otlp_grpc/tempo:
+    endpoint: ${env:TEMPO_OTLP_ENDPOINT}
+    tls:
+      insecure: true
+  otlp_http/prometheus:
+    endpoint: ${env:PROMETHEUS_OTLP_ENDPOINT}
+    tls:
+      insecure: true
+  otlp_http/loki:
+    endpoint: ${env:LOKI_OTLP_ENDPOINT}
+    tls:
+      insecure: true
+
+service:
+  extensions: [health_check]
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [memory_limiter, batch]
+      exporters: [otlp_grpc/tempo]
+    traces/gateway-routes:
+      receivers: [otlp]
+      processors: [memory_limiter, filter/gateway-forwarder, transform/gateway-routes]
+      exporters: [span_metrics/gateway-routes]
+    metrics:
+      receivers: [otlp, span_metrics/gateway-routes]
+      processors: [memory_limiter, batch]
+      exporters: [otlp_http/prometheus]
+    logs:
+      receivers: [otlp]
+      processors: [memory_limiter, batch]
+      exporters: [otlp_http/loki]
+  telemetry:
+    metrics:
+      readers:
+        - pull:
+            exporter:
+              prometheus:
+                host: 0.0.0.0
+                port: 8888

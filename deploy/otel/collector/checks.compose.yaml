@@ -1,0 +1,59 @@
+# XD01-555 — the probes of the local Compose stacks (merged after collector/pipelines.yaml): every host's readiness
+# endpoint — /readyz on the vertical hosts, /healthz on the kernel, the silos and the gateway — by its name on
+# geoassets_default, and the Postgres servers' database sizes: deploy/server's (service "postgres", every database but the
+# COELBA silo's) and the COELBA silo's own (deploy/distributor-silo, profile own-postgres). A host that is not running
+# shows as not ready: drop it here when a stack is not part of your setup.
+receivers:
+  http_check/readiness:
+    collection_interval: 30s
+    targets:
+      - endpoint: http://server:8080/healthz
+      - endpoint: http://gateway:8080/healthz
+      - endpoint: http://neutral-operator:8080/readyz
+      - endpoint: http://ipbilling-server:8080/readyz
+      - endpoint: http://geoasset-server-coelba:8080/healthz
+      - endpoint: http://geoasset-server-cemar:8080/healthz
+  postgresql/shared:
+    endpoint: postgres:5432
+    transport: tcp
+    username: ${env:POSTGRES_SHARED_MONITOR_USER}
+    password: ${env:POSTGRES_SHARED_MONITOR_PASSWORD}
+    collection_interval: 60s
+    tls:
+      insecure: true
+  postgresql/silo-coelba:
+    endpoint: geoasset-postgres-coelba:5432
+    transport: tcp
+    username: ${env:POSTGRES_SILO_COELBA_MONITOR_USER}
+    password: ${env:POSTGRES_SILO_COELBA_MONITOR_PASSWORD}
+    collection_interval: 60s
+    tls:
+      insecure: true
+
+processors:
+  # The servers' names in alerts/platform-alerts.yaml's capacity rules (geoassets:postgres_storage_capacity_bytes).
+  resource/postgres-shared:
+    attributes:
+      - key: postgresql.server
+        value: shared
+        action: upsert
+  resource/postgres-silo-coelba:
+    attributes:
+      - key: postgresql.server
+        value: silo-coelba
+        action: upsert
+
+service:
+  pipelines:
+    metrics/readiness:
+      receivers: [http_check/readiness]
+      processors: [memory_limiter, batch]
+      exporters: [otlp_http/prometheus]
+    metrics/postgres-shared:
+      receivers: [postgresql/shared]
+      processors: [memory_limiter, resource/postgres-shared, batch]
+      exporters: [otlp_http/prometheus]
+    metrics/postgres-silo-coelba:
+      receivers: [postgresql/silo-coelba]
+      processors: [memory_limiter, resource/postgres-silo-coelba, batch]
+      exporters: [otlp_http/prometheus]
