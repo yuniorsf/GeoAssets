@@ -8,37 +8,31 @@ epic XD01-517) · **Date:** 2026-12-03
 This was the first run of ADR-003 in the running app. NeutralOperator.Server was the NeutralOperator host, the kernel no
 longer hosted the module, and the Service Bus emulator was the broker.
 
-- **Steps 1, 2 and 4 pass.** An order on COELBA's poles is created with the silo as its source. Its targets are reserved
-  in **COELBA's** ledger, through the gateway, and nothing goes to the kernel's ledger. Closing the order releases them
-  there.
-- **Steps 3, 5 and 6 are blocked.** NeutralOperator.Server cannot stage occupancy on any order, so no approval can be
-  reached. Two defects cause this, and each became a follow-up ticket that blocks XD01-558:
+- **All six steps pass.** Steps 1, 2 and 4 passed on the first run.
+  - **Silo order:** an order on COELBA's poles is created with the silo as its source. Its targets are reserved in
+    **COELBA's** ledger, through the gateway, and closing the order releases them there.
+  - **Approval:** it is applied by COELBA alone and shows on COELBA's tiles after `{v}` advances.
+  - **Rejected batch:** it is compensated.
+  - **Kernel order:** it still runs end to end on the kernel.
+- **Steps 3, 5 and 6 needed two fixes.** The first run stopped at NeutralOperator.Server, which could not stage occupancy:
+  - it resolved every user's organization to `Guid.Empty`;
+  - and it treated no target as a pole.
 
-  | Ticket | Defect |
-  |---|---|
-  | **XD01-576** | The host resolves every user's organization to `Guid.Empty` (no membership fallback), so staging is refused. |
-  | **XD01-577** | The host has no asset catalog, so no target counts as a pole. |
-
-  Neither defect appears in the rollback mode, where the module runs inside the kernel. The rollback mode, however,
-  refuses silo orders.
-- **No rate limit was hit.** The gateway rejected no request during the run, so `docs/perf/gateway-rate-limits.md` is
-  unchanged.
-
-> **Update, 2026-12-03 (later).** Both defects are fixed in `develop`. The pole roles are fixed by **XD01-566** (PR #283),
-> which finds poles by role in the order's source catalog, the kernel's or the silo's. XD01-577 was closed as its
-> duplicate. The caller organization is fixed by **XD01-561**: `AddKernelTenantContext` and `UseKernelCallerOrganization`
-> in the chassis take the caller's organization from the kernel, on NeutralOperator.Server and IpBilling.Server. XD01-576
-> was closed as its duplicate. Steps 3, 5 and 6 are to be re-run on images built from that `develop`, without the
-> `PoleAssetTypeIds` stopgap.
+  Both were already being fixed in parallel: by **XD01-561** (the chassis `UseKernelCallerOrganization`) and by
+  **XD01-566** (poles found by role in the order's source catalog). The follow-ups this run filed, XD01-576 and
+  XD01-577, were closed as their duplicates. The re-run (§5) used images built from a `develop` with both fixes, and no
+  stopgap.
+- **No rate limit was hit.** The gateway rejected no request during either run, so `docs/perf/gateway-rate-limits.md`
+  is unchanged.
 
 | # | Step (XD01-551) | Result | Evidence |
 |---|---|---|---|
 | 1 | Select COELBA poles, create an order with `sourceTenantDomain=coelba.local` | **Pass** | §1 |
 | 2 | The reservation lands in the silo's ledger | **Pass** | §2 |
-| 3 | COELBA approves; the silo alone applies the batch; Approved; occupancy on COELBA's tiles after `{v}` | **Blocked** (XD01-576, XD01-577) | §3 |
+| 3 | COELBA approves; the silo alone applies the batch; Approved; occupancy on COELBA's tiles after `{v}` | **Pass** (re-run) | §3, §5 |
 | 4 | Closing the order releases the targets on the silo | **Pass** (cancel) | §4 |
-| 5 | A rejected batch compensates (XD01-392) | **Blocked** (same as 3) | §3 |
-| 6 | A kernel order still works end to end | **Blocked** (same defects, which affect kernel orders on this host too) | §3 |
+| 5 | A rejected batch compensates (XD01-392) | **Pass** (re-run) | §5 |
+| 6 | A kernel order still works end to end | **Pass** (re-run) | §5 |
 
 ## Environment
 
@@ -122,7 +116,7 @@ the gateway, once with `X-Tenant-Domain: coelba.local` and once without:
 - Without the header, it reached the kernel (`Proxying to http://server:8080/…/reserve`, 20:27:59), which owns no
   COELBA feature and matched none.
 
-## §3 Approval, compensation and the kernel order (blocked)
+## §3 Approval, compensation and the kernel order (first run: blocked)
 
 The approval needs occupancy changes staged on the order's poles. Opening pole `00787925-618f-87ea-87f2-2897ea22dd64`'s
 occupancy failed twice, for two separate reasons.
@@ -161,8 +155,8 @@ Without staged occupancy, no order can be completed and approved. So:
 - a kernel order's approval (step 6) could not run either, because both defects are on the host, whatever the order's
   source.
 
-The broker side is in place and connected, but no batch crossed it in this run. Steps 3, 5 and 6 are to be re-run here
-on a `develop` that has XD01-561 and XD01-566, which fix both defects.
+The broker side is in place and connected, but no batch crossed it in this run. Steps 3, 5 and 6 were re-run
+on a `develop` that has XD01-561 and XD01-566, which fix both defects; they pass (§5).
 
 ## §4 Closing releases on the silo (pass)
 
@@ -177,6 +171,82 @@ Cancelling the order (Draft → Cancelled) ran `LedgerTargetReleaseLifecycleHook
 All 14 rows in COELBA's ledger have `ReleasedAt = 2026-12-03 20:33:59.21557+00`. The kernel's ledger was not called.
 
 The *Approved* close, after an approval, goes through the same hook. It is part of the step 3 re-run.
+
+## §5 Re-run: approval, compensation and the kernel order (pass)
+
+The images for the kernel, the COELBA silo, NeutralOperator.Server and the Web app were rebuilt from `develop` at
+`4f526695`, which has XD01-561 and XD01-566, plus XD01-551's deploy changes. The `PoleAssetTypeIds` stopgap was
+removed. NeutralOperator.Server registered with the kernel and with `coelba.local`, and all three hosts held their
+AMQP connections.
+
+### What a pole-work order needs before it can be approved
+
+These are business rules of the shared-use flow, not defects. They showed up because the local data had no occupancy:
+
+- **An activity on every pole before dispatch.** Without one, dispatch refuses with "N poste(s) no tienen actividad
+  asignada". It was set with each target's *Trabajo* editor ("Identify and tag attachment").
+- **A current occupant to notify.** Dispatch refuses when no pole has a contracted occupant with a known organization
+  ("Ningún poste tiene un ocupante con contrato vigente"). The approval only commits the occupancy staged on the order,
+  so the run seeded one `AuthorizedContracted` occupant per order in NeutralOperator.Server's
+  `neutral_operator.field_pole_occupancies` / `field_pole_occupancy_entries`, the shape of the tests' `OccupancySeed`:
+  - COELBA pole `13a2fa1e-…`, occupant "GeoAssets Default" standing in for an ISP;
+  - the kernel test pole, occupant COELBA standing in for an ISP.
+
+### Step 3: COELBA approves (order `ff5765a4-4f71-47a5-b1ce-db12f43da192`)
+
+| When (UTC) | What |
+|---|---|
+| — | 14 COELBA poles reserved on COELBA's ledger; an occupant staged at position 1 of pole `00787925-…`, change set `Staged` under COELBA |
+| — | Dispatched (1 occupant notice created), started, completed, approved |
+| 22:11:51 | NeutralOperator.Server published `geoassets.assets.mutation-batch-requested.v1`, saga `cde92873-0991-6c3d-092f-7d4de0293481` `Pending` under COELBA |
+| 22:11:55 | COELBA's `silo-coelba-apply` consumer applied it: pole `00787925-…` `occupancyClass = Low`. No kernel feature changed |
+| — | COELBA published `geoassets.assets.mutation-batch-applied.v1` |
+| 22:13:31 | Saga `Committed`, change set `Committed`, order `Approved` |
+
+The COELBA member's map then requested COELBA's tiles at `…-31.11` instead of `…-31.10` and drew the pole as occupied.
+The answer took about 95 s to come back on this first approval; the later ones took 1–2 s.
+
+### Step 5: a rejected batch compensates (order `23968e2e-50ec-4d88-9ef5-dcc62b02441c`)
+
+Three COELBA poles were reserved, and an occupant was staged at position 1 of pole `b948de78-…`. Before the approval, the
+pole was made not COELBA's: its `OrganizationId` in `geoassets_coelba.geo_entity` was set to "GeoAssets Default", which
+stands in for "the pole was deleted meanwhile", and it was set back afterwards.
+
+| When (UTC) | What |
+|---|---|
+| 23:37:57 | Approved: saga `2b3af1b4-e247-8750-f550-c5bcc04935fc` requested |
+| — | COELBA rejected it: `geoassets.assets.mutation-batch-rejected.v1`, reason code `feature-not-found` ("Feature 'b948de78-…' not found for UpdateAttributes.") |
+| 23:37:58 | Saga `Reverted`, change set `Reverted`, the pole's live occupancy restored (no entries), order back to `Completed`. Nothing was written on the silo |
+
+### Step 6: a kernel order (order `c4a420d7-6be1-4999-9b75-30013b2d11a9`)
+
+- **A pole on the kernel.** The local kernel held no poles, only 44 shared "Punto de interés" features. One test pole,
+  `ab82bdb5-caf9-40c3-9fb1-75fe0bf99deb`, was imported into "GeoAssets Default" through the kernel's feature-import API
+  (`POST organizations/{org}/feature-imports/xd01-551-step6/chunks|complete`, as a `GeoAssets.ServiceCaller`).
+- **The caller.** YuniorPer was moved back to "GeoAssets Default" in the kernel.
+- **The membership scope.** The kernel had to take the caller's membership as its data scope:
+  `GeoAssets__Tenancy__OrganizationFromMembership=true` in the git-ignored `deploy/server/.env`, as the silos already
+  do. With the kernel's default (off), a user whose token carries no organization claim sees only shared kernel
+  features. The kernel answered the map selection with nothing, so no order could be created on an organization's
+  kernel poles.
+
+| When (UTC) | What |
+|---|---|
+| — | Order created with no source (the kernel's), organization "GeoAssets Default"; 1 target reserved on the **kernel's** ledger; occupant staged at position 2 |
+| — | Dispatched, started, completed, approved |
+| 23:58:21 | Saga `5be3f256-af28-2784-48b9-b69f3d5f3168` requested under "GeoAssets Default" |
+| 23:58:22 | The kernel's `kernel-apply` consumer applied it: the test pole's `occupancyClass = Low`; COELBA did not touch it |
+| 23:58:23 | The kernel published `mutation-batch-applied.v1`; saga `Committed`, order `Approved`, the kernel ledger's target released |
+
+### Notes from the re-run
+
+- **The kernel's data scope for organization members.** A NeutralOperator.Server kernel order by an organization's
+  member, on that organization's kernel features, needs `GeoAssets:Tenancy:OrganizationFromMembership` on the kernel.
+  On the local stack it is off by default. Turning it on stops organization users from editing the kernel's shared
+  features, and makes their new features organization-owned.
+- **Drawing over a large polygon.** In MapLibre mode, a click with the *Punto* draw tool on top of a feature (here the
+  shared "Bahia" multipolygon, which covers the whole state) selects that feature and zooms to it, instead of placing the
+  point.
 
 ## Gateway rate limits
 
@@ -207,8 +277,14 @@ counts features whose type it cannot know. The server-side preview gives the cor
 
 ## State left behind
 
-- **The caller's membership.** `4c72a317-…` stays a COELBA member in the kernel until the re-run. To undo it, send
-  `PUT /api/identity/users/{id}` with `organizationId` `00000000-0000-0000-0000-000000000001`.
-- **Orders.** `a02e0caa-…` and `5df68e77-…` (Draft, no targets) and `43f88b09-…` (Cancelled, targets released).
-- **Local workaround.** `deploy/neutral-operator/.env` holds the deprecated `PoleAssetTypeIds` line. XD01-566 makes it
-  unnecessary; remove it before the re-run.
+- **The caller's membership.** `4c72a317-…` is back in "GeoAssets Default" in the kernel, as before the run.
+- **Orders** (NeutralOperator.Server):
+  - first run: `a02e0caa-…` and `5df68e77-…` (Draft, no targets) and `43f88b09-…` (Cancelled, targets released);
+  - re-run: `ff5765a4-…` (Approved), `23968e2e-…` (Completed, change set reverted) and `c4a420d7-…` (Approved, kernel);
+  - plus the occupant notices the dispatches created.
+- **Local test data:**
+  - the seeded occupancies on COELBA pole `13a2fa1e-…` and on kernel pole `ab82bdb5-…`;
+  - the committed occupancy on COELBA pole `00787925-…` (`occupancyClass = Low`);
+  - the kernel test pole `ab82bdb5-…`, import scope `xd01-551-step6`.
+- **Local settings.** `deploy/server/.env` holds `GeoAssets__Tenancy__OrganizationFromMembership=true`. The
+  `PoleAssetTypeIds` stopgap was removed from `deploy/neutral-operator/.env`.

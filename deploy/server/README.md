@@ -101,6 +101,12 @@ By default the vertical runs in `GeoAssets.NeutralOperator.Server` (`deploy/neut
 beyond `postgres-spatial`, and the gateway sends `/api/v/neutral-operator/**` there. That host needs `GeoAssets.ServiceCaller`
 credentials and the broker; see its README. It is the only mode that takes orders on a distributor silo's features (ADR-003).
 
+An order on the kernel's own features by a member of an organization (a CIAM token carries no organization claim) needs
+the kernel to take the caller's membership as its data scope: `GeoAssets__Tenancy__OrganizationFromMembership=true` in
+`.env`, as the silos set it. Off (the default), such a caller sees only the shared kernel features, so a map selection
+of their organization's poles finds nothing. On, organization users can no longer edit shared features and their new
+features are organization-owned (`apps/GeoAssets.Server/appsettings.json`, XD01-471).
+
 The rollback mode has the kernel host the module in process, as before XD01-551. Set these in `.env`, then recreate
 `server` and `gateway`:
 
