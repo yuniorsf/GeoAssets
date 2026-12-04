@@ -47,6 +47,43 @@ public sealed class DescriptorRoutedRegistrationTests
     }
 
     [Fact]
+    public void TheSourceAvailability_IsTheOneTheRoutedReadsReportTo()
+    {
+        using var provider = Build(new GatewayDouble());
+
+        provider.GetRequiredService<IWorkflowSourceAvailability>().Should().BeSameAs(provider.GetRequiredService<WorkflowSourceAvailability>());
+    }
+
+    [Fact]
+    public async Task ARootThatFails_IsNamedByTheRegisteredAvailability_AfterAMergedList()
+    {
+        var registry = new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent(
+                """[ { "verticalId": "vertical-a", "orderTypeId": "pole-work", "apiBaseRoute": "/api/v/vertical-a/workflow/service-orders" } ]""",
+                Encoding.UTF8,
+                "application/json"),
+        };
+        var gateway = new GatewayDouble().Serves(GatewayDouble.KernelPath, GatewayDouble.Order("k1")).Fails(GatewayDouble.VerticalPath, HttpStatusCode.BadGateway);
+        using var provider = Build(new RegistryThenGateway(registry, gateway));
+
+        var orders = await provider.GetRequiredService<IServiceOrderRepository>().GetAllAsync();
+
+        orders.Select(o => o.Id).Should().Equal("k1");
+        provider.GetRequiredService<IWorkflowSourceAvailability>().Unavailable
+            .Should().Equal(new UnavailableWorkflowSource("vertical-a", WorkflowSourceRead.ServiceOrders));
+    }
+
+    /// <summary>The kernel's registry at <c>/api/registry/order-types</c>, every other request the gateway double's.</summary>
+    private sealed class RegistryThenGateway(HttpResponseMessage registry, GatewayDouble gateway) : DelegatingHandler(gateway)
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            string.Equals(request.RequestUri?.AbsolutePath, "/api/registry/order-types", StringComparison.Ordinal)
+                ? Task.FromResult(registry)
+                : base.SendAsync(request, cancellationToken);
+    }
+
+    [Fact]
     public void TheDefaultRoot_IsTheBaseUrl_WithATrailingSlash()
     {
         using var provider = Build(new GatewayDouble());

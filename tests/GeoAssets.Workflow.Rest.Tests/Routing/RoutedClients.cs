@@ -20,7 +20,15 @@ internal sealed class RoutedClients(IOrderApiRoutes routes, GatewayDouble gatewa
 
     public ClientsByRoot<RestSharedUseDispatchClient> Dispatch => field ??= new(root => new RestSharedUseDispatchClient(Http(root)));
 
-    public ServiceOrderRouteLocator Locator => field ??= new(routes, Repositories);
+    public RecordingLogger<WorkflowSourceAvailability> AvailabilityLog { get; } = new();
 
-    public DescriptorRoutedServiceOrderRepository Orders => field ??= new(routes, Repositories, Locator);
+    public RecordingLogger<ServiceOrderRouteLocator> LocatorLog { get; } = new();
+
+    public WorkflowSourceAvailability Availability => field ??= new(routes, AvailabilityLog);
+
+    public ServiceOrderRouteLocator Locator => field ??= new(routes, Repositories, LocatorLog);
+
+    public DescriptorRoutedServiceOrderRepository Orders => field ??= new(routes, Repositories, Locator, Availability);
+
+    public DescriptorRoutedOrderTypeRepository OrderTypeRepository => field ??= new(routes, OrderTypes, Availability);
 }

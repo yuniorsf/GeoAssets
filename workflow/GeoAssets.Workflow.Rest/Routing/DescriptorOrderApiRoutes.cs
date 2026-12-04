@@ -63,6 +63,20 @@ public sealed class DescriptorOrderApiRoutes : IOrderApiRoutes
     }
 
     /// <summary>
+    /// <see cref="Orders.UnavailableWorkflowSource.KernelName"/> for <see cref="DefaultRoot"/>; for another root, the
+    /// verticals of the descriptors the last read of the registry places there (ordinal, comma-separated), else its path.
+    /// </summary>
+    public string SourceNameOf(Uri root)
+    {
+        ArgumentNullException.ThrowIfNull(root);
+        if (root == DefaultRoot) return Orders.UnavailableWorkflowSource.KernelName;
+
+        return Volatile.Read(ref _current) is { } current && current.VerticalsByRoot.TryGetValue(root, out var verticals)
+            ? verticals
+            : root.AbsolutePath;
+    }
+
+    /// <summary>
     /// The workflow API root of a descriptor's collection route, on <see cref="DefaultRoot"/>'s origin: the route's parent
     /// when it ends in <c>service-orders</c> (the documented shape), the route itself otherwise.
     /// </summary>
@@ -127,11 +141,21 @@ public sealed class DescriptorOrderApiRoutes : IOrderApiRoutes
     private Snapshot Build(IReadOnlyCollection<DescriptorRoute> descriptors)
     {
         var rootsByOrderType = new Dictionary<string, Uri>(StringComparer.Ordinal);
+        var verticalsByOrderType = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var descriptor in descriptors)
         {
             if (string.IsNullOrWhiteSpace(descriptor.OrderTypeId) || string.IsNullOrWhiteSpace(descriptor.ApiBaseRoute)) continue;
             rootsByOrderType[descriptor.OrderTypeId] = RootOf(descriptor.ApiBaseRoute);
+            if (!string.IsNullOrWhiteSpace(descriptor.VerticalId)) verticalsByOrderType[descriptor.OrderTypeId] = descriptor.VerticalId;
+            else verticalsByOrderType.Remove(descriptor.OrderTypeId);
         }
+
+        var verticalsByRoot = rootsByOrderType
+            .Where(entry => entry.Value != DefaultRoot && verticalsByOrderType.ContainsKey(entry.Key))
+            .GroupBy(entry => entry.Value)
+            .ToDictionary(
+                group => group.Key,
+                group => string.Join(", ", group.Select(entry => verticalsByOrderType[entry.Key]).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)));
 
         var roots = new List<Uri> { DefaultRoot };
         roots.AddRange(rootsByOrderType.Values
@@ -139,14 +163,15 @@ public sealed class DescriptorOrderApiRoutes : IOrderApiRoutes
             .Distinct()
             .OrderBy(root => root.AbsoluteUri, StringComparer.Ordinal));
 
-        return new Snapshot(rootsByOrderType, roots, _clock.GetUtcNow());
+        return new Snapshot(rootsByOrderType, roots, verticalsByRoot, _clock.GetUtcNow());
     }
 
     private static Uri AsRoot(Uri uri) =>
         uri.AbsoluteUri.EndsWith('/') ? uri : new Uri(uri.AbsoluteUri + "/", UriKind.Absolute);
 
-    private sealed record Snapshot(IReadOnlyDictionary<string, Uri> RootsByOrderType, IReadOnlyList<Uri> Roots, DateTimeOffset ReadAt);
+    private sealed record Snapshot(
+        IReadOnlyDictionary<string, Uri> RootsByOrderType, IReadOnlyList<Uri> Roots, IReadOnlyDictionary<Uri, string> VerticalsByRoot, DateTimeOffset ReadAt);
 
-    /// <summary>The two members of a descriptor the routing needs, as the registry serializes them.</summary>
-    private sealed record DescriptorRoute(string? OrderTypeId, string? ApiBaseRoute);
+    /// <summary>The members of a descriptor the routing needs, as the registry serializes them.</summary>
+    private sealed record DescriptorRoute(string? OrderTypeId, string? ApiBaseRoute, string? VerticalId);
 }

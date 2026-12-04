@@ -4,7 +4,9 @@
 @if (_state?.Status == OrderTypeCatalogStatus.Unavailable)
 {
     <div class="alert alert-warning py-2 mb-2 order-types-unavailable" role="status">
-        <span>@L["orders.orderTypesUnavailable"]</span>
+        <span>@(_state.UnavailableSources.Count > 0
+                    ? L.GetString("orders.orderTypesPartlyUnavailable", string.Join(", ", _state.UnavailableSources))
+                    : L["orders.orderTypesUnavailable"])</span>
         <button type="button" class="btn btn-sm btn-outline-secondary ms-2 order-types-retry" disabled="@_loading" @onclick="RetryAsync">
             @L["orders.orderTypesRetry"]
         </button>

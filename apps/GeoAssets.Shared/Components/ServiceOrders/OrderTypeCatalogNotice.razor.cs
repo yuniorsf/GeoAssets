@@ -7,7 +7,8 @@ namespace GeoAssets.Shared.Components.ServiceOrders;
 /// <summary>
 /// Where service orders are offered (XD01-568): asks the host to load the server's order types if an earlier load failed
 /// (<see cref="IOrderTypeCatalogState.EnsureLoadedAsync"/>), and while they are unavailable says that only the built-in
-/// order types are offered, with a retry button. Renders nothing in a host without an <see cref="IOrderTypeCatalogState"/>.
+/// order types are offered — or, when only some sources failed, names those whose types are missing (XD01-578) — with a
+/// retry button. Renders nothing in a host without an <see cref="IOrderTypeCatalogState"/>.
 /// </summary>
 public partial class OrderTypeCatalogNotice
 {

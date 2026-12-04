@@ -26,6 +26,7 @@ public sealed class OrderTypeCatalogNoticeTests : BunitContext
     private sealed class FakeCatalogState : IOrderTypeCatalogState
     {
         public OrderTypeCatalogStatus Status { get; set; }
+        public IReadOnlyList<string> UnavailableSources { get; set; } = [];
         public event Action? StatusChanged;
         public int Loads { get; private set; }
         public CancellationToken LastToken { get; private set; }
@@ -65,6 +66,37 @@ public sealed class OrderTypeCatalogNoticeTests : BunitContext
         notice.GetAttribute("role").Should().Be("status", "it is a notice, not an error");
         notice.TextContent.Should().Contain("orders.orderTypesUnavailable");
         cut.Find(".order-types-retry").TextContent.Trim().Should().Be("orders.orderTypesRetry");
+    }
+
+    [Fact]
+    public void PartlyUnavailable_NamesTheSourcesWhoseTypesAreMissing_InsteadOfSayingOnlyTheBuiltInOnesAreOffered()
+    {
+        // XD01-578: the reachable sources' types loaded; only those of the failing ones are missing.
+        var state = new FakeCatalogState { Status = OrderTypeCatalogStatus.Unavailable, UnavailableSources = ["neutral-operator", "ip-billing"] };
+        Services.AddSingleton<IOrderTypeCatalogState>(state);
+        Services.AddSingleton<IJsonStringLocalizer>(new ArgsKeyLocalizer());
+
+        var cut = Render<OrderTypeCatalogNotice>();
+
+        var notice = cut.Find(Notice);
+        notice.TextContent.Should().Contain("orders.orderTypesPartlyUnavailable[neutral-operator, ip-billing]");
+        notice.TextContent.Should().NotContain("orders.orderTypesUnavailable");
+        cut.Find(".order-types-retry").Should().NotBeNull();
+    }
+
+    [Fact]
+    public void TheMissingSourcesChange_ReRendersTheNotice()
+    {
+        var state = new FakeCatalogState { Status = OrderTypeCatalogStatus.Unavailable };
+        Services.AddSingleton<IOrderTypeCatalogState>(state);
+        Services.AddSingleton<IJsonStringLocalizer>(new ArgsKeyLocalizer());
+        var cut = Render<OrderTypeCatalogNotice>();
+        cut.Find(Notice).TextContent.Should().Contain("orders.orderTypesUnavailable");
+
+        state.UnavailableSources = ["neutral-operator"];
+        state.Change(OrderTypeCatalogStatus.Unavailable);
+
+        cut.WaitForAssertion(() => cut.Find(Notice).TextContent.Should().Contain("orders.orderTypesPartlyUnavailable[neutral-operator]"));
     }
 
     [Theory]

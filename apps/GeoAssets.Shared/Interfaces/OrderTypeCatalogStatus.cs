@@ -10,6 +10,7 @@ public enum OrderTypeCatalogStatus
     Loaded,
 
     /// <summary>The last load failed (a service down or unreachable, a refused token, an invalid answer): only the
-    /// built-in order types are offered until a retry succeeds.</summary>
+    /// built-in order types are offered until a retry succeeds — with the reachable sources' too when only some failed
+    /// (<see cref="IOrderTypeCatalogState.UnavailableSources"/>, XD01-578).</summary>
     Unavailable,
 }

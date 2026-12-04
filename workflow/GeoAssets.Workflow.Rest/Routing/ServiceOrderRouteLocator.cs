@@ -1,5 +1,8 @@
 using System.Collections.Concurrent;
+using System.Runtime.ExceptionServices;
 using GeoAssets.Workflow.Orders;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace GeoAssets.Workflow.Rest.Routing;
 
@@ -9,9 +12,12 @@ namespace GeoAssets.Workflow.Rest.Routing;
 /// otherwise the first root, in <see cref="IOrderApiRoutes.GetRootsAsync"/> order (the kernel's first), whose host returns the
 /// order. An order no root returns — unknown, or outside the caller's organization: the hosts answer both 404 — is placed on
 /// <see cref="IOrderApiRoutes.DefaultRoot"/>, whose host then answers the operation exactly as it did before the extraction.
-/// Any other failure of a host propagates. The memory holds at most <see cref="MaxRemembered"/> orders.
+/// A root that fails while probing (its host down, its 401 or 5xx) is logged at Warning and passed over, so an order a
+/// healthy root returns is still found (XD01-578); when no root returns the order and one failed, the first failure
+/// propagates — the order may be that root's. The memory holds at most <see cref="MaxRemembered"/> orders.
 /// </summary>
-public sealed class ServiceOrderRouteLocator(IOrderApiRoutes routes, ClientsByRoot<RestServiceOrderRepository> repositories)
+public sealed partial class ServiceOrderRouteLocator(
+    IOrderApiRoutes routes, ClientsByRoot<RestServiceOrderRepository> repositories, ILogger<ServiceOrderRouteLocator>? logger = null)
 {
     /// <summary>The most order ids remembered at once; the memory starts over when it is full.</summary>
     public const int MaxRemembered = 10_000;
@@ -50,15 +56,32 @@ public sealed class ServiceOrderRouteLocator(IOrderApiRoutes routes, ClientsByRo
         var roots = await routes.GetRootsAsync(ct).ConfigureAwait(false);
         if (roots.Count == 1) return (roots[0], null);
 
+        ExceptionDispatchInfo? firstFailure = null;
         foreach (var root in roots)
         {
-            var order = await repositories.For(root).GetByIdAsync(orderId, ct).ConfigureAwait(false);
+            IServiceOrder? order;
+            try
+            {
+                order = await repositories.For(root).GetByIdAsync(orderId, ct).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (!ct.IsCancellationRequested)
+            {
+                LogProbeFailed(logger ?? NullLogger<ServiceOrderRouteLocator>.Instance, routes.SourceNameOf(root), root, ex);
+                firstFailure ??= ExceptionDispatchInfo.Capture(ex);
+                continue;
+            }
+
             if (order is null) continue;
 
             Remember(orderId, root);
             return (root, order);
         }
 
+        firstFailure?.Throw();
         return (routes.DefaultRoot, null);
     }
+
+    [LoggerMessage(Level = LogLevel.Warning,
+        Message = "The workflow source {Source} ({Root}) failed while locating an order; the other sources are asked.")]
+    private static partial void LogProbeFailed(ILogger logger, string source, Uri root, Exception ex);
 }

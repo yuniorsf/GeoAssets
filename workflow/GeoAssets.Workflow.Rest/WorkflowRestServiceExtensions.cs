@@ -54,7 +54,8 @@ public static class WorkflowRestServiceExtensions
     /// registry names an <see cref="Registry.OrderTypeDescriptor.ApiBaseRoute"/> is reached at that route on the same origin
     /// — see <see cref="DescriptorOrderApiRoutes"/> (registry read every <paramref name="refreshInterval"/>, default
     /// <see cref="DescriptorOrderApiRoutes.DefaultRefreshInterval"/>), <see cref="ServiceOrderRouteLocator"/> (orders known by
-    /// id) and <see cref="DescriptorRoutedServiceOrderRepository"/> (lists merged across the roots). Map gestures
+    /// id) and <see cref="DescriptorRoutedServiceOrderRepository"/> (lists merged across the roots; a failing root is left out
+    /// and named by <see cref="IWorkflowSourceAvailability"/> = <see cref="WorkflowSourceAvailability"/>, XD01-578). Map gestures
     /// (<see cref="RestMapSelectionClient"/>) stay on the kernel's root: selection is the kernel's. As in
     /// <see cref="AddWorkflowRest"/>, the clients use every registered <see cref="IWorkflowProblemMapper"/> and no vertical's
     /// ports are registered here: a vertical routes its own over this routing (<see cref="IOrderApiRoutes"/>,
@@ -79,6 +80,8 @@ public static class WorkflowRestServiceExtensions
         services.AddSingleton(sp => new ClientsByRoot<RestServiceOrderTargetRepository>(root => new RestServiceOrderTargetRepository(BuildClient(sp, root), sp.GetServices<IWorkflowProblemMapper>())));
         services.AddSingleton(sp => new ClientsByRoot<RestOrderTargetSelectionService>(root => new RestOrderTargetSelectionService(BuildClient(sp, root), sp.GetServices<IWorkflowProblemMapper>())));
         services.AddSingleton<ServiceOrderRouteLocator>();
+        services.AddSingleton<WorkflowSourceAvailability>();
+        services.AddSingleton<IWorkflowSourceAvailability>(sp => sp.GetRequiredService<WorkflowSourceAvailability>());
 
         services.AddSingleton<DescriptorRoutedServiceOrderRepository>();
         services.AddSingleton<IServiceOrderRepository>(sp => sp.GetRequiredService<DescriptorRoutedServiceOrderRepository>());

@@ -7,9 +7,12 @@ namespace GeoAssets.Workflow.Rest.Routing;
 /// type is read from, and written to, the root its descriptor names (<see cref="IOrderApiRoutes.ResolveAsync"/>, the kernel's
 /// when none does). <see cref="GetAllAsync"/> asks each root once, in <see cref="IOrderApiRoutes.GetRootsAsync"/> order, and
 /// keeps each type once: the version of the root its descriptor names, otherwise the first root's — so a client still learns
-/// a vertical's order types once that vertical runs in its own host and the kernel no longer registers them.
+/// a vertical's order types once that vertical runs in its own host and the kernel no longer registers them. A root that
+/// fails is left out and named in <see cref="WorkflowSourceAvailability"/> (XD01-578): the others' types are still returned;
+/// only when every root fails does the read fail.
 /// </summary>
-public sealed class DescriptorRoutedOrderTypeRepository(IOrderApiRoutes routes, ClientsByRoot<RestOrderTypeRepository> repositories)
+public sealed class DescriptorRoutedOrderTypeRepository(
+    IOrderApiRoutes routes, ClientsByRoot<RestOrderTypeRepository> repositories, WorkflowSourceAvailability sources)
     : IOrderTypeRepository
 {
     public async Task<OrderType?> GetByIdAsync(string id, CancellationToken ct = default)
@@ -21,13 +24,16 @@ public sealed class DescriptorRoutedOrderTypeRepository(IOrderApiRoutes routes, 
     public async Task<IReadOnlyList<OrderType>> GetAllAsync(CancellationToken ct = default)
     {
         var roots = await routes.GetRootsAsync(ct).ConfigureAwait(false);
-        if (roots.Count == 1) return await repositories.For(roots[0]).GetAllAsync(ct).ConfigureAwait(false);
+        var answers = await sources
+            .ReadEachAsync(WorkflowSourceRead.OrderTypes, roots, root => repositories.For(root).GetAllAsync(ct), ct)
+            .ConfigureAwait(false);
+        if (roots.Count == 1) return answers[0].Answer;
 
         var merged = new List<OrderType>();
         var positions = new Dictionary<string, int>(StringComparer.Ordinal);
-        foreach (var root in roots)
+        foreach (var (root, orderTypes) in answers)
         {
-            foreach (var orderType in await repositories.For(root).GetAllAsync(ct).ConfigureAwait(false))
+            foreach (var orderType in orderTypes)
             {
                 if (!positions.TryGetValue(orderType.Id, out var position))
                 {

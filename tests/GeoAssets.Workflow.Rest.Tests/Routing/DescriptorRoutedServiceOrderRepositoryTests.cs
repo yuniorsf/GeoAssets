@@ -184,19 +184,6 @@ public sealed class DescriptorRoutedServiceOrderRepositoryTests
         (await sut.GetAllAsync()).Select(o => o.Id).Should().Equal("b", "a", "b");
     }
 
-    [Theory]
-    [InlineData(GatewayDouble.KernelPath)]
-    [InlineData(GatewayDouble.VerticalPath)]
-    public Task GetAllAsync_WhenAnyRootFails_TheListFails(string failing)
-    {
-        var gateway = TwoRoots().Fails(failing);
-        var (sut, _, _) = Create(StubRoutes.WithVertical(Vertical), gateway);
-
-        var act = () => sut.GetAllAsync();
-
-        return act.Should().ThrowAsync<HttpRequestException>();
-    }
-
     [Fact]
     public async Task EveryMergedList_AsksEachRootOnce()
     {

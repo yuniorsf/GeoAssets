@@ -52,11 +52,19 @@ public sealed class ServiceOrderListLoadFailureTests : BunitContext
         public event EventHandler<string>? OrderDeleted { add { } remove { } }
     }
 
-    private FlakyOrderRepository Arrange(Exception? failure)
+    /// <summary>The routed repository's report of the sources its last merged reads left out (XD01-578).</summary>
+    private sealed class FakeSourceAvailability : IWorkflowSourceAvailability
+    {
+        public IReadOnlyList<UnavailableWorkflowSource> Unavailable { get; set; } = [];
+        public event Action? Changed { add { } remove { } }
+    }
+
+    private FlakyOrderRepository Arrange(Exception? failure, FakeSourceAvailability? sources = null)
     {
         var repository = new FlakyOrderRepository { Failure = failure };
         Services.AddSingleton<IServiceOrderRepository>(repository);
-        Services.AddSingleton<IJsonStringLocalizer>(new KeyLocalizer());
+        Services.AddSingleton<IJsonStringLocalizer>(new ArgsKeyLocalizer());
+        if (sources is not null) Services.AddSingleton<IWorkflowSourceAvailability>(sources);
         return repository;
     }
 
@@ -94,5 +102,67 @@ public sealed class ServiceOrderListLoadFailureTests : BunitContext
 
         list.WaitForAssertion(() => list.FindAll(".order-list-load-failed").Should().BeEmpty());
         list.Find(".order-name").TextContent.Should().Be("Pole 7");
+    }
+
+    // ── XD01-578: a list that reached only some of the sources ───────────────
+
+    [Fact]
+    public void APartialList_ListsTheReachableSourcesOrders_AndNamesTheOthers()
+    {
+        var sources = new FakeSourceAvailability
+        {
+            Unavailable =
+            [
+                new UnavailableWorkflowSource("neutral-operator", WorkflowSourceRead.ServiceOrders),
+                new UnavailableWorkflowSource("ip-billing", WorkflowSourceRead.OrderTypes),
+            ],
+        };
+        var repository = Arrange(null, sources);
+        repository.Orders.Add(new ServiceOrder { Id = "k-1", Title = "Kernel order", OrderTypeId = "inspection" });
+
+        var list = Render<ServiceOrderList>();
+
+        list.Find(".order-name").TextContent.Should().Be("Kernel order");
+        var notice = list.Find(".order-list-sources-unavailable");
+        notice.TextContent.Should().Be("orders.sourcesUnavailable[neutral-operator]", "only the sources the order lists left out are named");
+        notice.GetAttribute("role").Should().Be("status");
+        list.FindAll(".order-list-load-failed").Should().BeEmpty();
+    }
+
+    [Fact]
+    public void ACompleteList_NamesNoSource()
+    {
+        Arrange(null, new FakeSourceAvailability { Unavailable = [new UnavailableWorkflowSource("neutral-operator", WorkflowSourceRead.OrderTypes)] });
+
+        var list = Render<ServiceOrderList>();
+
+        list.FindAll(".order-list-sources-unavailable").Should().BeEmpty();
+    }
+
+    [Fact]
+    public void AFailedList_SaysItCouldNotBeLoaded_RatherThanNamingSources()
+    {
+        Arrange(
+            new HttpRequestException("Bad Gateway", null, HttpStatusCode.BadGateway),
+            new FakeSourceAvailability { Unavailable = [new UnavailableWorkflowSource("kernel", WorkflowSourceRead.ServiceOrders)] });
+
+        var list = Render<ServiceOrderList>();
+
+        list.Find(".order-list-load-failed");
+        list.FindAll(".order-list-sources-unavailable").Should().BeEmpty();
+    }
+
+    [Fact]
+    public void TheSourceAnswersAgain_TheNextReloadNamesNoSource()
+    {
+        var sources = new FakeSourceAvailability { Unavailable = [new UnavailableWorkflowSource("neutral-operator", WorkflowSourceRead.ServiceOrders)] };
+        var repository = Arrange(null, sources);
+        var list = Render<ServiceOrderList>();
+        list.Find(".order-list-sources-unavailable");
+
+        sources.Unavailable = [];
+        repository.Add(new ServiceOrder { Id = "v-1", Title = "Pole work", OrderTypeId = "shared-use-pole-work" });
+
+        list.WaitForAssertion(() => list.FindAll(".order-list-sources-unavailable").Should().BeEmpty());
     }
 }
