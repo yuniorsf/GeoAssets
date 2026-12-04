@@ -116,7 +116,7 @@ public sealed class FieldServiceCrossOrganizationSyncApiTests : IAsyncLifetime, 
         services.AddScoped<ICurrentUserAccessor>(sp => new ClaimsPrincipalCurrentUserAccessor(
             () => sp.GetRequiredService<IHttpContextAccessor>().HttpContext?.User,
             new ClaimMapping { ObjectIdClaimTypes = ["oid"], OrganizationIdClaimTypes = ["org_id"], RoleClaimTypes = ["roles"] }));
-        services.AddScoped<ITenantContext, HttpTenantContext>();
+        services.AddScoped<ITenantContext, TokenClaimTenantContext>();
 
         services.AddDbContext<ServiceOrderDbContext>(options => options
             .UseSqlite(_connection)

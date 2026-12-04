@@ -13,8 +13,9 @@ namespace GeoAssets.FieldService.Server;
 /// (<see cref="IMirroredCrossOrganizationEntitlements"/>), never by a rule of its own.
 ///
 /// The principal: <see cref="WorkflowPrincipal.UserId"/> is the token's <c>oid</c> (the id this host stamps on what a
-/// caller does), <see cref="WorkflowPrincipal.OrganizationId"/> and <see cref="WorkflowPrincipal.RoleNames"/> come from the
-/// token, the grants of its organization and the roles it holds on other organizations from the mirrors. This host has no
+/// caller does), <see cref="WorkflowPrincipal.OrganizationId"/> is the request's tenant (<see cref="ITenantContext"/> — the
+/// kernel's answer for the caller, XD01-579), <see cref="WorkflowPrincipal.RoleNames"/> come from the token, the grants of
+/// its organization and the roles it holds on other organizations from the mirrors. This host has no
 /// role-to-permission table, so <see cref="WorkflowPrincipal.PermissionCodes"/> (home) is empty: a grant that requires a
 /// scoped role is decided by the permissions mirrored for the resource organization, an organization-wide one by the
 /// actions it lists (as <c>CrossOrgGrantRule</c> decides it everywhere).
@@ -112,10 +113,11 @@ internal sealed class FieldServiceCrossOrganizationAccess(
         if (user is null || string.IsNullOrEmpty(user.ExternalObjectId))
             return _principal = WorkflowPrincipal.Anonymous;
 
-        var mirrored = await entitlements.GetAsync(user.OrganizationId, user.ExternalObjectId, ct).ConfigureAwait(false);
+        var organizationId = tenantContext.CurrentOrganizationId;
+        var mirrored = await entitlements.GetAsync(organizationId, user.ExternalObjectId, ct).ConfigureAwait(false);
         return _principal = new WorkflowPrincipal(
             UserId: user.ExternalObjectId,
-            OrganizationId: user.OrganizationId == Guid.Empty ? null : user.OrganizationId.ToString(),
+            OrganizationId: organizationId == Guid.Empty ? null : organizationId.ToString(),
             RoleNames: user.ExternalRoles,
             GroupIds: [],
             PermissionCodes: [])

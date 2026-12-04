@@ -11,11 +11,11 @@ using GeoAssets.Identity.Authentication;
 using GeoAssets.Identity.Authorization;
 using GeoAssets.Infrastructure.Observability;
 using GeoAssets.Persistence.Postgres;
-using GeoAssets.Persistence.Postgres.Interceptors;
 using GeoAssets.Provider.Gdal;
 using GeoAssets.Provider.Rest;
 using GeoAssets.Provider.Shapefile;
 using GeoAssets.Workflow;
+using GeoAssets.Workflow.Hosting;
 using GeoAssets.FieldService.Agents;
 using GeoAssets.FieldService.Agents.Dispatch;
 using GeoAssets.FieldService.Contractors;
@@ -47,15 +47,15 @@ builder.Services.AddHealthChecks();
 // identical to GeoAssets.Server (XD01-12). ───────────────────────────────────────────────────
 builder.Services.AddGeoAssetsAuthentication(builder.Configuration);
 
-// ── Tenant resolution (XD01-200/206) — same ICurrentUserAccessor/HttpTenantContext pattern as
-// GeoAssets.Server, wired from day one so every later slice (contractor US ledger, mobile sync,
-// archetype domain assemblies) builds on real per-request tenant resolution, not
-// NullTenantContext. ───────────────────────────────────────────────────────────────────────
+// ── Tenant resolution (XD01-200/206; XD01-579) — the caller's organization as the kernel answers it for the caller's
+// own token (AddKernelIdentity below, resolved per request by UseTranslatedKernelCallerOrganization) stamps every
+// FieldService store and its row-level security, as on the other vertical hosts (XD01-561): Entra CIAM tokens carry no
+// organization claim. A GeoAssets.ServiceCaller is not resolved (its unit of work's scope, else none). ─────────────────
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<ICurrentUserAccessor>(sp =>
     new ClaimsPrincipalCurrentUserAccessor(
         () => sp.GetRequiredService<IHttpContextAccessor>().HttpContext?.User));
-builder.Services.AddScoped<ITenantContext, HttpTenantContext>();
+builder.Services.AddKernelTenantContext();
 
 // ── Core asset reads (XD01-386, Invariant 1 — Core Database Encapsulation) — this host never
 // opens the core asset database. The geofence guard, the SCADA outage dispatch and the dynamic
@@ -99,9 +99,6 @@ var statementTimeoutMs = builder.Configuration.GetValue<int?>("Postgres:Statemen
 if (statementTimeoutMs is { } timeoutMs)
     fieldServiceConnectionString = PostgresConnectionStringHelper.WithStatementTimeout(fieldServiceConnectionString, TimeSpan.FromMilliseconds(timeoutMs));
 
-builder.Services.AddScoped<TenantSessionInterceptor>();
-builder.Services.AddScoped<TenantTransactionInterceptor>();
-
 builder.Services.AddSingleton(TimeProvider.System);
 
 // ── Topology-driven SCADA/OMS emergency dispatch (XD01-239) — reads the switch, its downstream
@@ -113,11 +110,9 @@ builder.Services.AddScoped<IFeederOutageDispatchService, FeederOutageDispatchSer
 // is safe regardless of order.
 builder.Services.AddDynamicCrewDispatchAdvisor();
 
-builder.Services.AddDbContext<ServiceOrderDbContext>((sp, options) => options
-    .UseNpgsql(fieldServiceConnectionString, npgsql => npgsql.MigrationsAssembly("GeoAssets.FieldService.Server"))
-    .AddInterceptors(
-        sp.GetRequiredService<TenantSessionInterceptor>(),
-        sp.GetRequiredService<TenantTransactionInterceptor>()));
+// The chassis' tenant-scoped workflow store (XD01-579): ServiceOrderDbContext on this host's own chain with the tenant
+// interceptors; the repository registered below replaces the one it composes.
+builder.Services.AddTenantScopedWorkflowPersistence(fieldServiceConnectionString, "GeoAssets.FieldService.Server");
 
 // ── Contractor US ledger, US catalog, postings, paving measurements, manhole audits (XD01-207/
 // XD01-242/XD01-247/XD01-228/XD01-291/XD01-265) — registered by AddFieldServicePersistence below,
@@ -226,6 +221,10 @@ builder.Services.AddGeoCoreRestClient(coreServerBaseUrl);
 // they see exactly what that organization sees (XD01-386, see GeoCoreAssetQueryAdapter).
 builder.Services.AddOrganizationScopedGeoCoreClient(coreServerBaseUrl);
 builder.Services.AddScoped<IIntegrationEventPublisher, GeoCoreBridgeEventPublisher>();
+
+// Who the caller is, as the kernel answers it for the caller's own forwarded token (XD01-579): GET {root}/api/identity/me,
+// the kernel's root being GeoCoreServer:BaseUrl without its /api/geoassets.
+builder.Services.AddKernelIdentity(KernelRootAddress.FromGeoCoreBaseUrl(coreServerBaseUrl));
 
 // ── OrganizationGrant sync (XD01-290) — HttpOrganizationGrantSyncClient polls Core's
 // /api/identity/organization-grants/sync; OrganizationGrantSyncWorker applies each batch into
@@ -370,6 +369,7 @@ builder.Services.AddOpenApi();
 var app = builder.Build();
 
 app.UseGeoAssetsAuthentication();
+app.UseTranslatedKernelCallerOrganization();
 app.UseGeoAssetsObservability();
 app.MapKernelIdentitySyncReadiness();
 
