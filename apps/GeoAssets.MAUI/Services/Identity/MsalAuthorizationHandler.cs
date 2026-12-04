@@ -18,7 +18,10 @@ namespace GeoAssets.MAUI.Services.Identity;
 ///
 /// The token's one scope is <see cref="ApiScopeRoutes.ScopeFor"/>'s for the request (XD01-397): a
 /// <c>GeoAssetsServer:RouteScopes</c> entry's under that route on the gateway, else <c>GeoAssetsServer:ApiScope</c>.
-/// Without valid <c>AzureAdCiamMaui</c> settings (XD01-573) requests go out without one.
+/// Only a request under <see cref="ApiScopeRoutes.BaseUrl"/> (the gateway: same scheme, host and effective port; a
+/// relative URI is resolved against it) carries a token — any other origin, e.g. a REST or WFS entry on a third-party
+/// server, gets none, as on the Web (XD01-580). Without valid <c>AzureAdCiamMaui</c> settings (XD01-573) requests go out
+/// without one.
 /// </summary>
 internal sealed partial class MsalAuthorizationHandler(
     MauiMsalClient msal,
@@ -29,7 +32,7 @@ internal sealed partial class MsalAuthorizationHandler(
         HttpRequestMessage request, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
-        var scope = request.RequestUri is { IsAbsoluteUri: true } uri ? routes.ScopeFor(uri) : routes.DefaultScope;
+        var scope = ScopeFor(request.RequestUri);
         if (msal.Application is { } app && !string.IsNullOrWhiteSpace(scope))
         {
             var account = (await app.GetAccountsAsync()).FirstOrDefault();
@@ -48,6 +51,15 @@ internal sealed partial class MsalAuthorizationHandler(
         }
 
         return await base.SendAsync(request, cancellationToken);
+    }
+
+    private string? ScopeFor(Uri? requestUri)
+    {
+        if (requestUri is null)
+            return null;
+
+        var uri = requestUri.IsAbsoluteUri ? requestUri : new Uri(routes.BaseUrl, requestUri);
+        return routes.BaseUrl.IsBaseOf(uri) ? routes.ScopeFor(uri) : null;
     }
 
     [LoggerMessage(Level = Microsoft.Extensions.Logging.LogLevel.Warning, Message = "Silent token acquisition failed for '{Scope}' — sending request unauthenticated")]
