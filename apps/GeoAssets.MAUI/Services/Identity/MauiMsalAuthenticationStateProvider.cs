@@ -17,14 +17,27 @@ namespace GeoAssets.MAUI.Services.Identity;
 /// <c>BlazorWasmCurrentUserAccessor</c> does against its own <see cref="AuthenticationStateProvider"/>.
 ///
 /// <see cref="AuthenticationResult.ClaimsPrincipal"/> already builds a <see cref="ClaimsPrincipal"/>
-/// from the ID token's claims, so no manual JWT parsing is needed here.
+/// from the ID token's claims, so no manual JWT parsing is needed here. Its identity has no authentication type, though,
+/// so it is not authenticated and <c>AuthorizeRouteView</c> would show the sign-in page again: the state carries the same
+/// claims in an identity of <see cref="AuthenticationType"/> instead (XD01-581).
 ///
 /// Without valid <c>AzureAdCiamMaui</c> settings (XD01-573) the user is signed out and
 /// <see cref="SignInInteractiveAsync"/> throws <see cref="MauiAuthenticationNotConfiguredException"/>.
 /// </summary>
+/// <param name="msal">The app's MSAL public client.</param>
+/// <param name="configuration">Reads <c>GeoAssetsServer:ApiScope</c>.</param>
+/// <param name="routes">The route scopes consented at sign-in.</param>
+/// <param name="configureInteractive">Adjusts the interactive request before it runs; <see langword="null"/> in the app.</param>
 internal sealed class MauiMsalAuthenticationStateProvider(
-    MauiMsalClient msal, IConfiguration configuration, ApiScopeRoutes routes) : AuthenticationStateProvider
+    MauiMsalClient msal,
+    IConfiguration configuration,
+    ApiScopeRoutes routes,
+    Func<AcquireTokenInteractiveParameterBuilder, AcquireTokenInteractiveParameterBuilder>? configureInteractive = null)
+    : AuthenticationStateProvider
 {
+    /// <summary>The authentication type of the signed-in user's identity (XD01-581).</summary>
+    public const string AuthenticationType = "MSAL";
+
     private static readonly AuthenticationState Anonymous = new(new ClaimsPrincipal(new ClaimsIdentity()));
 
     public override async Task<AuthenticationState> GetAuthenticationStateAsync()
@@ -37,7 +50,7 @@ internal sealed class MauiMsalAuthenticationStateProvider(
         try
         {
             var result = await app.AcquireTokenSilent(RequestedScopes, account).ExecuteAsync();
-            return new AuthenticationState(result.ClaimsPrincipal);
+            return Authenticated(result);
         }
         catch (MsalUiRequiredException)
         {
@@ -58,8 +71,10 @@ internal sealed class MauiMsalAuthenticationStateProvider(
         var request = msal.GetRequiredApplication().AcquireTokenInteractive(RequestedScopes);
         if (routes.AdditionalScopes.Count > 0)
             request = request.WithExtraScopesToConsent(routes.AdditionalScopes);
+        if (configureInteractive is not null)
+            request = configureInteractive(request);
         var result = await request.ExecuteAsync(ct);
-        NotifyAuthenticationStateChanged(Task.FromResult(new AuthenticationState(result.ClaimsPrincipal)));
+        NotifyAuthenticationStateChanged(Task.FromResult(Authenticated(result)));
     }
 
     /// <summary>Removes all cached MSAL accounts and notifies subscribers of the anonymous state.</summary>
@@ -73,6 +88,9 @@ internal sealed class MauiMsalAuthenticationStateProvider(
 
         NotifyAuthenticationStateChanged(Task.FromResult(Anonymous));
     }
+
+    private static AuthenticationState Authenticated(AuthenticationResult result) =>
+        new(new ClaimsPrincipal(new ClaimsIdentity(result.ClaimsPrincipal?.Claims ?? [], AuthenticationType)));
 
     // "openid"/"profile"/"offline_access" are valid for any Entra app registration with zero
     // extra consent, so silent/interactive acquisition always has something to request even
