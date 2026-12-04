@@ -7,11 +7,62 @@
 # second company is another env file, never an edit here, and `down` of one company never touches another company or the
 # geoassets project (Postgres, the shared kernel, the gateway). The silo joins that project's network, geoassets_default
 # (deploy/server declares `name: geoassets`), as an external network: deploy/server must be up first, and this file
-# creates no network, volume or database of its own — provision-database.sh creates geoassets_${COMPANY} in the
-# deploy/server Postgres container and applies the migrations the kernel does not run at startup.
+# creates no network of its own.
+#
+# Two database layouts (XD01-552), chosen by the env file:
+#   shared (the default)  geoassets_${COMPANY} in the deploy/server Postgres container (PostgresL); this file creates no
+#                         volume and no database.
+#   own                   COMPOSE_PROFILES=own-postgres and POSTGRES_HOST=geoasset-postgres-${COMPANY}: the silo-postgres
+#                         service below, a Postgres container of the company's own with WAL archiving, and its three
+#                         volumes (data, WAL archive, backups) — `down -v` deletes them. See README.md "Own Postgres".
+# Either way provision-database.sh creates geoassets_${COMPANY} and applies the migrations the kernel does not run at
+# startup.
 name: geoassets-silo-${COMPANY:?set COMPANY in the silo env file (pass it with --env-file)}
 
 services:
+  # XD01-552: the company's own Postgres, started only with COMPOSE_PROFILES=own-postgres in the env file. The same pinned
+  # PostGIS image as deploy/server (linux/amd64 only: emulated on Apple Silicon). WAL archiving into the wal-archive volume
+  # (archive_timeout bounds a quiet segment to 60 s) and backup-database.sh's base backups in the backups volume make a
+  # point-in-time restore possible; docs/runbooks/silo-backup-restore.md.
+  silo-postgres:
+    profiles: [own-postgres]
+    image: postgis/postgis:16-3.5@sha256:94146ac37bc61e2322f88016056c5920729cb8c64c8542ed590af8fc2abdac07
+    # Addressed by this name on geoassets_default (POSTGRES_HOST), never by the service name: every company's carries it.
+    container_name: geoasset-postgres-${COMPANY}
+    restart: unless-stopped
+    # The two volumes below are new mount points the image doesn't own: hand them to the postgres user, then start the
+    # image's own entrypoint (initdb on an empty data volume, then the server with these settings on every start).
+    entrypoint:
+      - sh
+      - -c
+      - >-
+        mkdir -p /var/lib/postgresql/wal-archive /var/lib/postgresql/backups &&
+        chown postgres:postgres /var/lib/postgresql/wal-archive /var/lib/postgresql/backups &&
+        exec docker-entrypoint.sh postgres
+        -c wal_level=replica
+        -c archive_mode=on
+        -c 'archive_command=test ! -f /var/lib/postgresql/wal-archive/%f && cp %p /var/lib/postgresql/wal-archive/%f'
+        -c archive_timeout=60
+        -c max_wal_size=4GB
+    environment:
+      POSTGRES_USER: postgres
+      # The silo's own password (the env file's POSTGRES_PASSWORD), set when the data volume is first initialised.
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in the silo env file}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - wal-archive:/var/lib/postgresql/wal-archive
+      - backups:/var/lib/postgresql/backups
+    networks:
+      - geoassets
+    ports:
+      # For provision-database.sh's dotnet ef (loopback only). One per company: 5440 coelba, 5441 cemar, …
+      - "127.0.0.1:${SILO_POSTGRES_PORT:-5440}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
   # Not "server": on geoassets_default a service name is a DNS alias, and the gateway reaches the shared kernel as
   # http://server:8080. Address a silo by its container name, geoasset-server-${COMPANY}, never by this service name
   # (every company's silo carries it).
@@ -43,8 +94,9 @@ services:
       Observability__ServiceName: geoassets-server-${COMPANY}
       Observability__Otlp__Endpoint: ${Observability__Otlp__Endpoint:-https://otlp.nr-data.net:4317}
       Observability__Otlp__Protocol: ${Observability__Otlp__Protocol:-Grpc}
-      # The company's own database on the deploy/server Postgres (service "postgres" on geoassets_default). POSTGRES_PASSWORD
-      # is the deploy/server one, from the silo env file; provision-database.sh refuses to run without it.
+      # The company's own database: on the deploy/server Postgres (service "postgres" on geoassets_default; POSTGRES_PASSWORD
+      # is the deploy/server one), or on its own container (POSTGRES_HOST=geoasset-postgres-${COMPANY}; POSTGRES_PASSWORD is
+      # that container's). Both from the silo env file; provision-database.sh refuses to run without them.
       ConnectionStrings__GeoAssets: Host=${POSTGRES_HOST:-postgres};Port=5432;Database=geoassets_${COMPANY};Username=postgres;Password=${POSTGRES_PASSWORD}
       # The asset store only: no NeutralOperator module (appsettings.json lists nothing else; index 1 stays unset).
       GeoAssets__Modules__0: postgres-spatial
@@ -86,6 +138,11 @@ services:
     labels:
       geoassets.silo.company: ${COMPANY}
       geoassets.silo.tenant-domain: ${TENANT_DOMAIN:?set TENANT_DOMAIN in the silo env file}
+    # The own layout's Postgres, when its profile is active; ignored in the shared layout (start deploy/server first).
+    depends_on:
+      silo-postgres:
+        condition: service_healthy
+        required: false
     networks:
       - geoassets
     ports:
@@ -103,3 +160,9 @@ networks:
   geoassets:
     name: geoassets_default
     external: true
+
+# The own layout's volumes (XD01-552), created only when silo-postgres runs: geoassets-silo-${COMPANY}_postgres-data, …
+volumes:
+  postgres-data:
+  wal-archive:
+  backups:

@@ -101,6 +101,7 @@ When `./scripts/verify-agent-worktree.sh` returns a non-zero exit code, intercep
 | GDAL plugin (single native boundary) | `providers/GeoAssets.Provider.Gdal/` (`GdalNativeInitializer`, `GdalCloudNativePluginModule`; ALC proof: `tests/GeoAssets.Provider.Gdal.PluginLoading.Tests`; kernel drop-in + `/tiles/sources/` routes: `apps/GeoAssets.Server/Tiles/KeyedTileSources.cs`, XD01-459) |
 | Architecture decision records | `docs/architecture/` (ADR-001: GeoAssets.Server domain decoupling; ADR-002: Provider plugins, hybrid assembly discovery & Hybrid LOD GIS stack; ADR-003: service orders on distributor-silo features — implemented, epic XD01-517; its running-app end-to-end check, XD01-551 (`docs/security/XD01-551-silo-orders-end-to-end.md`), passes all six steps) |
 | Integration testing strategy | `docs/testing/integration-testing-strategy.md` (hybrid Testcontainers + WebApplicationFactory / isolated Docker Compose E2E, local OIDC/JWKS mock, Kafka/ServiceBus, Playwright TS, k6, OTel, configurable 2-stage CI) |
+| Silo's own Postgres, backups and point-in-time restore (XD01-552) | `deploy/distributor-silo/` profile `own-postgres` (service `silo-postgres`, WAL archiving; COELBA runs on it), `move-database.sh`, `backup-database.sh`; runbook `docs/runbooks/silo-backup-restore.md` (local procedure, its drill, the Azure Flexible Server equivalent) |
 
 ## Architecture
 

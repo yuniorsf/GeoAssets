@@ -9,15 +9,19 @@ to the local `deploy/server` stack, and to load the company's network into it wi
 | Env file (git-ignored) | `deploy/distributor-silo/coelba.env` |
 | Compose project | `geoassets-silo-coelba` |
 | Container | `geoasset-server-coelba` (on `geoassets_default`, port 8080) |
-| Database | `geoassets_coelba` in the deploy/server Postgres (`PostgresL`) |
+| Database | `geoassets_coelba` in its own Postgres container, `geoasset-postgres-coelba` (host port 5440), since XD01-552; other companies in the deploy/server Postgres (`PostgresL`) unless they ask for their own — [Own Postgres](#own-postgres-xd01-552) |
 | Host port | `127.0.0.1:8180` |
 | Tenant domain (gateway `X-Tenant-Domain`) | `coelba.local` |
 | Modules | `postgres-spatial` only (no `neutral-operator`) |
 
-A silo is the same image as the shared kernel with its own database. It reuses the deploy/server Postgres container and
-joins that stack's network, `geoassets_default` (deploy/server declares Compose project `geoassets`), as an **external**
-network. It creates no network or volume, and `down` never deletes the shared Postgres volume
-`server_geoassets-postgres-data`.
+A silo is the same image as the shared kernel with its own database. It joins deploy/server's network,
+`geoassets_default` (deploy/server declares Compose project `geoassets`), as an **external** network, and creates no
+network. Its database lives in one of two places, chosen by the env file:
+
+- **Shared** (the default): in the deploy/server Postgres container. The silo creates no volume, and `down` never deletes
+  the shared Postgres volume `server_geoassets-postgres-data`.
+- **Own** (XD01-552): in a Postgres container of the company's own, with WAL archiving, backups and a point-in-time
+  restore. See [Own Postgres](#own-postgres-xd01-552).
 
 Files:
 
@@ -25,7 +29,9 @@ Files:
 |---|---|
 | `docker-compose.yaml` | The silo service, parameterised by the env file (`COMPANY`, `TENANT_DOMAIN`, `SILO_PORT`, `POSTGRES_PASSWORD`, `AzureAdCiam__*`, `WORKFLOW_OUTBOX_TRANSPORT`); reads the optional `<company>.tiles.env` and `<company>.broker.env` |
 | `.env.example` | Every variable; copy it to `<company>.env` |
-| `provision-database.sh <company>` | Creates `geoassets_<company>` (idempotent) and applies the kernel's migration chains |
+| `provision-database.sh <company>` | Creates `geoassets_<company>` (idempotent) and applies the kernel's migration chains, in either layout |
+| `move-database.sh <company>` | Moves `geoassets_<company>` from the deploy/server Postgres into the company's own container (XD01-552) |
+| `backup-database.sh base\|dump\|list\|prune-wal\|restore\|discard-restore <company>` | Backups and point-in-time restore of the company's own container (XD01-552) |
 | `gateway-silos.env.example` | The silo routes of the deploy/server gateway, which reads `gateway-silos.env` on every `up` |
 | `.gitignore` | Keeps `.env`, `*.env` (the company files and `gateway-silos.env`) out of git |
 
@@ -124,7 +130,74 @@ The silo service is called `kernel-silo`, not `server`. On `geoassets_default` e
 gateway reaches the shared kernel as `http://server:8080`. Address a silo only by its container name,
 `geoasset-server-<company>`. The `kernel-silo` alias is ambiguous as soon as two silos run.
 
-A silo has no `depends_on` on Postgres (that service belongs to another project). Start deploy/server first.
+In the shared layout a silo has no `depends_on` on Postgres (that service belongs to another project): start
+deploy/server first. In the own layout it waits for its own `silo-postgres` to be healthy, and still needs deploy/server's
+network.
+
+## Own Postgres (XD01-552)
+
+In production a company silo gets a Postgres server of its own, with point-in-time restore. Locally the same is one more
+service in this Compose file, `silo-postgres`, started only when the env file asks for it:
+
+```bash
+# In deploy/distributor-silo/coelba.env (POSTGRES_PASSWORD becomes this container's own, set when its volume is created):
+COMPOSE_PROFILES=own-postgres
+POSTGRES_HOST=geoasset-postgres-coelba
+SILO_POSTGRES_PORT=5440
+```
+
+| | Value (COELBA) |
+|---|---|
+| Container | `geoasset-postgres-coelba` (on `geoassets_default`, port 5432; host `127.0.0.1:5440` for `dotnet ef`) |
+| Image | The deploy/server one, `postgis/postgis:16-3.5` (same digest) |
+| Volumes | `geoassets-silo-coelba_postgres-data`, `…_wal-archive` (every WAL segment, `archive_timeout` 60 s), `…_backups` (base backups and dumps) |
+| Settings | `wal_level=replica`, `archive_mode=on`, `archive_command` = copy into the WAL archive, `max_wal_size=4GB` |
+
+Every `$SILO` command is unchanged: Compose starts `silo-postgres` with the silo. `$SILO down` keeps the volumes;
+**`$SILO down -v` deletes the company's database, its WAL archive and its backups**.
+
+**A new company on its own Postgres:** set the three lines in its env file, then `$SILO up -d silo-postgres`,
+`provision-database.sh <company>` (it reads the layout from the env file) and continue as in
+[Provision a company](#provision-a-company-coelba).
+
+**Moving a company that is already in the shared Postgres** (done for COELBA: `pg_dump`/`pg_restore`, not a re-import with
+the NetworkImport CLI — a dump keeps every row as it is, including organizations, grants, orders and the occupancy the
+orders wrote, and takes minutes instead of the import's hours):
+
+```bash
+SILO="docker compose -f deploy/distributor-silo/docker-compose.yaml --env-file deploy/distributor-silo/coelba.env"
+$SILO stop kernel-silo                              # nothing writes to the database while it moves
+# Set the three lines (and a new POSTGRES_PASSWORD) in coelba.env, then:
+$SILO up -d silo-postgres
+deploy/distributor-silo/move-database.sh coelba     # roles, pg_dump -Fd -j 4, pg_restore -j 4, row counts compared
+deploy/distributor-silo/provision-database.sh coelba # a no-op unless a migration is pending
+$SILO up -d --no-build kernel-silo                  # recreated: it now connects to geoasset-postgres-coelba
+deploy/distributor-silo/backup-database.sh base coelba   # the first base backup: point-in-time restores start here
+deploy/distributor-silo/backup-database.sh prune-wal coelba   # drops the bulk load's archived WAL, older than that backup
+```
+
+`move-database.sh` never changes or drops the source. Until you drop it (`docker exec PostgresL psql -U postgres -d
+postgres -c 'DROP DATABASE "geoassets_coelba"'`, irreversible), rolling back is: remove the three lines, set
+`POSTGRES_PASSWORD` back to deploy/server's, `$SILO up -d --no-build kernel-silo`, then `docker stop
+geoasset-postgres-coelba` (with its profile off, the project's commands no longer touch it). Writes made on the own
+container after the move are not in the source.
+
+COELBA's move (2026-12-04, 4.18 M features and 50.3 M attribute rows, 17 GB on disk in `PostgresL`): see the timings in
+[`docs/runbooks/silo-backup-restore.md`](../../docs/runbooks/silo-backup-restore.md).
+
+### Backups and a point-in-time restore
+
+```bash
+deploy/distributor-silo/backup-database.sh base coelba     # pg_basebackup into …_backups/base-<UTC stamp>/
+deploy/distributor-silo/backup-database.sh dump coelba     # pg_dump -Fc into …_backups/dump-<UTC stamp>.dump
+deploy/distributor-silo/backup-database.sh list coelba
+deploy/distributor-silo/backup-database.sh prune-wal coelba   # WAL older than the oldest base backup left
+deploy/distributor-silo/backup-database.sh restore coelba '2026-12-04 10:32:00+00'   # into geoasset-postgres-coelba-restore
+deploy/distributor-silo/backup-database.sh discard-restore coelba
+```
+
+The procedure, the drill and its results are in the runbook
+[`docs/runbooks/silo-backup-restore.md`](../../docs/runbooks/silo-backup-restore.md).
 
 ## Create the company organization
 
@@ -662,13 +735,15 @@ after pulling kernel changes, then re-run `provision-database.sh` for every comp
 
 ```bash
 SILO="docker compose -f deploy/distributor-silo/docker-compose.yaml --env-file deploy/distributor-silo/coelba.env"
-$SILO down                                     # the container only; never -v (a silo has no volume anyway)
+$SILO down                                     # the containers only; never -v (in the own layout it deletes the database)
 
 # Remove its gateway line from deploy/distributor-silo/gateway-silos.env, then recreate the gateway:
 docker compose -f deploy/server/docker-compose.yaml up -d --no-deps gateway
 
 # Only to delete the company's data for good (irreversible). The shared volume and the other databases stay:
 docker exec PostgresL psql -U postgres -d postgres -c 'DROP DATABASE "geoassets_coelba"'
+# Own layout: its database, WAL archive and backups are the project's volumes:
+$SILO down -v
 
 # Once no silo is left: docker image rm geoassets-server-silo:local
 ```
