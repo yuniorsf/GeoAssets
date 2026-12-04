@@ -35,9 +35,20 @@ variable "allowed_ip_ranges" {
   type        = list(string)
 
   validation {
-    condition     = length(var.allowed_ip_ranges) > 0 && alltrue([for c in var.allowed_ip_ranges : can(cidrnetmask(c)) && c != "0.0.0.0/0"])
-    error_message = "allowed_ip_ranges must list at least one IPv4 CIDR, never 0.0.0.0/0."
+    condition     = length(var.allowed_ip_ranges) > 0 && alltrue([for c in var.allowed_ip_ranges : can(cidrnetmask(c)) && tonumber(split("/", c)[1]) >= 8])
+    error_message = "allowed_ip_ranges must list at least one IPv4 CIDR with a prefix of /8 or longer."
   }
+}
+
+variable "active_messages_threshold" {
+  description = "Average active messages on the topic (over 15 minutes) that raise an alert."
+  type        = number
+  default     = 1000
+}
+
+variable "action_group_id" {
+  description = "Action group notified by the backlog and dead-letter alerts."
+  type        = string
 }
 
 variable "tags" {

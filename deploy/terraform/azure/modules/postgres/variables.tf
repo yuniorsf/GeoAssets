@@ -67,7 +67,7 @@ variable "high_availability" {
 }
 
 variable "administrator_login" {
-  description = "Server admin login (its password is generated; it is kept only in Terraform state and in the connection string secrets)."
+  description = "Server admin login (its password is generated, ephemeral, and stored only in the connection string secrets)."
   type        = string
   default     = "geoassets_admin"
 
@@ -75,6 +75,12 @@ variable "administrator_login" {
     condition     = can(regex("^[a-z][a-z0-9_]{2,62}$", var.administrator_login)) && !contains(["admin", "administrator", "root", "postgres", "azure_superuser", "azure_pg_admin", "guest", "public"], var.administrator_login)
     error_message = "administrator_login must be a lowercase identifier and not a reserved name (admin, postgres, root, ...)."
   }
+}
+
+variable "administrator_password_version" {
+  description = "Bump to rotate the admin password (and rewrite this server's connection string secrets)."
+  type        = number
+  default     = 1
 }
 
 variable "extensions" {

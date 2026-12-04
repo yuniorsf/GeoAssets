@@ -1,7 +1,10 @@
 # The hosts read a plain Npgsql connection string (ConnectionStrings__*), so the server keeps password authentication.
-# The password lives in Terraform state and in Key Vault only; rotate it with
-# `terraform apply -replace=<this module>.random_password.administrator`.
-resource "random_password" "administrator" {
+# The password is never in Terraform state: an ephemeral value, sent write-only to the server and to each connection
+# string secret, and only when the version below changes. The version follows administrator_password_version *and* the
+# set of databases, so adding a database rotates the password and rewrites every connection string of this server in
+# the same apply (a secret written alone would carry a password the server never received). Rotation: bump
+# administrator_password_version (README, "Rotation").
+ephemeral "random_password" "administrator" {
   length      = 40
   special     = false
   min_upper   = 2
@@ -9,22 +12,27 @@ resource "random_password" "administrator" {
   min_numeric = 2
 }
 
+locals {
+  password_version = parseint(substr(sha256("${var.administrator_password_version}|${join(",", sort(keys(var.databases)))}"), 0, 12), 16)
+}
+
 resource "azurerm_postgresql_flexible_server" "this" {
-  name                          = var.name
-  location                      = var.location
-  resource_group_name           = var.resource_group_name
-  version                       = var.postgres_version
-  sku_name                      = var.sku_name
-  storage_mb                    = var.storage_mb
-  auto_grow_enabled             = true
-  zone                          = var.zone
-  delegated_subnet_id           = var.delegated_subnet_id
-  private_dns_zone_id           = var.private_dns_zone_id
-  public_network_access_enabled = false
-  backup_retention_days         = 14
-  geo_redundant_backup_enabled  = false
-  administrator_login           = var.administrator_login
-  administrator_password        = random_password.administrator.result
+  name                              = var.name
+  location                          = var.location
+  resource_group_name               = var.resource_group_name
+  version                           = var.postgres_version
+  sku_name                          = var.sku_name
+  storage_mb                        = var.storage_mb
+  auto_grow_enabled                 = true
+  zone                              = var.zone
+  delegated_subnet_id               = var.delegated_subnet_id
+  private_dns_zone_id               = var.private_dns_zone_id
+  public_network_access_enabled     = false
+  backup_retention_days             = 14
+  geo_redundant_backup_enabled      = false
+  administrator_login               = var.administrator_login
+  administrator_password_wo         = ephemeral.random_password.administrator.result
+  administrator_password_wo_version = local.password_version
 
   authentication {
     password_auth_enabled         = true
@@ -38,8 +46,9 @@ resource "azurerm_postgresql_flexible_server" "this" {
     }
   }
 
+  # Tuesday 06:00 UTC (03:00 in Brasília): never on AKS's weekend windows.
   maintenance_window {
-    day_of_week  = 0
+    day_of_week  = 2
     start_hour   = 6
     start_minute = 0
   }
@@ -48,8 +57,9 @@ resource "azurerm_postgresql_flexible_server" "this" {
 
   lifecycle {
     prevent_destroy = true
-    # Azure may swap primary and standby zones on a failover; don't fight it.
-    ignore_changes = [zone, high_availability[0].standby_availability_zone]
+    # Azure may swap primary and standby zones on a failover, and storage auto-grow raises storage_mb: don't fight
+    # either (with prevent_destroy, a shrink would block every plan).
+    ignore_changes = [zone, high_availability[0].standby_availability_zone, storage_mb]
   }
 }
 
@@ -102,8 +112,9 @@ resource "azurerm_postgresql_flexible_server_database" "this" {
 resource "azurerm_key_vault_secret" "connection_string" {
   for_each = var.databases
 
-  name         = each.value
-  key_vault_id = var.key_vault_id
-  content_type = "npgsql-connection-string"
-  value        = "Host=${azurerm_postgresql_flexible_server.this.fqdn};Port=5432;Database=${azurerm_postgresql_flexible_server_database.this[each.key].name};Username=${var.administrator_login};Password=${random_password.administrator.result};SSL Mode=VerifyFull"
+  name             = each.value
+  key_vault_id     = var.key_vault_id
+  content_type     = "npgsql-connection-string"
+  value_wo         = "Host=${azurerm_postgresql_flexible_server.this.fqdn};Port=5432;Database=${azurerm_postgresql_flexible_server_database.this[each.key].name};Username=${var.administrator_login};Password=${ephemeral.random_password.administrator.result};SSL Mode=VerifyFull"
+  value_wo_version = local.password_version
 }

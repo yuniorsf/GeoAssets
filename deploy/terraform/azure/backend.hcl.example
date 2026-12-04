@@ -1,6 +1,7 @@
 # Copy to backend.hcl (git-ignored) with the names created by the one-time bootstrap (README, "State"), then in each
-# root: terraform init -backend-config=../backend.hcl -backend-config=key=<shared|staging|production>.tfstate
+# root: terraform init -backend-config=../backend.hcl -backend-config=container_name=tfstate-<shared|staging|production>
+# One container per root, each with its own role assignment.
 resource_group_name  = "<state resource group>"
 storage_account_name = "<state storage account>"
-container_name       = "tfstate"
+key                  = "terraform.tfstate"
 use_azuread_auth     = true

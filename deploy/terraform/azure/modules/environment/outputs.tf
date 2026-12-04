@@ -18,6 +18,11 @@ output "key_vault_name" {
   value       = module.key_vault.name
 }
 
+output "tls_key_vault_name" {
+  description = "The vault the sites' certificates are imported into."
+  value       = module.tls_key_vault.name
+}
+
 output "postgres_fqdn" {
   description = "The shared tier's Flexible Server (private)."
   value       = module.postgres.fqdn
@@ -51,7 +56,7 @@ output "silo_platform" {
     tags                          = local.tags
     zones                         = local.zones
     tenant_id                     = data.azurerm_client_config.current.tenant_id
-    deployer_object_id            = data.azurerm_client_config.current.object_id
+    key_vault_officer_object_ids  = var.key_vault_officer_object_ids
     deployer_ip_ranges            = var.deployer_ip_ranges
     aks_cluster_id                = module.aks.cluster_id
     aks_subnet_id                 = module.network.aks_subnet_id

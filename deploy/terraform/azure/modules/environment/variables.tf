@@ -78,6 +78,23 @@ variable "deployer_ip_ranges" {
   type        = list(string)
 }
 
+variable "key_vault_officer_object_ids" {
+  description = "Object ids given Key Vault Secrets Officer on the app-secret vaults and Key Vault Certificates Officer on the TLS vault: the principal running Terraform (it writes the secrets) and the operators."
+  type        = list(string)
+}
+
+variable "alert_email_addresses" {
+  description = "Addresses notified by the Service Bus backlog and dead-letter alerts (empty = the alerts show in the portal only)."
+  type        = list(string)
+  default     = []
+}
+
+variable "kernel_catalog_instance_id" {
+  description = "The kernel's GeoAssets:Catalog:InstanceId (\"default\" unless configured): kernel-apply admits only the mutation batches addressed to it."
+  type        = string
+  default     = "default"
+}
+
 variable "servicebus_extra_ip_ranges" {
   description = "Operator CIDRs admitted by the Service Bus firewall besides the AKS egress IP (e.g. for Service Bus Explorer)."
   type        = list(string)
@@ -100,6 +117,8 @@ variable "shared_postgres" {
     sku_name          = string
     storage_mb        = number
     high_availability = bool
+    # Bump to rotate the admin password and rewrite the server's connection strings (README, "Rotation").
+    administrator_password_version = optional(number, 1)
   })
 }
 
@@ -131,7 +150,7 @@ variable "neutral_operator_service_account" {
 }
 
 variable "tls_certificates_imported" {
-  description = "Set to true once the sites' certificates are in the shared Key Vault: the Application Gateway can't be created before (see README, apply order)."
+  description = "Set to true once the sites' certificates are in the TLS vault: the Application Gateway can't be created before (see README, apply order)."
   type        = bool
   default     = false
 }
@@ -147,13 +166,13 @@ variable "api_host_name" {
 }
 
 variable "app_certificate_name" {
-  description = "Name of the Key Vault certificate served for app_host_name."
+  description = "Name of the certificate served for app_host_name, in the TLS vault."
   type        = string
   default     = "app-tls"
 }
 
 variable "api_certificate_name" {
-  description = "Name of the Key Vault certificate served for api_host_name."
+  description = "Name of the certificate served for api_host_name, in the TLS vault."
   type        = string
   default     = "api-tls"
 }

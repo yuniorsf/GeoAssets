@@ -10,3 +10,5 @@ provider "azurerm" {
     }
   }
 }
+
+provider "azapi" {}

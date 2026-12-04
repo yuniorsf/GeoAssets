@@ -28,6 +28,22 @@ variable "deployer_ip_ranges" {
   type        = list(string)
 }
 
+variable "key_vault_officer_object_ids" {
+  description = "Object ids managing the vaults' content: the principal running Terraform and the operators."
+  type        = list(string)
+}
+
+variable "alert_email_addresses" {
+  description = "Addresses notified by the Service Bus alerts."
+  type        = list(string)
+  default     = []
+}
+
+variable "coelba_tenant_domain" {
+  description = "COELBA silo's tenant domain (its GeoAssets:Catalog:InstanceId)."
+  type        = string
+}
+
 variable "servicebus_extra_ip_ranges" {
   description = "Operator CIDRs admitted by the Service Bus firewall besides the cluster's egress IP."
   type        = list(string)

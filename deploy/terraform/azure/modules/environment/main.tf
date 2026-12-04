@@ -64,8 +64,8 @@ module "aks" {
   tags                            = local.tags
 }
 
-# The shared tier's vault: its connection strings, broker connections, the service-caller client secrets (set by an
-# operator, see README) and the sites' TLS certificates. Each silo has a vault of its own.
+# The shared tier's vault: its connection strings, broker connections and the service-caller client secrets (set by an
+# operator, see README). Each silo has a vault of its own.
 module "key_vault" {
   source = "../key-vault"
 
@@ -76,7 +76,24 @@ module "key_vault" {
   private_endpoint_subnet_id = module.network.private_endpoints_subnet_id
   private_dns_zone_id        = module.network.key_vault_private_dns_zone_id
   deployer_ip_ranges         = var.deployer_ip_ranges
-  deployer_object_id         = data.azurerm_client_config.current.object_id
+  officer_object_ids         = var.key_vault_officer_object_ids
+  log_analytics_workspace_id = azurerm_log_analytics_workspace.this.id
+  tags                       = local.tags
+}
+
+# The sites' TLS certificates, apart: the Application Gateway reads only this vault, and no workload identity reads it.
+module "tls_key_vault" {
+  source = "../key-vault"
+
+  name                       = "kv-${local.base}-tls"
+  location                   = var.location
+  resource_group_name        = azurerm_resource_group.this.name
+  tenant_id                  = data.azurerm_client_config.current.tenant_id
+  private_endpoint_subnet_id = module.network.private_endpoints_subnet_id
+  private_dns_zone_id        = module.network.key_vault_private_dns_zone_id
+  deployer_ip_ranges         = var.deployer_ip_ranges
+  officer_object_ids         = var.key_vault_officer_object_ids
+  officer_role               = "Key Vault Certificates Officer"
   log_analytics_workspace_id = azurerm_log_analytics_workspace.this.id
   tags                       = local.tags
 }
@@ -84,17 +101,34 @@ module "key_vault" {
 module "postgres" {
   source = "../postgres"
 
-  name                = "psql-${local.base}-shared"
-  location            = var.location
+  name                           = "psql-${local.base}-shared"
+  location                       = var.location
+  resource_group_name            = azurerm_resource_group.this.name
+  delegated_subnet_id            = module.network.postgres_subnet_id
+  private_dns_zone_id            = module.network.postgres_private_dns_zone_id
+  sku_name                       = var.shared_postgres.sku_name
+  storage_mb                     = var.shared_postgres.storage_mb
+  high_availability              = var.shared_postgres.high_availability
+  administrator_password_version = var.shared_postgres.administrator_password_version
+  databases                      = var.shared_databases
+  key_vault_id                   = module.key_vault.id
+  tags                           = local.tags
+}
+
+resource "azurerm_monitor_action_group" "alerts" {
+  name                = "ag-${local.base}"
   resource_group_name = azurerm_resource_group.this.name
-  delegated_subnet_id = module.network.postgres_subnet_id
-  private_dns_zone_id = module.network.postgres_private_dns_zone_id
-  sku_name            = var.shared_postgres.sku_name
-  storage_mb          = var.shared_postgres.storage_mb
-  high_availability   = var.shared_postgres.high_availability
-  databases           = var.shared_databases
-  key_vault_id        = module.key_vault.id
+  short_name          = substr("ga${replace(local.base, "-", "")}", 0, 12)
   tags                = local.tags
+
+  dynamic "email_receiver" {
+    for_each = { for i, address in var.alert_email_addresses : i => address }
+    content {
+      name                    = "email-${email_receiver.key}"
+      email_address           = email_receiver.value
+      use_common_alert_schema = true
+    }
+  }
 }
 
 module "servicebus" {
@@ -104,6 +138,7 @@ module "servicebus" {
   location            = var.location
   resource_group_name = azurerm_resource_group.this.name
   allowed_ip_ranges   = concat(["${module.aks.egress_ip_address}/32"], var.servicebus_extra_ip_ranges)
+  action_group_id     = azurerm_monitor_action_group.alerts.id
   tags                = local.tags
 }
 
@@ -113,8 +148,11 @@ module "kernel_consumer" {
   name     = "kernel"
   topic_id = module.servicebus.topic_id
   subscriptions = {
-    kernel-ledger = local.message_types.order_state_changed
-    kernel-apply  = local.message_types.mutation_batch_requested
+    kernel-ledger = { label = local.message_types.order_state_changed }
+    kernel-apply = {
+      label      = local.message_types.mutation_batch_requested
+      properties = { catalogInstanceId = var.kernel_catalog_instance_id }
+    }
   }
   key_vault_id = module.key_vault.id
   secret_name  = "kernel-servicebus-connection-string"
@@ -126,8 +164,8 @@ module "neutral_operator_consumer" {
   name     = "neutral-operator"
   topic_id = module.servicebus.topic_id
   subscriptions = {
-    neutral-operator-applied  = local.message_types.mutation_batch_applied
-    neutral-operator-rejected = local.message_types.mutation_batch_rejected
+    neutral-operator-applied  = { label = local.message_types.mutation_batch_applied }
+    neutral-operator-rejected = { label = local.message_types.mutation_batch_rejected }
   }
   key_vault_id = module.key_vault.id
   secret_name  = "neutral-operator-servicebus-connection-string"
@@ -170,21 +208,21 @@ module "app_gateway" {
   zones                      = local.zones
   min_capacity               = var.app_gateway_capacity.min
   max_capacity               = var.app_gateway_capacity.max
-  key_vault_id               = module.key_vault.id
+  key_vault_id               = module.tls_key_vault.id
   log_analytics_workspace_id = azurerm_log_analytics_workspace.this.id
   tags                       = local.tags
 
   sites = {
     app = {
       host_name                    = var.app_host_name
-      certificate_key_vault_secret = "${module.key_vault.vault_uri}secrets/${var.app_certificate_name}"
+      certificate_key_vault_secret = "${module.tls_key_vault.vault_uri}secrets/${var.app_certificate_name}"
       backend_ip_address           = coalesce(var.web_backend_ip_address, cidrhost(module.network.aks_subnet_cidr, 1000))
       backend_port                 = 8080
       probe_path                   = "/"
     }
     api = {
       host_name                    = var.api_host_name
-      certificate_key_vault_secret = "${module.key_vault.vault_uri}secrets/${var.api_certificate_name}"
+      certificate_key_vault_secret = "${module.tls_key_vault.vault_uri}secrets/${var.api_certificate_name}"
       backend_ip_address           = coalesce(var.gateway_backend_ip_address, cidrhost(module.network.aks_subnet_cidr, 1001))
       backend_port                 = 8080
       probe_path                   = "/healthz"

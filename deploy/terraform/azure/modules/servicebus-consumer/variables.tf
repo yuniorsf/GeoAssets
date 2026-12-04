@@ -14,11 +14,18 @@ variable "topic_id" {
 }
 
 variable "subscriptions" {
-  description = "This host's subscriptions: subscription name => the message type (Service Bus subject) its correlation filter admits. Mirrors deploy/broker/Config.json."
-  type        = map(string)
+  description = <<-EOT
+    This host's subscriptions: subscription name => its correlation filter, the message type (Service Bus subject,
+    "label") and the application properties a message must also carry (e.g. catalogInstanceId). Mirrors
+    deploy/broker/Config.json, narrowed by catalogInstanceId on the apply subscriptions.
+  EOT
+  type = map(object({
+    label      = string
+    properties = optional(map(string), {})
+  }))
 
   validation {
-    condition     = length(var.subscriptions) > 0 && alltrue([for s, label in var.subscriptions : can(regex("^[a-z][a-z0-9-]{1,49}$", s)) && length(label) > 0])
+    condition     = length(var.subscriptions) > 0 && alltrue([for s, f in var.subscriptions : can(regex("^[a-z][a-z0-9-]{1,49}$", s)) && length(f.label) > 0])
     error_message = "subscriptions needs at least one entry; names are lowercase letters, digits and hyphens (max 50)."
   }
 }

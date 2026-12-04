@@ -1,18 +1,20 @@
 # Offline: mocked providers, plan only. Run from modules/silo: terraform init -backend=false && terraform test
 mock_provider "azurerm" {}
 mock_provider "random" {}
+mock_provider "azapi" {}
 
 variables {
-  name      = "coelba"
-  node_pool = { vm_size = "Standard_D4s_v5", min_count = 1, max_count = 2 }
-  postgres  = { sku_name = "GP_Standard_D2ds_v5", storage_mb = 65536, high_availability = false }
+  name          = "coelba"
+  tenant_domain = "coelba.example.org"
+  node_pool     = { vm_size = "Standard_D4s_v5", min_count = 1, max_count = 2 }
+  postgres      = { sku_name = "GP_Standard_D2ds_v5", storage_mb = 65536, high_availability = false }
   platform = {
     name                          = "ga-stg"
     location                      = "brazilsouth"
     tags                          = { environment = "staging" }
     zones                         = ["1", "2", "3"]
     tenant_id                     = "00000000-0000-0000-0000-000000000000"
-    deployer_object_id            = "00000000-0000-0000-0000-000000000000"
+    key_vault_officer_object_ids  = ["00000000-0000-0000-0000-000000000000"]
     deployer_ip_ranges            = ["203.0.113.0/24"]
     aks_cluster_id                = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-ga-stg/providers/Microsoft.ContainerService/managedClusters/aks-ga-stg"
     aks_subnet_id                 = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-ga-stg/providers/Microsoft.Network/virtualNetworks/vnet-ga-stg/subnets/snet-aks"
@@ -51,6 +53,16 @@ run "one_call_provisions_the_whole_silo" {
   }
 
   assert {
+    condition     = output.subscription_filters["silo-coelba-apply"].properties == tomap({ catalogInstanceId = "coelba.example.org" })
+    error_message = "silo-<name>-apply must admit only the batches addressed to the silo's tenant domain"
+  }
+
+  assert {
+    condition     = length(output.subscription_filters["silo-coelba-ledger"].properties) == 0
+    error_message = "silo-<name>-ledger filters on the subject only"
+  }
+
+  assert {
     condition     = output.namespace == "silo-coelba"
     error_message = "the workload identity is federated for silo-<name> by default"
   }
@@ -76,6 +88,16 @@ run "rejects_a_name_too_long_for_a_node_pool" {
 
   variables {
     name = "companynamex"
+  }
+
+  expect_failures = [var.name]
+}
+
+run "rejects_the_shared_tiers_names" {
+  command = plan
+
+  variables {
+    name = "shared"
   }
 
   expect_failures = [var.name]

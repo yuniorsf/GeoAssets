@@ -1,5 +1,6 @@
-# Send (outbox relay) + Listen (consumers) on the workflow topic only. A topic-scoped rule can listen on every
-# subscription of the topic: SAS can't be narrowed to one subscription (RBAC can, once the hosts use workload identity).
+# Send (outbox relay) + Listen (consumers) on the workflow topic, never Manage. Topic-wide: the holder can receive from
+# every subscription of the topic and send any message to it, so the broker is not a tenant boundary yet (README,
+# "The broker is not a tenant boundary").
 resource "azurerm_servicebus_topic_authorization_rule" "this" {
   name     = var.name
   topic_id = var.topic_id
@@ -20,17 +21,24 @@ resource "azurerm_servicebus_subscription" "this" {
   requires_session                          = false
 }
 
-# Replaces the subscription's implicit "$Default" (TrueFilter) rule, which would otherwise admit every message type
-# alongside the correlation filter.
-resource "azurerm_servicebus_subscription_rule" "only_message_type" {
+# Azure creates every subscription with a "$Default" rule (TrueFilter), which azurerm can't own: a
+# azurerm_servicebus_subscription_rule named "$Default" fails with "already exists". Overwrite it in place instead, so
+# the subscription admits only its correlation filter. On destroy the rule goes with its subscription.
+resource "azapi_update_resource" "default_rule" {
   for_each = var.subscriptions
 
-  name            = "$Default"
-  subscription_id = azurerm_servicebus_subscription.this[each.key].id
-  filter_type     = "CorrelationFilter"
+  type      = "Microsoft.ServiceBus/namespaces/topics/subscriptions/rules@2021-11-01"
+  name      = "$Default"
+  parent_id = azurerm_servicebus_subscription.this[each.key].id
 
-  correlation_filter {
-    label = each.value
+  body = {
+    properties = {
+      filterType = "CorrelationFilter"
+      correlationFilter = {
+        label      = each.value.label
+        properties = each.value.properties
+      }
+    }
   }
 }
 

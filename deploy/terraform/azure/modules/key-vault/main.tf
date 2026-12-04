@@ -42,10 +42,12 @@ resource "azurerm_private_endpoint" "this" {
   }
 }
 
-resource "azurerm_role_assignment" "deployer" {
+resource "azurerm_role_assignment" "officer" {
+  for_each = toset(var.officer_object_ids)
+
   scope                = azurerm_key_vault.this.id
-  role_definition_name = "Key Vault Secrets Officer"
-  principal_id         = var.deployer_object_id
+  role_definition_name = var.officer_role
+  principal_id         = each.value
 }
 
 resource "azurerm_monitor_diagnostic_setting" "this" {

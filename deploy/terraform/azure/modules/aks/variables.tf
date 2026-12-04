@@ -78,8 +78,8 @@ variable "api_server_authorized_ip_ranges" {
   type        = list(string)
 
   validation {
-    condition     = length(var.api_server_authorized_ip_ranges) > 0 && alltrue([for c in var.api_server_authorized_ip_ranges : can(cidrnetmask(c)) && c != "0.0.0.0/0"])
-    error_message = "api_server_authorized_ip_ranges must list at least one IPv4 CIDR, and never 0.0.0.0/0."
+    condition     = length(var.api_server_authorized_ip_ranges) > 0 && alltrue([for c in var.api_server_authorized_ip_ranges : can(cidrnetmask(c)) && tonumber(split("/", c)[1]) >= 8])
+    error_message = "api_server_authorized_ip_ranges must list at least one IPv4 CIDR with a prefix of /8 or longer."
   }
 }
 
@@ -88,8 +88,8 @@ variable "admin_group_object_ids" {
   type        = list(string)
 
   validation {
-    condition     = alltrue([for id in var.admin_group_object_ids : can(regex("^[0-9a-fA-F-]{36}$", id))])
-    error_message = "admin_group_object_ids must be object ids (GUIDs)."
+    condition     = length(var.admin_group_object_ids) > 0 && alltrue([for id in var.admin_group_object_ids : can(regex("^[0-9a-fA-F-]{36}$", id))])
+    error_message = "admin_group_object_ids must list at least one object id (GUID): with local accounts off, nobody else can administer the cluster."
   }
 }
 

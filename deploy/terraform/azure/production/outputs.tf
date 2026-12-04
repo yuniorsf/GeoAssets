@@ -14,8 +14,13 @@ output "aks_egress_ip_address" {
 }
 
 output "key_vault_name" {
-  description = "The shared tier's vault (import the TLS certificates and the service-caller secrets here)."
+  description = "The shared tier's vault (set the service-caller secrets here)."
   value       = module.environment.key_vault_name
+}
+
+output "tls_key_vault_name" {
+  description = "The vault the sites' certificates are imported into."
+  value       = module.environment.tls_key_vault_name
 }
 
 output "postgres_fqdn" {
@@ -47,6 +52,7 @@ output "silos" {
       key_vault_name     = module.silo_coelba.key_vault_name
       postgres_fqdn      = module.silo_coelba.postgres_fqdn
       subscription_names = module.silo_coelba.subscription_names
+      filters            = module.silo_coelba.subscription_filters
       identity_client_id = module.silo_coelba.identity_client_id
       secret_names       = module.silo_coelba.secret_names
     }

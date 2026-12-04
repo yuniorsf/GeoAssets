@@ -1,5 +1,5 @@
 terraform {
-  required_version = ">= 1.9, < 2.0"
+  required_version = ">= 1.11, < 2.0"
 
   required_providers {
     azurerm = {
@@ -8,7 +8,7 @@ terraform {
     }
   }
 
-  # Partial configuration: `terraform init -backend-config=../backend.hcl -backend-config=key=<root>.tfstate`
+  # Partial configuration: `terraform init -backend-config=../backend.hcl -backend-config=container_name=tfstate-<root>`
   # (README, "State"). The real names are never committed.
   backend "azurerm" {}
 }

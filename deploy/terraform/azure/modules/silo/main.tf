@@ -26,6 +26,8 @@ resource "azurerm_kubernetes_cluster_node_pool" "this" {
   node_taints           = ["geoassets.io/silo=${var.name}:NoSchedule"]
   tags                  = local.tags
 
+  temporary_name_for_rotation = "t${var.name}"
+
   upgrade_settings {
     max_surge = "33%"
   }
@@ -45,7 +47,7 @@ module "key_vault" {
   private_endpoint_subnet_id = var.platform.private_endpoints_subnet_id
   private_dns_zone_id        = var.platform.key_vault_private_dns_zone_id
   deployer_ip_ranges         = var.platform.deployer_ip_ranges
-  deployer_object_id         = var.platform.deployer_object_id
+  officer_object_ids         = var.platform.key_vault_officer_object_ids
   log_analytics_workspace_id = var.platform.log_analytics_workspace_id
   tags                       = local.tags
 }
@@ -53,17 +55,18 @@ module "key_vault" {
 module "postgres" {
   source = "../postgres"
 
-  name                = "psql-${var.platform.name}-${var.name}"
-  location            = var.platform.location
-  resource_group_name = azurerm_resource_group.this.name
-  delegated_subnet_id = var.platform.postgres_subnet_id
-  private_dns_zone_id = var.platform.postgres_private_dns_zone_id
-  sku_name            = var.postgres.sku_name
-  storage_mb          = var.postgres.storage_mb
-  high_availability   = var.postgres.high_availability
-  databases           = { "geoassets_${var.name}" = "geoassets-connection-string" }
-  key_vault_id        = module.key_vault.id
-  tags                = local.tags
+  name                           = "psql-${var.platform.name}-${var.name}"
+  location                       = var.platform.location
+  resource_group_name            = azurerm_resource_group.this.name
+  delegated_subnet_id            = var.platform.postgres_subnet_id
+  private_dns_zone_id            = var.platform.postgres_private_dns_zone_id
+  sku_name                       = var.postgres.sku_name
+  storage_mb                     = var.postgres.storage_mb
+  high_availability              = var.postgres.high_availability
+  administrator_password_version = var.postgres.administrator_password_version
+  databases                      = { "geoassets_${var.name}" = "geoassets-connection-string" }
+  key_vault_id                   = module.key_vault.id
+  tags                           = local.tags
 }
 
 module "consumer" {
@@ -72,8 +75,11 @@ module "consumer" {
   name     = "silo-${var.name}"
   topic_id = var.platform.servicebus_topic_id
   subscriptions = {
-    "silo-${var.name}-ledger" = var.platform.message_types.order_state_changed
-    "silo-${var.name}-apply"  = var.platform.message_types.mutation_batch_requested
+    "silo-${var.name}-ledger" = { label = var.platform.message_types.order_state_changed }
+    "silo-${var.name}-apply" = {
+      label      = var.platform.message_types.mutation_batch_requested
+      properties = { catalogInstanceId = var.tenant_domain }
+    }
   }
   key_vault_id = module.key_vault.id
   secret_name  = "servicebus-connection-string"

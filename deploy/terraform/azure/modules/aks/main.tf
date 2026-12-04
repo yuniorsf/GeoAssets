@@ -112,11 +112,12 @@ resource "azurerm_kubernetes_cluster" "this" {
     msi_auth_for_monitoring_enabled = true
   }
 
+  # Weekend nights in Brasília, Kubernetes on Sunday and node images on Saturday; Postgres maintains on Tuesday.
   maintenance_window_auto_upgrade {
     frequency   = "Weekly"
     interval    = 1
     day_of_week = "Sunday"
-    start_time  = "03:00"
+    start_time  = "00:00"
     utc_offset  = "-03:00"
     duration    = 4
   }
@@ -124,8 +125,8 @@ resource "azurerm_kubernetes_cluster" "this" {
   maintenance_window_node_os {
     frequency   = "Weekly"
     interval    = 1
-    day_of_week = "Sunday"
-    start_time  = "03:00"
+    day_of_week = "Saturday"
+    start_time  = "00:00"
     utc_offset  = "-03:00"
     duration    = 4
   }
@@ -155,6 +156,8 @@ resource "azurerm_kubernetes_cluster_node_pool" "shared" {
   os_sku                = "AzureLinux"
   node_labels           = { "geoassets.io/tier" = "shared" }
   tags                  = var.tags
+
+  temporary_name_for_rotation = "sharedtmp"
 
   upgrade_settings {
     max_surge = "33%"
@@ -212,4 +215,43 @@ resource "azurerm_monitor_data_collection_rule_association" "container_insights"
   name                    = "ContainerInsightsExtension"
   target_resource_id      = azurerm_kubernetes_cluster.this.id
   data_collection_rule_id = azurerm_monitor_data_collection_rule.container_insights.id
+}
+
+# Control plane audit (who did what through the API server, without the read-only noise) and Entra authentication.
+resource "azurerm_monitor_diagnostic_setting" "control_plane" {
+  name                       = "control-plane"
+  target_resource_id         = azurerm_kubernetes_cluster.this.id
+  log_analytics_workspace_id = var.log_analytics_workspace_id
+
+  enabled_log {
+    category = "kube-audit-admin"
+  }
+
+  enabled_log {
+    category = "guard"
+  }
+}
+
+# Workloads are reached only through the Application Gateway: a Service of type LoadBalancer must be internal.
+data "azurerm_policy_definition" "internal_load_balancers" {
+  name = "3fc4dc25-5baf-40d8-9b05-7fe74c1bc64e" # Kubernetes clusters should use internal load balancers
+}
+
+resource "azurerm_resource_policy_assignment" "internal_load_balancers" {
+  name                 = "aks-internal-load-balancers"
+  resource_id          = azurerm_kubernetes_cluster.this.id
+  policy_definition_id = data.azurerm_policy_definition.internal_load_balancers.id
+  parameters           = jsonencode({ effect = { value = "Deny" } })
+}
+
+# Pod Security Standards "restricted", audited (not enforced) until the charts (XD01-553) comply.
+data "azurerm_policy_set_definition" "pod_security_restricted" {
+  name = "42b8ef37-b724-4e24-bbc8-7a7708edfe00" # Kubernetes cluster pod security restricted standards for Linux-based workloads
+}
+
+resource "azurerm_resource_policy_assignment" "pod_security_restricted" {
+  name                 = "aks-pod-security-restricted"
+  resource_id          = azurerm_kubernetes_cluster.this.id
+  policy_definition_id = data.azurerm_policy_set_definition.pod_security_restricted.id
+  parameters           = jsonencode({ effect = { value = "Audit" } })
 }

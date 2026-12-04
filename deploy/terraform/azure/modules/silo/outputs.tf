@@ -23,6 +23,11 @@ output "subscription_names" {
   value       = module.consumer.subscription_names
 }
 
+output "subscription_filters" {
+  description = "The silo's subscriptions' correlation filters."
+  value       = module.consumer.filters
+}
+
 output "identity_client_id" {
   description = "The silo kernel's workload identity."
   value       = module.identity.client_id

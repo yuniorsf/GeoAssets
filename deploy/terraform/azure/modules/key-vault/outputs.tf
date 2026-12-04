@@ -1,7 +1,7 @@
 output "id" {
-  description = "Vault id; available only once the deployer can write secrets and the private endpoint exists."
+  description = "Vault id; available only once the officers can write to it and the private endpoint exists."
   value       = azurerm_key_vault.this.id
-  depends_on  = [azurerm_role_assignment.deployer, azurerm_private_endpoint.this]
+  depends_on  = [azurerm_role_assignment.officer, azurerm_private_endpoint.this]
 }
 
 output "name" {

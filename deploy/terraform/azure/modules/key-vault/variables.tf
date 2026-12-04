@@ -38,14 +38,30 @@ variable "deployer_ip_ranges" {
   type        = list(string)
 
   validation {
-    condition     = alltrue([for c in var.deployer_ip_ranges : can(cidrnetmask(c)) && c != "0.0.0.0/0"])
-    error_message = "deployer_ip_ranges must be IPv4 CIDRs, never 0.0.0.0/0."
+    condition     = alltrue([for c in var.deployer_ip_ranges : can(cidrnetmask(c)) && tonumber(split("/", c)[1]) >= 8])
+    error_message = "deployer_ip_ranges must be IPv4 CIDRs with a prefix of /8 or longer."
   }
 }
 
-variable "deployer_object_id" {
-  description = "Object id of the principal running Terraform; it gets Key Vault Secrets Officer to write the secrets."
+variable "officer_object_ids" {
+  description = "Principals managing the vault's content, one role assignment each: the principal running Terraform (it writes the secrets) and the operators importing certificates or setting service-caller secrets."
+  type        = list(string)
+
+  validation {
+    condition     = length(var.officer_object_ids) > 0 && alltrue([for id in var.officer_object_ids : can(regex("^[0-9a-fA-F-]{36}$", id))])
+    error_message = "officer_object_ids must list at least one object id (GUID)."
+  }
+}
+
+variable "officer_role" {
+  description = "Role the officers get: \"Key Vault Secrets Officer\" (app secrets) or \"Key Vault Certificates Officer\" (the TLS vault)."
   type        = string
+  default     = "Key Vault Secrets Officer"
+
+  validation {
+    condition     = contains(["Key Vault Secrets Officer", "Key Vault Certificates Officer"], var.officer_role)
+    error_message = "officer_role must be \"Key Vault Secrets Officer\" or \"Key Vault Certificates Officer\"."
+  }
 }
 
 variable "log_analytics_workspace_id" {
