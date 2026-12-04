@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Diagnostics.Metrics;
 using System.Globalization;
 using System.Text;
 using Confluent.Kafka;
@@ -14,6 +15,16 @@ namespace GeoAssets.Workflow.Messaging.Kafka;
 /// <summary>
 /// Background Apache Kafka consumer enforcing catalog shard fencing, wire content-type
 /// verification, idempotent inbox deduplication, and W3C distributed trace continuation.
+/// <para>
+/// A message whose handler throws is redelivered (XD01-541): its partition is paused, and after a backoff
+/// (<see cref="KafkaConsumerOptions.RetryBackoff"/>, doubled per failure up to <see cref="KafkaConsumerOptions.MaxRetryBackoff"/>)
+/// resumed and sought back to the message, while the consumer's other partitions go on. Once
+/// <see cref="KafkaConsumerOptions.MaxDeliveryAttempts"/> deliveries failed, the message is published to the dead-letter topic
+/// (<see cref="KafkaConsumerOptions.ResolveDeadLetterTopicName"/>, headers <see cref="KafkaDeadLetterHeaders"/>) and only then
+/// committed: a partition's offset is never committed past a message that was neither handled nor dead-lettered. A poison
+/// message — one without a valid <c>messageId</c> or <c>schemaVersion</c> header — is logged and committed past, as is a
+/// message of a type the consumer doesn't handle, of another catalog, or already in the inbox.
+/// </para>
 /// </summary>
 public sealed partial class KafkaIntegrationEventConsumer<TEvent> : BackgroundService
     where TEvent : notnull
@@ -49,6 +60,7 @@ public sealed partial class KafkaIntegrationEventConsumer<TEvent> : BackgroundSe
     private readonly TimeProvider _timeProvider;
     private readonly KafkaConsumerOptions _options;
     private readonly GeoAssetsActivitySource _tracer;
+    private readonly KafkaConsumerMetrics _metrics;
     private readonly ILogger<KafkaIntegrationEventConsumer<TEvent>> _logger;
 
     public KafkaIntegrationEventConsumer(
@@ -57,6 +69,7 @@ public sealed partial class KafkaIntegrationEventConsumer<TEvent> : BackgroundSe
         TimeProvider timeProvider,
         IOptions<KafkaConsumerOptions> options,
         GeoAssetsActivitySource tracer,
+        IMeterFactory meterFactory,
         ILogger<KafkaIntegrationEventConsumer<TEvent>> logger)
     {
         ArgumentNullException.ThrowIfNull(scopeFactory);
@@ -64,6 +77,7 @@ public sealed partial class KafkaIntegrationEventConsumer<TEvent> : BackgroundSe
         ArgumentNullException.ThrowIfNull(timeProvider);
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(tracer);
+        ArgumentNullException.ThrowIfNull(meterFactory);
         ArgumentNullException.ThrowIfNull(logger);
 
         _scopeFactory = scopeFactory;
@@ -71,6 +85,7 @@ public sealed partial class KafkaIntegrationEventConsumer<TEvent> : BackgroundSe
         _timeProvider = timeProvider;
         _options = options.Value ?? throw new InvalidOperationException("KafkaConsumerOptions value cannot be null.");
         _tracer = tracer;
+        _metrics = new KafkaConsumerMetrics(meterFactory);
         _logger = logger;
     }
 
@@ -181,7 +196,14 @@ public sealed partial class KafkaIntegrationEventConsumer<TEvent> : BackgroundSe
             throw new InvalidOperationException("KafkaConsumerOptions.TopicName must be configured.");
         }
 
-        using var consumer = new ConsumerBuilder<string?, byte[]>(BuildConsumerConfig()).Build();
+        var redeliveries = CreateRedeliveryTracker();
+        using var deadLetters = new KafkaDeadLetterProducer(BuildDeadLetterProducerConfig());
+
+        // A partition leaving this consumer takes its pending redelivery with it: its next owner starts from the committed
+        // offset, which is never past the failed message. Confluent runs this on the Consume thread (also for lost partitions).
+        using var consumer = new ConsumerBuilder<string?, byte[]>(BuildConsumerConfig())
+            .SetPartitionsRevokedHandler((_, revoked) => redeliveries.Forget(revoked.Select(p => p.TopicPartition)))
+            .Build();
         consumer.Subscribe(_options.TopicName);
 
         try
@@ -190,7 +212,7 @@ public sealed partial class KafkaIntegrationEventConsumer<TEvent> : BackgroundSe
             {
                 try
                 {
-                    await ConsumeNextAsync(consumer, stoppingToken).ConfigureAwait(false);
+                    await ConsumeNextAsync(consumer, redeliveries, deadLetters, stoppingToken).ConfigureAwait(false);
                 }
                 catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
                 {
@@ -293,8 +315,14 @@ public sealed partial class KafkaIntegrationEventConsumer<TEvent> : BackgroundSe
         return config;
     }
 
-    private async Task ConsumeNextAsync(IConsumer<string?, byte[]> consumer, CancellationToken stoppingToken)
+    private async Task ConsumeNextAsync(
+        IConsumer<string?, byte[]> consumer,
+        KafkaRedeliveryTracker redeliveries,
+        KafkaDeadLetterProducer deadLetters,
+        CancellationToken stoppingToken)
     {
+        ResumeDueRedeliveries(consumer, redeliveries);
+
         var result = consumer.Consume(TimeSpan.Zero);
         if (result is null || result.IsPartitionEOF)
         {
@@ -302,8 +330,39 @@ public sealed partial class KafkaIntegrationEventConsumer<TEvent> : BackgroundSe
             return;
         }
 
-        var envelope = ExtractEnvelope(result, _timeProvider);
-        await ProcessEnvelopeAsync(envelope, stoppingToken).ConfigureAwait(false);
+        switch (redeliveries.Gate(result.TopicPartition, result.Offset))
+        {
+            case KafkaDeliveryGate.Hold:
+                // Behind a failed message of its paused partition: read again once that one is redelivered.
+                return;
+            case KafkaDeliveryGate.FailedMessageGone:
+                LogFailedMessageGone(_logger, result.Topic, result.Partition.Value, result.Offset.Value, _options.ConsumerName);
+                break;
+        }
+
+        IntegrationEnvelope envelope;
+        try
+        {
+            envelope = ExtractEnvelope(result, _timeProvider);
+        }
+        catch (FormatException ex)
+        {
+            LogPoisonMessageSkipped(_logger, result.Topic, result.Partition.Value, result.Offset.Value, _options.ConsumerName, ex);
+            consumer.Commit(result);
+            return;
+        }
+
+        try
+        {
+            await ProcessEnvelopeAsync(envelope, stoppingToken).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !stoppingToken.IsCancellationRequested)
+        {
+            await HandleFailedDeliveryAsync(consumer, redeliveries, deadLetters, result, envelope, ex, stoppingToken).ConfigureAwait(false);
+            return;
+        }
+
+        redeliveries.Complete(result.TopicPartition);
         consumer.Commit(result);
     }
 

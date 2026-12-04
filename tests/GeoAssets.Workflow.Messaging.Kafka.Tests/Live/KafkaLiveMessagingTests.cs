@@ -17,8 +17,8 @@ namespace GeoAssets.Workflow.Messaging.Kafka.Tests.Live;
 /// Apache Kafka broker (XD01-527, <see cref="KafkaBroker"/>): a published envelope is consumed once with its headers, payload
 /// and trace; the consumer's message-type filter skips — and commits past — other types; every consumer group sees every
 /// message while the consumers of one group split the topic's partitions; and a poison message (no <c>messageId</c> header)
-/// is skipped without blocking its partition. The library has no Kafka dead-letter topic: a poison message is logged and
-/// passed over (its offset committed with the next message's), which is what the last test pins.
+/// is skipped without blocking its partition: it is logged and committed past, never dead-lettered, which is what the last
+/// test pins. A message whose handler throws is redelivered and dead-lettered instead (XD01-541, <see cref="KafkaRedeliveryLiveTests"/>).
 /// </summary>
 [Trait("Category", "Integration")]
 [Trait("SubCategory", "Messaging")]

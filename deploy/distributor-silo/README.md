@@ -258,6 +258,12 @@ found and the batch is rejected, exactly as on the shared kernel.
   (`WorkflowKafkaConsumer__GroupId`, set by `docker-compose.yaml`; override with `WORKFLOW_KAFKA_GROUP_ID`). Never give a
   silo the shared kernel's group, nor another silo's: they would split the topic's partitions, and each would skip — and
   commit — the batches addressed to the others. Service Bus likewise needs subscriptions of the silo's own.
+- **Kafka dead-letter topic (XD01-541).** A message whose handler throws is redelivered from its offset (its partition
+  paused, backoff `WorkflowKafkaConsumer__RetryBackoff` 1 s doubling up to `__MaxRetryBackoff` 30 s) and, after
+  `__MaxDeliveryAttempts` (5), published to `<topic>.dlq` (`__DeadLetterTopicName` to override) with `dlq-*` headers
+  naming its origin and failure, then committed. Create `geoassets.workflow.dlq` with the topic — no consumer creates it,
+  and while it is missing the failed message stays on its partition, retried, rather than being dropped. Watch
+  `geoassets.messaging.kafka.redeliveries` and `geoassets.messaging.kafka.dead_letters`.
 - **Styling.** The written classes are drawn on the silo's tiles by the pole-occupancy rules (`occupancyClass`), which
   `provision-database.sh` already applies with the `GeoAssetsDbContext` chain (migration `SeedPoleOccupancyThematicLayers`).
   Check: `docker exec PostgresL psql -U postgres -d geoassets_coelba -tAc "SELECT count(*) FROM layer_rule_condition WHERE \"Attribute\" = 'occupancyClass'"` → `5`.

@@ -101,6 +101,7 @@ public static class WorkflowKafkaServiceExtensions
         ArgumentNullException.ThrowIfNull(configuration);
 
         services.TryAddSingleton(TimeProvider.System);
+        services.AddMetrics();
         services.Configure<KafkaConsumerOptions>(opts =>
             configuration.GetSection(KafkaConsumerOptions.SectionName).Bind(opts));
         services.AddScoped<IIntegrationEventHandler<TEvent>, THandler>();
@@ -123,6 +124,7 @@ public static class WorkflowKafkaServiceExtensions
         ArgumentNullException.ThrowIfNull(configure);
 
         services.TryAddSingleton(TimeProvider.System);
+        services.AddMetrics();
         services.Configure(configure);
         services.AddScoped<IIntegrationEventHandler<TEvent>, THandler>();
         services.AddHostedService<KafkaIntegrationEventConsumer<TEvent>>();
@@ -169,6 +171,7 @@ public static class WorkflowKafkaServiceExtensions
         var options = Options.Create(BindNamedConsumerOptions(configuration, consumerKey, configure));
 
         services.TryAddSingleton(TimeProvider.System);
+        services.AddMetrics();
         services.TryAddScoped<IIntegrationEventHandler<TEvent>, THandler>();
         services.AddSingleton<IHostedService>(sp =>
             ActivatorUtilities.CreateInstance<KafkaIntegrationEventConsumer<TEvent>>(sp, options));

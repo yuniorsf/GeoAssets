@@ -44,7 +44,7 @@ rendered to SQL inside an image.
 | `postgres` | `postgis/postgis:16-3.5@sha256:94146ac3…` (deploy/server's) | 1 GiB | tmpfs; `fsync=off`; amd64 only (emulated on Apple Silicon) |
 | `migrate`, `seed` (one-shot) | `geoassets-test/tools:local` (`tools.Dockerfile`) | — | `db/bootstrap.sh migrate|seed`, before any host starts |
 | `redpanda` | `redpandadata/redpanda:v26.3.1@sha256:260532f7…` | 1 GiB | `--mode=dev-container --smp=1 --memory=512M --overprovisioned` |
-| `topics` (one-shot) | same | — | creates `geoassets.workflow` (3 partitions) |
+| `topics` (one-shot) | same | — | creates `geoassets.workflow` (3 partitions) and its dead-letter topic `geoassets.workflow.dlq` (XD01-541) |
 | `oidc` | `ghcr.io/soluto/oidc-server-mock:0.12.1@sha256:5f835348…` (linux/amd64) | 384 MiB | the arm64 image of 0.10.1–0.12.1 segfaults at startup, so it runs emulated on Apple Silicon |
 | `idp` | `nginxinc/nginx-unprivileged:1.31.7-alpine` (the web image's base) | 64 MiB | TLS front with the Entra CIAM paths (`idp/nginx.conf`) |
 | `server` | `geoassets-test/server:local` (`apps/GeoAssets.Server/Dockerfile`, `INCLUDE_GDAL_PLUGIN=false`) | 1 GiB | the shared kernel, database `geoassets` |
