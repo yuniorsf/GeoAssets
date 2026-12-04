@@ -63,8 +63,21 @@ run "one_call_provisions_the_whole_silo" {
   }
 
   assert {
-    condition     = output.namespace == "silo-coelba"
-    error_message = "the workload identity is federated for silo-<name> by default"
+    condition     = output.namespace == "geoassets" && output.release == "silo-coelba"
+    error_message = "the workload identity is federated for the Helm release silo-<name> in the releases' namespace by default"
+  }
+
+  assert {
+    condition = output.federated_subjects == tolist([
+      "system:serviceaccount:geoassets:silo-coelba",
+      "system:serviceaccount:geoassets:silo-coelba-migrations",
+    ])
+    error_message = "the identity must federate the release's pods and its migration Jobs' hook service account (XD01-554/557)"
+  }
+
+  assert {
+    condition     = module.identity.federated_subjects[1] == "system:serviceaccount:geoassets:silo-coelba-migrations"
+    error_message = "the migration Jobs' service account is <release>-migrations"
   }
 
   assert {
@@ -80,6 +93,23 @@ run "one_call_provisions_the_whole_silo" {
   assert {
     condition     = azurerm_resource_group.this.name == "rg-ga-stg-silo-coelba"
     error_message = "the silo's resources are in a resource group of their own"
+  }
+}
+
+run "federates_a_chosen_service_account_and_the_migrations_one" {
+  command = plan
+
+  variables {
+    namespace       = "silos"
+    service_account = "geoassets-server"
+  }
+
+  assert {
+    condition = output.federated_subjects == tolist([
+      "system:serviceaccount:silos:geoassets-server",
+      "system:serviceaccount:silos:silo-coelba-migrations",
+    ])
+    error_message = "a chosen pod service account is federated with the release's <release>-migrations"
   }
 }
 

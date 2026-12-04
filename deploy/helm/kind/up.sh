@@ -30,6 +30,8 @@ set -euo pipefail
 kind_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 helm_dir="$(cd "$kind_dir/.." && pwd)"
 repo_root="$(cd "$helm_dir/../.." && pwd)"
+# shellcheck source=SCRIPTDIR/lib.sh
+source "$kind_dir/lib.sh"
 
 cluster=geoassets
 context="kind-$cluster"
@@ -87,22 +89,6 @@ chmod 700 "$work"
 trap 'rm -rf "$work"' EXIT
 
 k() { kubectl --context "$context" "$@"; }
-
-# The value of KEY in a KEY=VALUE env file (the last assignment wins; surrounding quotes dropped), empty when absent.
-env_get() {
-  local file="$1" key="$2" line value
-  [[ -f "$file" ]] || return 0
-  line="$(grep -E "^[[:space:]]*${key}=" "$file" | tail -n 1 || true)"
-  value="${line#*=}"
-  value="${value%$'\r'}"
-  if [[ "$value" == \"*\" || "$value" == \'*\' ]]; then
-    value="${value:1:${#value}-2}"
-  fi
-  printf '%s' "$value"
-}
-
-# A YAML scalar (a JSON string) for any value.
-yaml_str() { jq -Rn --arg v "$1" '$v'; }
 
 # A key of an existing Secret, decoded — empty when the Secret or the key is absent.
 secret_value() {
@@ -181,25 +167,21 @@ shared_node="$(k get nodes -l geoassets.io/tier=shared -o jsonpath='{.items[0].m
 [[ -n "$shared_node" ]] || die 5 "no node labelled geoassets.io/tier=shared"
 
 # ── 3. Images ──────────────────────────────────────────────────────────────────────────────────────────────────────
-images=(server gateway web neutral-operator migrations)
 if [[ "$build" == true ]]; then
   log "Building and pushing the images ($registry/geoassets/*:$tag)"
-  build_image() {
-    local name="$1" dockerfile="$2"
-    shift 2
+  for name in $(kind_image_names); do
+    dockerfile="$(kind_dockerfile "$name")"
+    build_args=()
+    [[ "$name" != server ]] || build_args=(--build-arg "INCLUDE_GDAL_PLUGIN=$include_gdal")
     echo "-- $name ($dockerfile)"
-    docker build -f "$repo_root/$dockerfile" -t "$registry/geoassets/$name:$tag" "$@" "$repo_root" || die 4 "building $name failed"
+    docker build -f "$repo_root/$dockerfile" -t "$registry/geoassets/$name:$tag" ${build_args[@]+"${build_args[@]}"} "$repo_root" \
+      || die 4 "building $name failed"
     docker push --quiet "$registry/geoassets/$name:$tag" >/dev/null || die 4 "pushing $name failed"
-  }
-  build_image server apps/GeoAssets.Server/Dockerfile --build-arg "INCLUDE_GDAL_PLUGIN=$include_gdal"
-  build_image gateway apps/GeoAssets.Gateway/Dockerfile
-  build_image web apps/GeoAssets.Web/Dockerfile
-  build_image neutral-operator apps/GeoAssets.NeutralOperator.Server/Dockerfile
-  build_image migrations deploy/migrations/Dockerfile
+  done
 else
-  for name in "${images[@]}"; do
-    curl -fsS -o /dev/null -H 'Accept: application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json, application/vnd.oci.image.index.v1+json' \
-      "http://$registry/v2/geoassets/$name/manifests/$tag" || die 3 "--no-build: $registry/geoassets/$name:$tag is not in the registry"
+  for name in $(kind_image_names); do
+    [[ -n "$(kind_registry_digest "$registry" "geoassets/$name" "$tag")" ]] \
+      || die 3 "--no-build: $registry/geoassets/$name:$tag is not in the registry"
   done
 fi
 
@@ -286,78 +268,28 @@ for name in kernel-secrets silo-coelba-secrets neutral-operator-secrets; do
   apply_secret "$apps_ns" "$name"
 done
 
-# Generated values (CIAM ids are not secrets, but the repository is public): kept in $work, removed on exit.
-ciam_instance="$(env_get "$server_env" AzureAdCiam__Instance)"
-ciam_tenant="$(env_get "$server_env" AzureAdCiam__TenantId)"
-kernel_values="$work/kernel-ciam.yaml"
-audiences=()
-for i in 0 1 2 3; do
-  value="$(env_get "$server_env" "AzureAdCiam__AdditionalAudiences__$i")"
-  [[ -z "$value" ]] || audiences+=("$value")
-done
-{
-  echo "azureAdCiam:"
-  [[ -z "$ciam_instance" ]] || echo "  instance: $(yaml_str "$ciam_instance")"
-  [[ -z "$ciam_tenant" ]] || echo "  tenantId: $(yaml_str "$ciam_tenant")"
-  value="$(env_get "$server_env" AzureAdCiam__ClientId)"
-  [[ -z "$value" ]] || echo "  clientId: $(yaml_str "$value")"
-  if [[ ${#audiences[@]} -eq 0 ]]; then
-    echo "  additionalAudiences: []"
-  else
-    echo "  additionalAudiences:"
-    for value in "${audiences[@]}"; do
-      echo "    - $(yaml_str "$value")"
-    done
-  fi
-} > "$kernel_values"
-
-gateway_values="$work/gateway-ciam.yaml"
-{
-  echo "azureAdCiam:"
-  [[ -z "$ciam_instance" ]] || echo "  instance: $(yaml_str "$ciam_instance")"
-  [[ -z "$ciam_tenant" ]] || echo "  tenantId: $(yaml_str "$ciam_tenant")"
-  echo "  metadataAddress: \"\""
-} > "$gateway_values"
-
-web_values="$work/web-signin.yaml"
-{
-  echo "signIn:"
-  for pair in authority:GEOASSETS_CIAM_AUTHORITY clientId:GEOASSETS_CIAM_CLIENT_ID apiScope:GEOASSETS_API_SCOPE \
-              ipBillingApiScope:GEOASSETS_IPBILLING_API_SCOPE neutralOperatorApiScope:GEOASSETS_NEUTRAL_OPERATOR_API_SCOPE; do
-    echo "  ${pair%%:*}: $(yaml_str "$(env_get "$web_env" "${pair#*:}")")"
-  done
-} > "$web_values"
-
-no_values="$work/neutral-operator-ciam.yaml"
-{
-  echo "azureAdCiam:"
-  for pair in instance:AzureAdCiam__Instance tenantId:AzureAdCiam__TenantId clientId:AzureAdCiam__ClientId; do
-    value="$(env_get "$no_env" "${pair#*:}")"
-    [[ -z "$value" ]] || echo "  ${pair%%:*}: $(yaml_str "$value")"
-  done
-  echo "serviceAuth:"
-  echo "  enabled: $service_auth_enabled"
-  if [[ "$service_auth_enabled" == true ]]; then
-    for pair in instance:SERVICE_AUTH_INSTANCE tenantId:SERVICE_AUTH_TENANT_ID clientId:SERVICE_AUTH_CLIENT_ID scope:SERVICE_AUTH_SCOPE; do
-      echo "  ${pair%%:*}: $(yaml_str "$(env_get "$no_env" "${pair#*:}")")"
-    done
-  fi
-} > "$no_values"
+# Generated values (CIAM ids are not secrets, but the repository is public): kept in $work, removed on exit; applied last
+# by deploy/helm/release.sh (--extra-values-dir).
+kind_write_release_values "$work/values" "$env_root" "$kind_dir/values"
 
 # ── 8. Releases ────────────────────────────────────────────────────────────────────────────────────────────────────
+# deploy/helm/release.sh (XD01-557, the release workflow's deploy step): every release of values/, in order, with the
+# generated values on top — the shared kernel and the silos first, then (after the seed) the gateway, Web and
+# NeutralOperator.Server. The tag is re-pushed by every build, so the images are pulled again (--pull-always).
 install() {
-  local release="$1" chart="$2"
-  shift 2
-  log "helm upgrade --install $release ($chart)"
-  if ! helm --kube-context "$context" upgrade --install "$release" "$helm_dir/$chart" -n "$apps_ns" \
-      --set "image.tag=$tag" --set image.pullPolicy=Always "$@" --wait --timeout 10m; then
-    k get pods -n "$apps_ns" -o wide >&2 || true
-    die 5 "release $release did not become ready"
-  fi
+  local args=() release
+  for release in "$@"; do
+    args+=(--release "$release")
+  done
+  "$helm_dir/release.sh" --values-dir "$kind_dir/values" --extra-values-dir "$work/values" --registry "$registry" \
+    --tag "$tag" --pull-always --namespace "$apps_ns" --kube-context "$context" --timeout 10m "${args[@]}" \
+    || die 5 "a release did not become ready"
 }
-install kernel geoassets-kernel -f "$kind_dir/values/kernel.yaml" -f "$kernel_values"
-install silo-coelba geoassets-kernel -f "$helm_dir/geoassets-kernel/values-silo-coelba.yaml" \
-  -f "$kind_dir/values/silo-coelba.yaml" -f "$kernel_values"
+silo_releases=()
+for release in $("$helm_dir/release.sh" --values-dir "$kind_dir/values" --list); do
+  [[ "$release" != silo-* ]] || silo_releases+=("$release")
+done
+install kernel ${silo_releases[@]+"${silo_releases[@]}"}
 
 # The sample dataset (deploy/test/db/seed, re-runnable: ON CONFLICT DO NOTHING) into the databases the kernel's and the
 # silo's Jobs just migrated: a few poles, the COELBA organization, test memberships — never COELBA's network. The hosts
@@ -378,9 +310,7 @@ if [[ "$(seeded_features)" != "$before" ]]; then
   k rollout status deployment/silo-coelba -n "$apps_ns" --timeout 10m || die 5 "silo-coelba did not become ready after the seed"
 fi
 
-install gateway geoassets-gateway -f "$kind_dir/values/gateway.yaml" -f "$gateway_values"
-install web geoassets-web -f "$kind_dir/values/web.yaml" -f "$web_values"
-install neutral-operator geoassets-neutral-operator -f "$kind_dir/values/neutral-operator.yaml" -f "$no_values"
+install gateway web neutral-operator
 
 # ── 9. Checks ──────────────────────────────────────────────────────────────────────────────────────────────────────
 log "Checks"

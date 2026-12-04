@@ -1,0 +1,33 @@
+# production: the API gateway (release "gateway", chart geoassets-gateway). deploy/helm/release.sh adds the image (by digest);
+# the release workflow applies HELM_VALUES_GATEWAY last: cors.allowedOrigins (https://<app host>) and azureAdCiam
+# (instance, tenantId). No id or host name here.
+destinations:
+  geoAssets:
+    shared: http://kernel:8080
+    # One entry per silo release: <its silo.tenantDomain>: http://silo-<company>:8080.
+    silos:
+      coelba.local: http://silo-coelba:8080
+  neutralOperator:
+    shared: http://neutral-operator:8080
+# Reached only by the Application Gateway (snet-app-gateway, 10.40.5.0/24) through an internal load balancer on the
+# fixed address Terraform's app gateway targets (host 1001 of snet-aks); Local keeps the Application Gateway's address
+# as the source, so the NetworkPolicy and the rate limiter see it.
+service:
+  type: LoadBalancer
+  externalTrafficPolicy: Local
+  annotations:
+    service.beta.kubernetes.io/azure-load-balancer-internal: "true"
+    service.beta.kubernetes.io/azure-load-balancer-ipv4: 10.40.3.233
+rateLimiting:
+  trustedNetworks:
+    - 10.40.5.0/24
+networkPolicy:
+  from:
+    - ipBlock:
+        cidr: 10.40.5.0/24
+    - podSelector:
+        matchLabels:
+          app.kubernetes.io/name: geoassets-neutral-operator
+          app.kubernetes.io/instance: neutral-operator
+nodeSelector:
+  geoassets.io/tier: shared

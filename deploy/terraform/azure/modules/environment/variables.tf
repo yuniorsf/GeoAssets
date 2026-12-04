@@ -137,16 +137,28 @@ variable "workload_namespace" {
   default     = "geoassets"
 }
 
-variable "kernel_service_account" {
-  description = "Service account of GeoAssets.Server (federated to its workload identity)."
+variable "kernel_release" {
+  description = "Helm release of GeoAssets.Server, the shared kernel (deploy/helm): its pods' and its migration Jobs' (<release>-migrations) service accounts are federated to its workload identity."
   type        = string
-  default     = "geoassets-server"
+  default     = "kernel"
+}
+
+variable "kernel_service_account" {
+  description = "Service account of GeoAssets.Server's pods; null = the release name (the chart's default)."
+  type        = string
+  default     = null
+}
+
+variable "neutral_operator_release" {
+  description = "Helm release of GeoAssets.NeutralOperator.Server: its pods' and its migration Jobs' (<release>-migrations) service accounts are federated to its workload identity."
+  type        = string
+  default     = "neutral-operator"
 }
 
 variable "neutral_operator_service_account" {
-  description = "Service account of GeoAssets.NeutralOperator.Server (federated to its workload identity)."
+  description = "Service account of GeoAssets.NeutralOperator.Server's pods; null = the release name (the chart's default)."
   type        = string
-  default     = "geoassets-neutral-operator"
+  default     = null
 }
 
 variable "tls_certificates_imported" {

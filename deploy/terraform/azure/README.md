@@ -37,7 +37,7 @@ deploy/terraform/azure/
 | Postgres settings | private access only (delegated subnet), `azure.extensions = POSTGIS,PG_TRGM` (what the migrations create), backups 14 days, no geo-redundant copy, `log_connections`, `log_checkpoints`, `connection_throttle.enable` on, TLS required; admin password ephemeral, never in state | same |
 | Service Bus | Standard namespace `sb-<prefix>-<env>`, topic `geoassets.workflow` (5 GB); subscriptions `kernel-ledger`, `kernel-apply`, `neutral-operator-applied`, `neutral-operator-rejected`; alerts on backlog and dead letters | `silo-<company>-ledger`, `silo-<company>-apply` |
 | Key Vault | `kv-<prefix>-<env>` (the shared tier's app secrets) and `kv-<prefix>-<env>-tls` (the TLS certificates, read only by the Application Gateway) | `kv-<prefix>-<env>-<company>`: the silo's own secrets |
-| Workload identities | `id-kernel` (`geoassets/geoassets-server`), `id-neutral-operator` (`geoassets/geoassets-neutral-operator`), both on the shared app-secret vault | `id-silo-<company>` (`silo-<company>/geoassets-server`), on the silo's vault |
+| Workload identities | `id-kernel` (`geoassets/kernel` and `geoassets/kernel-migrations`), `id-neutral-operator` (`geoassets/neutral-operator` and `geoassets/neutral-operator-migrations`), both on the shared app-secret vault | `id-silo-<company>` (`geoassets/silo-<company>` and `geoassets/silo-<company>-migrations`), on the silo's vault |
 | Application Gateway | `agw-<prefix>-<env>`, WAF_v2, WAF policy in Prevention mode (Microsoft_DefaultRuleSet 2.1), TLS 1.2+ (`AppGwSslPolicy20220101S`), HTTP→HTTPS redirect; `app` → Web, `api` → API gateway | (silos are reached through the API gateway: `X-Tenant-Domain`, `/silos/{domain}/tiles/**`) |
 
 Maintenance windows don't overlap: Kubernetes upgrades Sunday 00:00–04:00 and node images Saturday 00:00–04:00
@@ -191,6 +191,21 @@ terraform apply -refresh=false \
   -target=module.silo_coelba.module.key_vault
 ```
 
+### Workload identities and the Helm releases (XD01-557)
+
+Each identity of `modules/workload-identity` serves one Helm release of `deploy/helm` and federates **two** service
+accounts of the releases' namespace (`geoassets`, where `deploy/helm` installs every release): the release's own — the
+charts' default name is the release name — and its migration Jobs' hook account, `<release>-migrations`, which mounts
+the same Key Vault secrets through the CSI driver before the release's pods exist (XD01-554). The callers pass the
+release (`kernel_release` = `kernel`, `neutral_operator_release` = `neutral-operator`; a silo's is `silo-<name>`) and,
+only when the chart's `serviceAccount.name` is set, the pods' account (`kernel_service_account`,
+`neutral_operator_service_account`, the silo's `service_account`; null = the release name). The two credentials are
+created one after the other (Entra refuses concurrent federated-credential writes on one identity).
+`modules/silo/tests/silo.tftest.hcl` checks the subjects (output `federated_subjects`).
+
+The identities the release workflow itself signs in as (pushing images, deploying with Helm) are not in this
+configuration: `docs/runbooks/release.md` "Go-live setup".
+
 ## Apply order
 
 Applying is a human decision; nothing here has been applied.
@@ -219,8 +234,9 @@ Applying is a human decision; nothing here has been applied.
    addresses of the node subnet: by default host 1000 and 1001 of `snet-aks` (staging `10.41.3.232` and `10.41.3.233`,
    production `10.40.3.232` and `10.40.3.233`; `service.beta.kubernetes.io/azure-load-balancer-internal: "true"` +
    `service.beta.kubernetes.io/azure-load-balancer-ipv4`), or set `web_backend_ip_address`/`gateway_backend_ip_address`.
-   A public `LoadBalancer` Service is refused by the cluster's policy. The database migrations stay manual, as in
-   CLAUDE.md, from a pod or a host inside the VNet.
+   A public `LoadBalancer` Service is refused by the cluster's policy. The releases' migration Jobs (XD01-554) migrate
+   the databases. The workloads are deployed by the release workflow (XD01-557): `deploy/helm/environments/<env>` and
+   `docs/runbooks/release.md` "Go-live setup".
 6. **First-apply checks**: `az servicebus topic subscription rule show … --name '$Default'` shows
    `filterType: CorrelationFilter` with the expected label and properties on every subscription (the API merges the
    rule; confirm the default `1=1` SQL filter no longer applies), and the namespace accepted its IP rules.
@@ -262,7 +278,7 @@ module "silo_cemar" {
 That call creates the silo's resource group, tainted node pool, Flexible Server and database `geoassets_cemar`, its
 vault with the connection string and broker secrets, subscriptions `silo-cemar-ledger`/`silo-cemar-apply` (the latter
 filtered on its tenant domain) with their SAS rule, and the workload identity federated to
-`silo-cemar/geoassets-server`. Then: the silo's deployment (XD01-553), the gateway's `Destinations:GeoAssets:Silos`
+`geoassets/silo-cemar` and `geoassets/silo-cemar-migrations`. Then: the silo's deployment (XD01-553), the gateway's `Destinations:GeoAssets:Silos`
 entry, and the kernel registration of `deploy/distributor-silo`. A silo costs roughly its node pool, OS disk, server and
 private endpoint: ≈ $455/month in staging sizing (see below). `modules/silo/tests/silo.tftest.hcl` checks what one call
 produces. **Before a second silo**, split the broker per silo (next section) and give silos subnets of their own.
@@ -296,7 +312,7 @@ Run on 2026-12-04 with Terraform 1.17.2, azurerm 4.81.0, azapi 2.14.0, random 3.
 | Format | `terraform fmt -check -recursive deploy/terraform/azure` | pass |
 | Validate | `terraform init -backend=false && terraform validate` in `shared`, `staging`, `production` (azapi validates the `$Default` rule body against its API schema here) | pass (all three) |
 | Lock files | `terraform providers lock -platform=linux_amd64 -platform=darwin_arm64 -platform=darwin_amd64`, then `terraform init -backend=false -lockfile=readonly` | pass |
-| Module test | `terraform init -backend=false && terraform test` in `modules/silo` (mocked providers, plan only; covers the ephemeral password and write-only secrets, the apply filter, reserved names) | 3 passed |
+| Module test | `terraform init -backend=false && terraform test` in `modules/silo` (mocked providers, plan only; covers the ephemeral password and write-only secrets, the apply filter, reserved names, and — XD01-557 — the federated subjects) | 4 passed (2026-12-04, XD01-557) |
 | Static scan | `trivy config deploy/terraform/azure`, and per environment root with `--tf-vars` setting `tls_certificates_imported = true` so the Application Gateway is scanned too | 7 findings per environment root, all accepted below (4 other check ids found and fixed) |
 | tflint | not run: not installed here (no Homebrew formula on this machine) | **skipped** |
 | Plan | not run: no Azure subscription exists yet | **skipped** |

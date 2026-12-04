@@ -28,12 +28,24 @@ variable "namespace" {
   }
 }
 
-variable "service_account" {
-  description = "Kubernetes service account the pods run as (annotated azure.workload.identity/client-id)."
+variable "release" {
+  description = "Helm release the identity serves (e.g. kernel, silo-coelba, neutral-operator): its migration Jobs run as <release>-migrations."
   type        = string
 
   validation {
-    condition     = can(regex("^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$", var.service_account))
+    # A DNS label short enough for "<release>-migrations" to stay one (63 characters), as the charts name it.
+    condition     = can(regex("^[a-z0-9]([a-z0-9-]{0,50}[a-z0-9])?$", var.release))
+    error_message = "release must be a DNS label of at most 52 characters."
+  }
+}
+
+variable "service_account" {
+  description = "Kubernetes service account the release's pods run as (annotated azure.workload.identity/client-id); null = the release name, the charts' default."
+  type        = string
+  default     = null
+
+  validation {
+    condition     = var.service_account == null || can(regex("^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$", var.service_account))
     error_message = "service_account must be a DNS subdomain name."
   }
 }

@@ -1,6 +1,8 @@
 locals {
-  namespace = coalesce(var.namespace, "silo-${var.name}")
-  tags      = merge(var.platform.tags, { silo = var.name })
+  namespace = var.namespace
+  # The silo's Helm release (deploy/helm: chart geoassets-kernel with values-silo-<name>.yaml).
+  release = "silo-${var.name}"
+  tags    = merge(var.platform.tags, { silo = var.name })
 }
 
 # The silo's Azure resources sit in a resource group of their own (cost attribution, clean removal); its node pool is
@@ -93,6 +95,7 @@ module "identity" {
   resource_group_name = azurerm_resource_group.this.name
   oidc_issuer_url     = var.platform.oidc_issuer_url
   namespace           = local.namespace
+  release             = local.release
   service_account     = var.service_account
   key_vault_id        = module.key_vault.id
   tags                = local.tags
