@@ -1,0 +1,85 @@
+# The kind test's Postgres + PostGIS (XD01-553): one server for every database of the test — geoassets (the shared kernel),
+# geoassets_coelba (the COELBA silo's own database), geoassets_neutral_operator — on the shared node pool, data on an
+# emptyDir (a new cluster starts empty). Production: Azure Database for PostgreSQL Flexible Server, one per silo.
+# The image is deploy/server's pinned postgis/postgis (linux/amd64 only, emulated on Apple Silicon); up.sh loads it into
+# the nodes as geoassets-kind/postgis:16-3.5. The password comes from the Secret "postgres" up.sh generates.
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres
+  namespace: geoassets-deps
+  labels:
+    app.kubernetes.io/name: postgres
+    app.kubernetes.io/part-of: geoassets-kind
+spec:
+  selector:
+    app.kubernetes.io/name: postgres
+  ports:
+    - name: postgres
+      port: 5432
+      targetPort: postgres
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: postgres
+  namespace: geoassets-deps
+  labels:
+    app.kubernetes.io/name: postgres
+    app.kubernetes.io/part-of: geoassets-kind
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: postgres
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: postgres
+        app.kubernetes.io/part-of: geoassets-kind
+    spec:
+      automountServiceAccountToken: false
+      nodeSelector:
+        geoassets.io/tier: shared
+      containers:
+        - name: postgres
+          image: geoassets-kind/postgis:16-3.5
+          imagePullPolicy: Never
+          # A throwaway test database: no fsync (the data lives on an emptyDir anyway), room for every host's pool.
+          args: ["-c", "max_connections=300", "-c", "fsync=off", "-c", "synchronous_commit=off", "-c", "full_page_writes=off"]
+          env:
+            - name: POSTGRES_USER
+              value: postgres
+            - name: POSTGRES_DB
+              value: geoassets
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: postgres
+                  key: password
+            - name: PGDATA
+              value: /var/lib/postgresql/data/pgdata
+          ports:
+            - name: postgres
+              containerPort: 5432
+          readinessProbe:
+            exec:
+              command: ["pg_isready", "-U", "postgres", "-d", "geoassets"]
+            periodSeconds: 5
+            timeoutSeconds: 5
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: "2"
+              memory: 1Gi
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql/data
+      volumes:
+        - name: data
+          emptyDir:
+            sizeLimit: 4Gi

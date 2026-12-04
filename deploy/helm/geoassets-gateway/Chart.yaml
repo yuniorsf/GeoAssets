@@ -1,0 +1,9 @@
+apiVersion: v2
+name: geoassets-gateway
+description: >-
+  GeoAssets.Gateway (YARP), the one API origin the Web and MAUI clients talk to (XD01-384, XD01-553): routes to the
+  shared kernel, the distributor silos (X-Tenant-Domain and /silos/{domain}/tiles/**) and the vertical hosts, answers
+  CORS and rate-limits per caller.
+type: application
+version: 0.1.0
+appVersion: "1.0.0"

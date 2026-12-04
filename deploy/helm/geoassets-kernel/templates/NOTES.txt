@@ -1,0 +1,11 @@
+GeoAssets.Server ({{ if .Values.silo.tenantDomain }}distributor silo {{ .Values.silo.tenantDomain }}{{ else }}shared kernel{{ end }}) deployed as release {{ .Release.Name }} in namespace {{ .Release.Namespace }}.
+
+  Service: http://{{ include "geoassets-kernel.fullname" . }}.{{ .Release.Namespace }}.svc:{{ .Values.service.port }}
+  Image:   {{ include "geoassets-kernel.image" . }}
+
+  kubectl rollout status deployment/{{ include "geoassets-kernel.fullname" . }} -n {{ .Release.Namespace }}
+{{- if .Values.silo.tenantDomain }}
+
+Route the gateway to it: Destinations:GeoAssets:Silos:{{ .Values.silo.tenantDomain }} = http://{{ include "geoassets-kernel.fullname" . }}.{{ .Release.Namespace }}.svc:{{ .Values.service.port }}
+(geoassets-gateway chart, destinations.geoAssets.silos).
+{{- end }}

@@ -1,0 +1,11 @@
+GeoAssets.NeutralOperator.Server deployed as release {{ .Release.Name }} in namespace {{ .Release.Namespace }}.
+
+  Service: http://{{ include "geoassets-neutral-operator.fullname" . }}.{{ .Release.Namespace }}.svc:{{ .Values.service.port }}
+  Kernel:  {{ .Values.kernelBaseUrl }}
+{{- if not .Values.serviceAuth.enabled }}
+
+serviceAuth.enabled is false: the kernel refuses this host's registration (401), so /readyz stays 503 and the pods never
+become Ready. Set the service-caller credentials (README.md "Service-caller credentials").
+{{- end }}
+
+  kubectl rollout status deployment/{{ include "geoassets-neutral-operator.fullname" . }} -n {{ .Release.Namespace }}

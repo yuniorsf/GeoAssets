@@ -1,0 +1,43 @@
+# The local kind cluster of the Helm charts (XD01-553), created by up.sh — not by hand: up.sh also starts the local image
+# registry this config points containerd at, and wires it to every node.
+#
+# Nodes (two node pools emulated by labels and a taint, with deploy/terraform/azure's AKS labels and taint):
+#   control-plane   Kubernetes itself; its NodePort 30080 is published on the host as 127.0.0.1:8081 (the ingress)
+#   worker          geoassets.io/tier=shared (the AKS shared user pool's label) — the shared kernel, the gateway, the Web
+#                   client, NeutralOperator.Server, the ingress controller, Postgres and the Service Bus emulator
+#   worker2         COELBA's silo pool: geoassets.io/silo=coelba, tainted geoassets.io/silo=coelba:NoSchedule (the AKS
+#                   silo module's node_labels/node_taints) — only COELBA's silo (values-silo-coelba.yaml) runs there
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+name: geoassets
+# Containerd reads a registry's hosts.toml from here; up.sh writes the local registry's (localhost:5001) on every node.
+containerdConfigPatches:
+  - |-
+    [plugins."io.containerd.grpc.v1.cri".registry]
+      config_path = "/etc/containerd/certs.d"
+nodes:
+  - role: control-plane
+    image: kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5
+    extraPortMappings:
+      # The ingress controller's NodePort (kind/traefik-values.yaml): http://localhost:8081 (the Web app) and
+      # http://api.localhost:8081 (the gateway). Loopback only. 8081 is the port the Web SPA's CIAM redirect URI names.
+      - containerPort: 30080
+        hostPort: 8081
+        listenAddress: 127.0.0.1
+        protocol: TCP
+  - role: worker
+    image: kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5
+    labels:
+      geoassets.io/tier: shared
+  - role: worker
+    image: kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5
+    labels:
+      geoassets.io/silo: coelba
+    kubeadmConfigPatches:
+      - |
+        kind: JoinConfiguration
+        nodeRegistration:
+          taints:
+            - key: geoassets.io/silo
+              value: coelba
+              effect: NoSchedule

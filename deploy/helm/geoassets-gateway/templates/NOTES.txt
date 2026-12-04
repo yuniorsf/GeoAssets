@@ -1,0 +1,9 @@
+GeoAssets.Gateway deployed as release {{ .Release.Name }} in namespace {{ .Release.Namespace }}.
+
+  Service: http://{{ include "geoassets-gateway.fullname" . }}.{{ .Release.Namespace }}.svc:{{ .Values.service.port }}
+{{- if .Values.ingress.enabled }}
+  Ingress: {{ .Values.ingress.host }}
+{{- end }}
+  Silos:   {{ if .Values.destinations.geoAssets.silos }}{{ keys .Values.destinations.geoAssets.silos | sortAlpha | join ", " }}{{ else }}none{{ end }}
+
+  kubectl rollout status deployment/{{ include "geoassets-gateway.fullname" . }} -n {{ .Release.Namespace }}

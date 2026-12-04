@@ -1,0 +1,9 @@
+apiVersion: v2
+name: geoassets-neutral-operator
+description: >-
+  GeoAssets.NeutralOperator.Server (XD01-382, XD01-553): the NeutralOperator vertical on the order-type chassis, over its
+  own database, reaching the kernel only over REST (as GeoAssets.ServiceCaller) and distributor silos through the
+  gateway; its approval saga runs over the workflow broker.
+type: application
+version: 0.1.0
+appVersion: "1.0.0"

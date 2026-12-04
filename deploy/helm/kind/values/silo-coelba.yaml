@@ -1,0 +1,41 @@
+# kind overlay of the COELBA silo (release "silo-coelba", chart geoassets-kernel), applied after the chart's
+# values-silo-coelba.yaml — which keeps the silo node pool's nodeSelector and toleration. up.sh adds the image tag and
+# the CIAM registration on top.
+replicaCount: 1
+image:
+  repository: localhost:5001/geoassets/server
+silo:
+  # The COELBA organization of the test seed (deploy/test/db/seed/silo-coelba.sql and kernel.sql) — a fixed test id.
+  organizationId: c1000000-0000-4000-8000-000000000526
+# kind's pod CIDR (kindnet): the gateway pods' addresses, whose X-Forwarded-Prefix the silo believes.
+forwardedPrefix:
+  trustedNetworks:
+    - 10.244.0.0/16
+# The egress policy's peers in kind: Postgres and the Service Bus emulator of geoassets-deps (the emulator speaks plain
+# AMQP on 5672). DNS and the CIAM tenant (443, never 169.254.169.254) keep the chart's rules.
+networkPolicy:
+  egress:
+    database:
+      to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: geoassets-deps
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: postgres
+    broker:
+      to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: geoassets-deps
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: servicebus-emulator
+      ports: [5672]
+resources:
+  requests:
+    cpu: 100m
+    memory: 384Mi
+  limits:
+    cpu: "2"
+    memory: 1Gi

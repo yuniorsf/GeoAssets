@@ -1,0 +1,53 @@
+# geoassets-neutral-operator Helm chart
+
+Deploys `GeoAssets.NeutralOperator.Server` (`apps/GeoAssets.NeutralOperator.Server/Dockerfile`, XD01-382): the
+NeutralOperator vertical over its own database, reaching the kernel over REST and the distributor silos through the
+gateway. See [`../README.md`](../README.md) and `deploy/neutral-operator/README.md` for the host itself.
+
+```bash
+helm upgrade --install neutral-operator deploy/helm/geoassets-neutral-operator -n geoassets -f <environment values>
+```
+
+## Values
+
+| Value | Setting | Notes |
+|---|---|---|
+| `kernelBaseUrl` | `GeoCoreServer:BaseUrl` | required: the kernel's root, e.g. `http://kernel:8080` |
+| `gatewayBaseUrl` | `GeoCoreServer:GatewayBaseUrl` | required once `siloSources` lists a silo, e.g. `http://gateway:8080` |
+| `siloSources[].tenantDomain`, `.organizationId` | `ServiceOrders:SiloSources:<n>:*` | ADR-003 D1: e.g. `coelba.local` + the silo's `silo.organizationId` |
+| `serviceAuth.enabled`, `instance`, `tenantId`, `clientId`, `scope` | `ServiceAuth:*` | the GeoAssets.ServiceCaller credentials (client secret from the Secret) |
+| `azureAdCiam.instance`, `tenantId`, `clientId`, `lastKnownGoodLifetime` | `AzureAdCiam:*` | this host's API registration (model (b)) or the kernel's (model (a)) |
+| `broker.transport` + `broker.serviceBus.consumers` | `Workflow:Outbox:Transport`, `WorkflowServiceBusConsumer:Consumers:<key>:SubscriptionName` | the saga needs a broker: `OccupancyApplySagaApplied: neutral-operator-applied`, `OccupancyApplySagaRejected: neutral-operator-rejected` |
+| `broker.kafka.*` | `WorkflowKafka*` | |
+| `saga.applyTimeout` | `Saga:ApplyTimeout` | |
+| `networkPolicy.from`, `allowAll` | — | the `gateway` release's pods only (`app.kubernetes.io/name` + `instance`); an empty list fails the render unless `allowAll: true` |
+
+## Secrets
+
+`secret.name` names an existing Secret (the chart never renders one):
+
+| Key | Setting | Required |
+|---|---|---|
+| `connectionString` | `ConnectionStrings:NeutralOperator` | yes |
+| `serviceAuthClientSecret` | `ServiceAuth:ClientSecret` | with `serviceAuth.enabled` |
+| `serviceBusConnectionString` | `WorkflowServiceBus*:ConnectionString` | with `broker.transport: ServiceBus` |
+
+Production: Key Vault through the Secrets Store CSI driver (`secretsStoreCsi.*`, see the kernel chart's README) or
+External Secrets Operator. Locally `deploy/helm/kind/up.sh` creates `neutral-operator-secrets`, the client secret read
+from the git-ignored `deploy/neutral-operator/.env`. In production the connection string's role is neither a superuser
+nor the tables' owner and has `NOBYPASSRLS` (row-level security). The values are read at start: a rotated Secret takes
+effect after `kubectl rollout restart` or through a reloader (e.g. `reloader.stakater.com/auto: "true"` in
+`podAnnotations`).
+
+## Service-caller credentials and readiness
+
+Readiness is `/readyz`: 503 until the kernel has accepted this vertical's registration (its order types and
+permissions), which needs `serviceAuth` — a client-credentials token of the CIAM instance the kernel trusts. Without it
+the pods never become Ready (by design: they would answer `503 targets.ledger-unavailable`). Liveness is `/healthz`, 200
+even while the registration is pending, so a kernel outage never restarts this host. Pod Security `restricted`, read-only
+root filesystem with `/tmp` writable, PodDisruptionBudget `maxUnavailable: 1`.
+
+## The kind test
+
+`deploy/helm/kind/up.sh` installs it as `neutral-operator`, with COELBA (`coelba.local`, the test seed's organization) as
+its silo source — see [`../kind/README.md`](../kind/README.md).

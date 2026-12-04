@@ -1,0 +1,172 @@
+# GeoAssets.NeutralOperator.Server (apps/GeoAssets.NeutralOperator.Server/Dockerfile). See README.md.
+
+image:
+  repository: ""   # required, e.g. <registry>/geoassets-neutral-operator
+  tag: ""          # required unless digest is set; never "latest"
+  digest: ""       # sha256:… — wins over tag
+  pullPolicy: IfNotPresent
+
+imagePullSecrets: []
+
+replicaCount: 2
+
+aspnetcoreEnvironment: Production
+
+# GeoCoreServer:BaseUrl — the kernel's root (no /api/geoassets suffix), e.g. http://kernel:8080. Required.
+kernelBaseUrl: ""
+# GeoCoreServer:GatewayBaseUrl — the gateway's root, e.g. http://gateway:8080. Required as soon as siloSources lists a
+# silo (the host refuses to start otherwise): a silo order's ledger and registry are reached through it (XD01-520).
+gatewayBaseUrl: ""
+
+# ServiceOrders:SiloSources (ADR-003 D1, XD01-519): the distributor silos this host takes orders on, each with its owning
+# organization (the silo's silo.organizationId). Empty: kernel orders only.
+siloSources: []
+#  - tenantDomain: coelba.local
+#    organizationId: <COELBA organization id>
+
+# GeoAssets.ServiceCaller client credentials (XD01-299). Disabled: the kernel's machine-to-machine routes answer 401,
+# so the vertical registration never completes and /readyz stays 503 — the pod never becomes Ready. The client secret is
+# read from the Secret (secret.keys.serviceAuthClientSecret), never from here.
+serviceAuth:
+  enabled: false
+  instance: ""     # https://<tenant subdomain>.ciamlogin.com/ — blank = azureAdCiam.instance; never login.microsoftonline.com
+  tenantId: ""
+  clientId: ""
+  scope: ""        # api://<kernel API client id>/.default
+
+# Bearer-token validation: this host's own API registration (CIAM model (b), XD01-390) or the kernel's (model (a)).
+# Blank values are not rendered (appsettings.json's placeholders stay).
+azureAdCiam:
+  instance: ""
+  tenantId: ""
+  clientId: ""
+  lastKnownGoodLifetime: ""
+
+secret:
+  name: ""   # required
+  keys:
+    connectionString: connectionString                      # ConnectionStrings:NeutralOperator (required key)
+    serviceAuthClientSecret: serviceAuthClientSecret        # read when serviceAuth.enabled
+    serviceBusConnectionString: serviceBusConnectionString  # read when broker.transport = ServiceBus
+
+secretsStoreCsi:
+  enabled: false
+  secretProviderClass: ""
+  mountPath: /mnt/secrets-store
+
+# The approval saga (XD01-383) needs a broker: with None approvals stay "awaiting apply" and time out.
+broker:
+  transport: None
+  serviceBus:
+    topicName: geoassets.workflow
+    subscriptionName: ""
+    consumers: {}
+    #  OccupancyApplySagaApplied: neutral-operator-applied
+    #  OccupancyApplySagaRejected: neutral-operator-rejected
+  kafka:
+    bootstrapServers: ""
+    topicName: geoassets.workflow
+    groupId: ""
+
+saga:
+  applyTimeout: ""   # Saga:ApplyTimeout, e.g. 00:15:00; blank = appsettings.json's
+
+observability:
+  serviceName: ""
+  serviceVersion: ""
+  exportEnabled: false
+  otlpEndpoint: ""
+  otlpProtocol: Grpc
+
+extraEnv: []
+
+service:
+  type: ClusterIP
+  port: 8080
+
+# Readiness on /readyz (503 until the kernel knows this vertical — VerticalRegistrationHealthCheck), liveness on /healthz
+# (200 even while the registration is Degraded, so a kernel outage never restarts this host).
+probes:
+  startup:
+    path: /healthz
+    periodSeconds: 5
+    timeoutSeconds: 3
+    failureThreshold: 60
+  readiness:
+    path: /readyz
+    periodSeconds: 10
+    timeoutSeconds: 3
+    failureThreshold: 3
+  liveness:
+    path: /healthz
+    periodSeconds: 20
+    timeoutSeconds: 3
+    failureThreshold: 3
+
+preStopSleepSeconds: 5
+terminationGracePeriodSeconds: 30
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 384Mi
+  limits:
+    cpu: "1"
+    memory: 768Mi
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 1654
+  runAsGroup: 1654
+  fsGroup: 1654
+  seccompProfile:
+    type: RuntimeDefault
+
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  runAsNonRoot: true
+  capabilities:
+    drop:
+      - ALL
+
+tmpSizeLimit: 64Mi
+
+serviceAccount:
+  create: true
+  name: ""
+  annotations: {}
+
+podAnnotations: {}
+podLabels: {}
+
+podDisruptionBudget:
+  enabled: true
+  maxUnavailable: 1
+
+# NetworkPolicy (enforced only with a network-policy engine: kindnet in kind, Cilium in deploy/terraform/azure's AKS).
+# Ingress: only the gateway's release reaches this host (its routes are /api/v/neutral-operator/** on the gateway),
+# matched by chart name and release name. An empty list fails the render unless allowAll is true. Egress is not
+# restricted.
+networkPolicy:
+  enabled: true
+  allowAll: false
+  from:
+    - podSelector:
+        matchLabels:
+          app.kubernetes.io/name: geoassets-gateway
+          app.kubernetes.io/instance: gateway
+
+# Spread over nodes and zones. Size every pool for it: at least 2 nodes across zones, or a drain leaves no replica
+# elsewhere.
+topologySpreadConstraints:
+  - maxSkew: 1
+    topologyKey: topology.kubernetes.io/zone
+    whenUnsatisfiable: ScheduleAnyway
+  - maxSkew: 1
+    topologyKey: kubernetes.io/hostname
+    whenUnsatisfiable: ScheduleAnyway
+
+nodeSelector: {}
+tolerations: []
+affinity: {}

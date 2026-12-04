@@ -1,0 +1,77 @@
+# The kind test's database bootstrap (XD01-553), until XD01-554 gives the charts migration Jobs of their own: the test
+# stack's tools image (deploy/test/tools.Dockerfile — every EF Core chain the hosts don't apply at startup, rendered to
+# SQL) runs deploy/test/db/bootstrap.sh `migrate` then `seed` (mounted from the ConfigMap "db-bootstrap" up.sh creates):
+# the databases geoassets, geoassets_coelba, geoassets_neutral_operator (and the test stack's others) and its small sample
+# dataset — a few poles, the COELBA organization, test memberships — never COELBA's network. up.sh substitutes the image.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: db-bootstrap
+  namespace: geoassets-deps
+  labels:
+    app.kubernetes.io/name: db-bootstrap
+    app.kubernetes.io/part-of: geoassets-kind
+spec:
+  backoffLimit: 2
+  ttlSecondsAfterFinished: 3600
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: db-bootstrap
+        app.kubernetes.io/part-of: geoassets-kind
+    spec:
+      automountServiceAccountToken: false
+      restartPolicy: Never
+      nodeSelector:
+        geoassets.io/tier: shared
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1654
+        runAsGroup: 1654
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: bootstrap
+          image: DB_TOOLS_IMAGE
+          imagePullPolicy: IfNotPresent
+          command: ["bash", "-c", "bash /opt/geoassets-test/db/bootstrap.sh migrate && bash /opt/geoassets-test/db/bootstrap.sh seed"]
+          env:
+            - name: PGHOST
+              value: postgres
+            - name: PGUSER
+              value: postgres
+            - name: PGPASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: postgres
+                  key: password
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: "1"
+              memory: 256Mi
+          volumeMounts:
+            - name: scripts
+              mountPath: /opt/geoassets-test/db
+              readOnly: true
+      volumes:
+        - name: scripts
+          configMap:
+            name: db-bootstrap
+            items:
+              - key: bootstrap.sh
+                path: bootstrap.sh
+              - key: kernel.sql
+                path: seed/kernel.sql
+              - key: silo-cemar.sql
+                path: seed/silo-cemar.sql
+              - key: silo-coelba.sql
+                path: seed/silo-coelba.sql

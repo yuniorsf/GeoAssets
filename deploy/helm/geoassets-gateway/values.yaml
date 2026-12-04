@@ -1,0 +1,173 @@
+# GeoAssets.Gateway (apps/GeoAssets.Gateway/Dockerfile). It authorizes nothing (the bearer token goes through untouched)
+# and holds no secret: every setting below is configuration. See README.md.
+
+image:
+  repository: ""   # required, e.g. <registry>/geoassets-gateway
+  tag: ""          # required unless digest is set; never "latest"
+  digest: ""       # sha256:… — wins over tag
+  pullPolicy: IfNotPresent
+
+imagePullSecrets: []
+
+replicaCount: 2
+
+aspnetcoreEnvironment: Production
+
+# Destinations (GatewayRouteCatalog): each a Shared base address and a tenant-domain → silo base address map. A request
+# whose X-Tenant-Domain names a listed silo goes to it, any other to Shared — never to another tenant's silo. Each
+# geoAssets silo also opens /silos/{domain}/tiles/** (XD01-483). Blank Shared = appsettings.json's placeholder (502).
+# Service DNS names of the other charts' releases, e.g. http://kernel:8080, http://silo-coelba:8080.
+destinations:
+  geoAssets:
+    shared: ""
+    silos: {}            # coelba.local: http://silo-coelba:8080
+  neutralOperator:
+    shared: ""
+    silos: {}
+  ipBilling:
+    shared: ""
+    silos: {}
+  fieldService:
+    shared: ""
+    silos: {}
+
+# The browser origins (the Web app's public URL) allowed to call the gateway — the one CORS authority. appsettings.json
+# lists two development origins; the chart overwrites both slots (repeating the first origin), so only these remain.
+cors:
+  allowedOrigins: []
+
+# XD01-393 token buckets, per caller and per policy (Api; Tiles = /wms, /wfs, /tiles/**, /silos/**). Defaults:
+# docs/perf/gateway-rate-limits.md. Blank = appsettings.json's value.
+rateLimiting:
+  api:
+    tokenLimit: ""
+    tokensPerPeriod: ""
+    replenishmentPeriodSeconds: ""
+  tiles:
+    tokenLimit: ""
+    tokensPerPeriod: ""
+    replenishmentPeriodSeconds: ""
+  organizationIdClaimType: ""
+  # Forwarded-header trust: only these peers' X-Forwarded-For is believed. Empty: the connection's address is the client
+  # (every caller then shares one bucket behind a proxy). An in-cluster ingress controller: the pod CIDR (kind
+  # 10.244.0.0/16). deploy/terraform/azure's AKS: the Application Gateway subnet, which reaches this Service's internal
+  # load balancer directly (externalTrafficPolicy Local) — production 10.40.5.0/24, staging 10.41.5.0/24
+  # (modules/network: cidrsubnet(address_space, 8, 5)).
+  trustedProxies: []
+  trustedNetworks: []
+
+# XD01-398: the CIAM tenant whose signing keys validate a token before its claims key a rate-limit bucket. Blank = the
+# token is only decoded (a startup warning says so).
+azureAdCiam:
+  instance: ""
+  tenantId: ""
+  metadataAddress: ""
+
+observability:
+  serviceName: ""
+  serviceVersion: ""
+  exportEnabled: false
+  otlpEndpoint: ""
+  otlpProtocol: Grpc
+
+extraEnv: []
+
+# AKS behind deploy/terraform/azure's Application Gateway (no in-cluster ingress there): an internal LoadBalancer on the
+# fixed node-subnet address the gateway's backend pool names — annotations
+# service.beta.kubernetes.io/azure-load-balancer-internal: "true" and service.beta.kubernetes.io/azure-load-balancer-ipv4
+# — with externalTrafficPolicy Local, so the pod sees the Application Gateway's address instead of a node's.
+service:
+  type: ClusterIP
+  port: 8080
+  annotations: {}
+  externalTrafficPolicy: ""   # Local or Cluster; rendered only for LoadBalancer/NodePort
+
+# Ingress (networking.k8s.io/v1). Any controller: Application Gateway Ingress Controller
+# (className azure-application-gateway), Application Gateway for Containers (azure-alb-external), Traefik (kind).
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  host: ""          # e.g. api.example.com
+  tls: []           # [{secretName: …, hosts: [api.example.com]}]
+
+# The gateway has /healthz only: readiness and liveness both use it.
+probes:
+  startup:
+    path: /healthz
+    periodSeconds: 5
+    timeoutSeconds: 3
+    failureThreshold: 30
+  readiness:
+    path: /healthz
+    periodSeconds: 10
+    timeoutSeconds: 3
+    failureThreshold: 3
+  liveness:
+    path: /healthz
+    periodSeconds: 20
+    timeoutSeconds: 3
+    failureThreshold: 3
+
+preStopSleepSeconds: 5
+terminationGracePeriodSeconds: 30
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 256Mi
+  limits:
+    cpu: "1"
+    memory: 512Mi
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 1654
+  runAsGroup: 1654
+  fsGroup: 1654
+  seccompProfile:
+    type: RuntimeDefault
+
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  runAsNonRoot: true
+  capabilities:
+    drop:
+      - ALL
+
+tmpSizeLimit: 64Mi
+
+serviceAccount:
+  create: true
+  name: ""
+  annotations: {}
+
+podAnnotations: {}
+podLabels: {}
+
+podDisruptionBudget:
+  enabled: true
+  maxUnavailable: 1
+
+# Ingress to the gateway's port (enforced only with a network-policy engine: Cilium in deploy/terraform/azure's AKS).
+# Empty `from` = any source on that port only (the gateway is the public API edge); list the ingress controller's peers
+# (a namespaceSelector, or an ipBlock for the Application Gateway subnet) and the vertical hosts that call it
+# (NeutralOperator.Server's GeoCoreServer:GatewayBaseUrl, matched by app.kubernetes.io/name + instance) to narrow it.
+networkPolicy:
+  enabled: true
+  from: []
+
+# Spread over nodes and zones. Size every pool for it: at least 2 nodes across zones, or a drain leaves no replica
+# elsewhere.
+topologySpreadConstraints:
+  - maxSkew: 1
+    topologyKey: topology.kubernetes.io/zone
+    whenUnsatisfiable: ScheduleAnyway
+  - maxSkew: 1
+    topologyKey: kubernetes.io/hostname
+    whenUnsatisfiable: ScheduleAnyway
+
+nodeSelector: {}
+tolerations: []
+affinity: {}

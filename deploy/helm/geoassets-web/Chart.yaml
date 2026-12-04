@@ -1,0 +1,8 @@
+apiVersion: v2
+name: geoassets-web
+description: >-
+  The GeoAssets Blazor WebAssembly client served by nginx (apps/GeoAssets.Web/Dockerfile, XD01-553). Its Production
+  settings (gateway URL, sign-in, map render mode) are rendered from the container's environment at start.
+type: application
+version: 0.1.0
+appVersion: "1.0.0"

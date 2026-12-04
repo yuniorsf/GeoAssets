@@ -1,0 +1,10 @@
+GeoAssets Web deployed as release {{ .Release.Name }} in namespace {{ .Release.Namespace }}.
+
+  Service: http://{{ include "geoassets-web.fullname" . }}.{{ .Release.Namespace }}.svc:{{ .Values.service.port }}
+{{- if .Values.ingress.enabled }}
+  Ingress: {{ .Values.ingress.host }}
+{{- end }}
+  Gateway: {{ .Values.gatewayUrl }} (the browser's API origin — list the app's origin in the gateway's cors.allowedOrigins)
+  Map:     {{ .Values.map.renderMode }}
+
+  kubectl rollout status deployment/{{ include "geoassets-web.fullname" . }} -n {{ .Release.Namespace }}
