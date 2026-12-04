@@ -3,6 +3,7 @@ using GeoAssets.Shared.Services.SharedUse;
 using GeoAssets.Workflow.Orders;
 using GeoAssets.Workflow.Rules;
 using Microsoft.AspNetCore.Components;
+using Microsoft.Extensions.Logging;
 
 namespace GeoAssets.Shared.Components.ServiceOrders;
 
@@ -38,6 +39,7 @@ public partial class ServiceOrderList
     private List<IServiceOrder> _filtered = [];
     private string _searchQuery = string.Empty;
     private string _statusFilter = string.Empty;
+    private bool _loadFailed;
 
     protected override Task OnInitializedAsync()
     {
@@ -60,13 +62,27 @@ public partial class ServiceOrderList
             StateHasChanged();
         });
 
+    /// <summary>
+    /// A failed read — one of the hosts the orders come from down or refusing the caller (XD01-568) — keeps the page up:
+    /// it is logged as a warning and the list says it could not be loaded; the next store change reloads it.
+    /// </summary>
     private async Task RefreshListAsync()
     {
-        var own = await Repository.GetAllAsync();
-        var received = ServiceOrderInbox.OrganizationOf(Principal) is { } organizationId
-            ? await Repository.GetDispatchedToAsync(organizationId, DispatchTargetType.Organization)
-            : [];
-        _all = ServiceOrderInbox.Merge(own, received);
+        try
+        {
+            var own = await Repository.GetAllAsync();
+            var received = ServiceOrderInbox.OrganizationOf(Principal) is { } organizationId
+                ? await Repository.GetDispatchedToAsync(organizationId, DispatchTargetType.Organization)
+                : [];
+            _all = ServiceOrderInbox.Merge(own, received);
+            _loadFailed = false;
+        }
+        catch (Exception ex)
+        {
+            LogLoadFailed(Logger, ex);
+            _loadFailed = true;
+        }
+
         ApplyFilters();
     }
 
@@ -111,4 +127,7 @@ public partial class ServiceOrderList
         }
         base.Dispose(disposing);
     }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Could not load the service orders; the list shows none until it reloads.")]
+    private static partial void LogLoadFailed(ILogger logger, Exception ex);
 }

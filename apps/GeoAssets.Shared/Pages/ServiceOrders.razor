@@ -16,6 +16,8 @@
         <h1>@L["orders.title"]</h1>
     </div>
 
+    <OrderTypeCatalogNotice OnLoaded="StateHasChanged" />
+
     @if (_principal is not null)
     {
         <ServiceOrderList SelectedOrderId="@_selectedOrder?.Id"

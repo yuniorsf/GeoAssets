@@ -1,3 +1,4 @@
+using GeoAssets.Shared.Interfaces;
 using GeoAssets.Workflow.Orders;
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.AspNetCore.Components.WebAssembly.Authentication;
@@ -8,40 +9,86 @@ namespace GeoAssets.Web.Services;
 /// Loads the server's order types — the ones it registers in code (the NeutralOperator vertical's shared-use types among
 /// them, the only ones with a target policy) and the persisted ones — into the <see cref="OrderTypeRegistry"/>, over the
 /// built-in defaults <c>AddOrderTypeRegistry</c> seeds.
-/// <para><see cref="LoadAsync"/> runs once at startup, before the first render (<c>Program.cs</c>). A session that starts
-/// from the sign-in redirect has no token yet then (<see cref="AccessTokenNotAvailableException"/>), and the app moves on
-/// to the page it signed in for without reloading — so it kept only the defaults for its whole life, and the create form
+/// <para><see cref="LoadAtStartupAsync"/> runs once at startup, before the first render (<c>Program.cs</c>). A session that
+/// starts from the sign-in redirect has no token yet then (<see cref="AccessTokenNotAvailableException"/>), and the app moves
+/// on to the page it signed in for without reloading — so it kept only the defaults for its whole life, and the create form
 /// offered no order type for a map selection (XD01-516). <see cref="LoadOnSignIn"/>, called by <c>App</c> with the
 /// <see cref="AuthenticationStateProvider"/> its components see, loads them as soon as the user is signed in: at once
 /// when already, else on the next authenticated <see cref="AuthenticationStateProvider.AuthenticationStateChanged"/>.</para>
+/// <para>Any other failure — a vertical's host down or unreachable, its 401 or 5xx, an invalid answer — never stops the
+/// client (XD01-568): it is logged as a warning, the built-in defaults stay, <see cref="Status"/> becomes
+/// <see cref="OrderTypeCatalogStatus.Unavailable"/> (the service-order UI's notice), and the load is retried in the
+/// background after <see cref="FirstRetryDelay"/>, doubling up to <see cref="MaxRetryDelay"/>, until it succeeds — and
+/// whenever the service-order UI opens (<see cref="EnsureLoadedAsync"/>).</para>
 /// </summary>
 internal sealed partial class OrderTypeCatalogLoader(
-    OrderTypeRegistry registry, IOrderTypeRepository repository, ILogger<OrderTypeCatalogLoader> logger) : IDisposable
+    OrderTypeRegistry registry, IOrderTypeRepository repository, TimeProvider clock, ILogger<OrderTypeCatalogLoader> logger)
+    : IOrderTypeCatalogState, IDisposable
 {
+    /// <summary>How long the first render waits for the startup load; a slower one goes on in the background.</summary>
+    internal static readonly TimeSpan StartupBudget = TimeSpan.FromSeconds(10);
+
+    /// <summary>The wait before the first background retry of a failed load.</summary>
+    internal static readonly TimeSpan FirstRetryDelay = TimeSpan.FromSeconds(5);
+
+    /// <summary>The longest wait between two background retries.</summary>
+    internal static readonly TimeSpan MaxRetryDelay = TimeSpan.FromMinutes(5);
+
+    private readonly CancellationTokenSource _lifetime = new();
+    private readonly Lock _sync = new();
     private AuthenticationStateProvider? _authentication;
-    private bool _loading;
+    private Task? _load;
+    private bool _retryScheduled;
+    private int _failures;
+    private bool _disposed;
+
+    public OrderTypeCatalogStatus Status { get; private set; }
 
     /// <summary>Whether the server's order types are in the registry.</summary>
-    public bool IsLoaded { get; private set; }
+    public bool IsLoaded => Status == OrderTypeCatalogStatus.Loaded;
+
+    public event Action? StatusChanged;
+
+    /// <summary>Failed loads in a row since the last success; the next background retry waits <see cref="RetryDelay"/> of it.</summary>
+    internal int ConsecutiveFailures => Volatile.Read(ref _failures);
 
     /// <summary>
-    /// Loads the server's order types; without a token yet it logs and leaves the defaults (<see cref="LoadOnSignIn"/>
-    /// loads them later). Any other failure propagates, as an invalid target policy does
-    /// (<see cref="OrderTypeRegistry.LoadFromAsync"/>).
+    /// The startup load: waits for it at most <see cref="StartupBudget"/> and never throws — a slower load finishes in the
+    /// background, a failed one leaves the defaults (see the class remarks).
     /// </summary>
-    public async Task LoadAsync(CancellationToken ct = default)
+    public async Task LoadAtStartupAsync()
     {
         try
         {
-            await registry.LoadFromAsync(repository, ct).ConfigureAwait(false);
-            IsLoaded = true;
-            StopWatching();
+            await LoadAsync().WaitAsync(StartupBudget, clock).ConfigureAwait(false);
         }
-        catch (AccessTokenNotAvailableException)
+        catch (TimeoutException)
         {
-            LogNotSignedIn(logger);
+            LogStartupLoadSlow(logger, StartupBudget);
         }
     }
+
+    /// <summary>
+    /// Loads the server's order types unless they already are, joining a load in progress. Without a token yet it logs
+    /// and leaves the defaults (<see cref="LoadOnSignIn"/> loads them later); any other failure is logged, makes
+    /// <see cref="Status"/> <see cref="OrderTypeCatalogStatus.Unavailable"/> and schedules a background retry. Throws only
+    /// <see cref="OperationCanceledException"/>, when <paramref name="ct"/> is cancelled — which stops the wait, not the
+    /// load, so another caller still gets its outcome.
+    /// </summary>
+    public Task LoadAsync(CancellationToken ct = default)
+    {
+        Task load;
+        lock (_sync)
+        {
+            if (_disposed || IsLoaded) return Task.CompletedTask;
+            if (_load is null || _load.IsCompleted) _load = LoadOnceAsync(_lifetime.Token);
+            load = _load;
+        }
+
+        return load.WaitAsync(ct);
+    }
+
+    public Task EnsureLoadedAsync(CancellationToken ct) => LoadAsync(ct);
 
     /// <summary>
     /// Loads the server's order types once the user is signed in, unless they already are loaded: checks
@@ -58,7 +105,96 @@ internal sealed partial class OrderTypeCatalogLoader(
         _ = LoadIfSignedInAsync(authentication.GetAuthenticationStateAsync());
     }
 
-    public void Dispose() => StopWatching();
+    public void Dispose()
+    {
+        lock (_sync)
+        {
+            if (_disposed) return;
+            _disposed = true;
+        }
+
+        StopWatching();
+        _lifetime.Cancel();
+        _lifetime.Dispose();
+    }
+
+    /// <summary>The delay before the background retry that follows <paramref name="failures"/> failed loads in a row.</summary>
+    internal static TimeSpan RetryDelay(int failures)
+    {
+        var delay = FirstRetryDelay;
+        for (var i = 1; i < failures && delay < MaxRetryDelay; i++) delay += delay;
+        return delay < MaxRetryDelay ? delay : MaxRetryDelay;
+    }
+
+    /// <summary>One load, shared by every caller while it runs; never faults (cancelled only when disposed).</summary>
+    private async Task LoadOnceAsync(CancellationToken ct)
+    {
+        // Run the load after LoadAsync has published it, so its outcome (StatusChanged) is never raised under the lock.
+        await Task.Yield();
+        try
+        {
+            await registry.LoadFromAsync(repository, ct).ConfigureAwait(false);
+        }
+        catch (AccessTokenNotAvailableException)
+        {
+            LogNotSignedIn(logger);
+            return;
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            return;
+        }
+        catch (Exception ex)
+        {
+            var failures = Interlocked.Increment(ref _failures);
+            ScheduleRetry(RetryDelay(failures));
+            LogUnavailable(logger, failures, RetryDelay(failures), ex);
+            SetStatus(OrderTypeCatalogStatus.Unavailable);
+            return;
+        }
+
+        Volatile.Write(ref _failures, 0);
+        StopWatching();
+        SetStatus(OrderTypeCatalogStatus.Loaded);
+    }
+
+    private void SetStatus(OrderTypeCatalogStatus status)
+    {
+        if (Status == status) return;
+        Status = status;
+        StatusChanged?.Invoke();
+    }
+
+    /// <summary>
+    /// Schedules one background retry after <paramref name="delay"/> unless one is pending already; a retry that fails again
+    /// schedules the next. The timer is registered before this returns.
+    /// </summary>
+    private void ScheduleRetry(TimeSpan delay)
+    {
+        CancellationToken ct;
+        lock (_sync)
+        {
+            if (_disposed || _retryScheduled) return;
+            _retryScheduled = true;
+            ct = _lifetime.Token;
+        }
+
+        _ = RetryAfterAsync(delay, ct);
+    }
+
+    private async Task RetryAfterAsync(TimeSpan delay, CancellationToken ct)
+    {
+        try
+        {
+            await Task.Delay(delay, clock, ct).ConfigureAwait(false);
+            lock (_sync) _retryScheduled = false;
+            await LoadAsync(ct).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            // Disposed: the app is shutting down.
+        }
+    }
 
     private void OnAuthenticationStateChanged(Task<AuthenticationState> state) => _ = LoadIfSignedInAsync(state);
 
@@ -68,17 +204,9 @@ internal sealed partial class OrderTypeCatalogLoader(
         try
         {
             var current = await state.ConfigureAwait(false);
-            if (IsLoaded || _loading || current.User.Identity?.IsAuthenticated != true) return;
+            if (IsLoaded || current.User.Identity?.IsAuthenticated != true) return;
 
-            _loading = true;
-            try
-            {
-                await LoadAsync().ConfigureAwait(false);
-            }
-            finally
-            {
-                _loading = false;
-            }
+            await LoadAsync().ConfigureAwait(false);
         }
         catch (Exception ex)
         {
@@ -98,4 +226,10 @@ internal sealed partial class OrderTypeCatalogLoader(
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Could not load the server's order types after sign-in; using the built-in defaults.")]
     private static partial void LogLoadFailed(ILogger logger, Exception ex);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Could not load the server's order types (failure {Failures} in a row); offering the built-in defaults and retrying in {RetryDelay}.")]
+    private static partial void LogUnavailable(ILogger logger, int failures, TimeSpan retryDelay, Exception ex);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "The server's order types did not load within {Budget}; starting with the built-in defaults while the load goes on.")]
+    private static partial void LogStartupLoadSlow(ILogger logger, TimeSpan budget);
 }
