@@ -14,7 +14,7 @@ namespace GeoAssets.Web.Tests.Extensions;
 
 /// <summary>
 /// XD01-343: the IP-billing client requests the IP-billing API's own scope, or the kernel's while that is blank; sign-in
-/// consents to the IP-billing scope instead of adding a second resource to <c>DefaultAccessTokenScopes</c>; and the
+/// consents to the IP-billing scope (XD01-569: as MSAL.js' <c>extraScopesToConsent</c>) instead of adding a second resource to <c>DefaultAccessTokenScopes</c>; and the
 /// shipped settings request no placeholder scope.
 /// </summary>
 public sealed class IpBillingServerClientTests
@@ -92,6 +92,10 @@ public sealed class IpBillingServerClientTests
         return provider.GetRequiredService<IOptions<RemoteAuthenticationOptions<MsalProviderOptions>>>().Value.ProviderOptions;
     }
 
+    /// <summary>The scopes sign-in asks consent for (XD01-569: <c>extraScopesToConsent</c>, see SignInConsentAuthenticationService).</summary>
+    private static IReadOnlyList<string> SignInConsent(IConfiguration configuration) =>
+        EntraCiamWasmAuthenticationProvider.SignInConsentScopes(configuration, configuration["GeoAssetsServer:ApiScope"]);
+
     [Fact]
     public async Task WithItsOwnScope_TheClientCarriesTheIpBillingToken()
     {
@@ -127,13 +131,14 @@ public sealed class IpBillingServerClientTests
     [Fact]
     public void SignIn_ConsentsToTheIpBillingScope_AndRequestsOnlyTheKernelsByDefault()
     {
-        var options = SignInOptions(Configuration(
+        var configuration = Configuration(
             ("GeoAssetsServer:BaseUrl", "http://gw/"),
             ("GeoAssetsServer:ApiScope", KernelScope),
-            ("GeoAssetsIpBillingServer:ApiScope", IpBillingScope)));
+            ("GeoAssetsIpBillingServer:ApiScope", IpBillingScope));
+        var options = SignInOptions(configuration);
 
         options.DefaultAccessTokenScopes.Should().Contain(KernelScope).And.NotContain(IpBillingScope);
-        options.AdditionalScopesToConsent.Should().Contain(IpBillingScope);
+        SignInConsent(configuration).Should().Equal(IpBillingScope);
     }
 
     [Theory]
@@ -141,13 +146,14 @@ public sealed class IpBillingServerClientTests
     [InlineData(KernelScope)]
     public void SignIn_AsksForNoExtraConsent_WhenTheIpBillingScopeIsBlankOrTheKernels(string ipBillingScope)
     {
-        var options = SignInOptions(Configuration(
+        var configuration = Configuration(
             ("GeoAssetsServer:BaseUrl", "http://gw/"),
             ("GeoAssetsServer:ApiScope", KernelScope),
-            ("GeoAssetsIpBillingServer:ApiScope", ipBillingScope)));
+            ("GeoAssetsIpBillingServer:ApiScope", ipBillingScope));
+        var options = SignInOptions(configuration);
 
         options.DefaultAccessTokenScopes.Should().Contain(KernelScope);
-        options.AdditionalScopesToConsent.Should().BeEmpty();
+        SignInConsent(configuration).Should().BeEmpty();
     }
 
     [Theory]

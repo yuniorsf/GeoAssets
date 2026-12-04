@@ -2,8 +2,9 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import type { Page } from '@playwright/test';
 import { expectSignedIn, signInWithSavedSession } from '../../support/auth';
-import { composeFile, composeProject, kernelApiUrl, mapTimeoutMs } from '../../support/env';
+import { composeFile, composeProject, kernelApiUrl, mapTimeoutMs, neutralOperatorScope } from '../../support/env';
 import { expect, test } from '../../support/fixtures';
+import { apiAudiencesOf, audiences, bearerClaims } from '../../support/jwt';
 import { expectDrawnFrom, jumpTo, waitForMapIdle } from '../../support/map';
 import { personas } from '../../support/personas';
 import { connectRestEntry } from '../../support/pool';
@@ -16,9 +17,8 @@ import { pollUntil } from '../../support/wait';
  * still starts: no error banner, the persona in the top bar, the map drawing the kernel's tiles, and a non-fatal notice
  * where service orders are offered (the order list says it could not be loaded instead of failing the page). Started
  * again, NeutralOperator is asked for its order types on demand — when the service-order page opens, and from the notice's
- * retry — and once it answers them the notice goes. In this stack it answers 401 to the restored session's refreshed token
- * (the IdP mints it for the kernel scope only — the sign-in/scope side is XD01-569), so that last step is checked as
- * far as the request and recorded as a `known-limitation` annotation.
+ * retry — and once it answers them (200, to the restored session's token for its own API: sign-in asked consent for its
+ * scope, XD01-569) the notice goes.
  */
 test.use({ persona: personas.kernelAdmin });
 
@@ -92,21 +92,13 @@ test('a signed-in boot survives NeutralOperator being down, and its order types 
   const answers = await pollUntil('opening the page asks the restarted NeutralOperator for its order types',
     async () => gateway.since(reopened, neutralOperatorOrderTypes).map(e => e.status), statuses => statuses.length > 0);
   console.log(`NeutralOperator order types once it is back: ${answers.join(', ')}`);
-  expect(answers.every(status => status < 500), `NeutralOperator answers again, not the gateway (${answers.join(', ')})`).toBe(true);
-
-  if (answers.includes(200)) {
-    await expect(page.locator(notice), 'its order types loaded: the notice goes').toBeHidden();
-  } else {
-    // This stack's IdP mints the refreshed token for the sign-in's kernel scope only, so NeutralOperator refuses it (401):
-    // the sign-in/scope side is XD01-569's. The client stays up, keeps the notice, and the retry asks again on demand.
-    expect(answers, 'NeutralOperator refuses the refreshed token (XD01-569)').toContain(401);
-    test.info().annotations.push({ type: 'known-limitation', description: 'NeutralOperator answered 401 to the restored session\'s token (XD01-569); the load on demand was made but refused' });
-    await expect(page.locator(notice)).toBeVisible();
-    const retried = gateway.mark();
-    await page.locator(`${notice} .order-types-retry`).click();
-    await pollUntil('the notice\'s retry asks NeutralOperator again',
-      async () => gateway.since(retried, neutralOperatorOrderTypes).length, count => count > 0);
+  const expected = apiAudiencesOf(neutralOperatorScope);
+  for (const exchange of gateway.since(reopened, neutralOperatorOrderTypes)) {
+    const aud = audiences(bearerClaims(exchange.authorization));
+    expect(aud.some(a => expected.includes(a)), `the restored session's token is for NeutralOperator's API (aud ${JSON.stringify(aud)})`).toBe(true);
   }
+  expect(answers, `NeutralOperator answers its order types again (${answers.join(', ')})`).toEqual(answers.map(() => 200));
+  await expect(page.locator(notice), 'its order types loaded: the notice goes').toBeHidden();
   await expect(errorBanner).toBeHidden();
   expect(pageErrors, 'no uncaught error in the page').toEqual([]);
 });

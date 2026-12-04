@@ -301,7 +301,7 @@ for nothing extra — so `GeoAssets.IpBilling.Server` must validate the kernel's
    Key Vault when deployed) and list it in the kernel's `AzureAdCiam:AdditionalAudiences` (table above).
 5. Set the Web client's `GeoAssetsIpBillingServer:ApiScope` to `api://<IpBilling API client id>/access_as_user`
    (`wwwroot/appsettings.Local.json` locally; it is baked into the WASM bundle like `GeoAssetsServer:ApiScope`). It is
-   consented at sign-in (`AdditionalScopesToConsent`, never a second resource in `DefaultAccessTokenScopes`) and the IP-billing
+   consented at sign-in (MSAL.js' `extraScopesToConsent` on every sign-in request, added by `SignInConsentAuthenticationService` — XD01-569; never a second resource in `DefaultAccessTokenScopes`) and the IP-billing
    client acquires its token silently. A scope naming a registration that doesn't exist fails sign-in with `AADSTS500011`.
 
 **Symptom of a missing audience**: the vertical host answers **502** with problem code `kernel.token-rejected` ("The

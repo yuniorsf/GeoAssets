@@ -18,6 +18,10 @@ export const composeProject = env('E2E_COMPOSE_PROJECT', 'geoassets-test');
 export const composeFile = env('E2E_COMPOSE_FILE', path.join(repoRoot, 'deploy', 'docker-compose.test.yaml'));
 export const artifactsDir = env('E2E_ARTIFACTS_DIR', path.join(repoRoot, 'TestResults', 'e2e'));
 
+/** The kernel's and NeutralOperator's API scopes (deploy/test/idp; the web settings' GeoAssetsServer:ApiScope and RouteScopes). */
+export const kernelScope = env('E2E_KERNEL_SCOPE', 'api://11111111-0000-4000-8000-000000000526/access_as_user');
+export const neutralOperatorScope = env('E2E_NEUTRAL_OPERATOR_SCOPE', 'api://22222222-0000-4000-8000-000000000526/access_as_user');
+
 /** Whether the suite runs in CI (`CI` set to anything but `false`/`0`): a slower, shared runner gets longer waits. */
 export const isCi = !!process.env.CI && !/^(false|0)$/i.test(process.env.CI.trim());
 
