@@ -18,11 +18,12 @@ namespace GeoAssets.Provider.Rest;
 ///   <item><b>Confirmed writes.</b> Applied to the local copy at once (raising the feature events the map follows), sent,
 ///   and — when the server answers anything but 2xx, or can't be reached — rolled back to the last version the server
 ///   confirmed (read by id or written here), else to the local version at the time of the write; a create is withdrawn.
-///   A silo entry's synchronous writes run the same way in the background and report a refusal through
-///   <see cref="WriteRejected"/>. The rollback and its events run on the caller's context. A silo's feature drawn only
-///   from its tiles is read by id before it is deleted, so a refused delete restores it. A kernel catalog feature has no
-///   confirmed version until it is read by id or written here, so one edited in place before its write rolls back to
-///   that edited version.</item>
+///   Either entry's synchronous writes — a silo's (XD01-494) and the kernel's (XD01-548) — run the same way in the
+///   background and report a refusal through <see cref="WriteRejected"/>. The rollback and its events run on the
+///   caller's context. A silo's feature drawn only from its tiles is read by id before it is deleted, so a refused delete
+///   restores it. A feature of the kernel's catalog is the version its server sent: <see cref="GetById"/> keeps it as the
+///   confirmed one the first time it hands the feature out, so one edited in place (the map's geometry edit, the asset
+///   form) and then refused rolls back to it; bulk adds, loads and clears forget the versions they replace.</item>
 ///   <item><b>Reads by id.</b> <c>GET features/{id}</c> on the entry's client (with the silo's header), kept apart from the
 ///   catalog cache — so no feature event is raised — and answered by <see cref="GetById"/> afterwards.</item>
 /// </list>
@@ -98,6 +99,31 @@ public sealed partial class RestAssetProvider
     /// <summary>The feature as held here: the catalog cache's, else the one read by id (an in-memory lookup).</summary>
     private GeoFeature? Local(string id) => _cache.GetById(id) ?? Fetched(id);
 
+    /// <summary>
+    /// <see cref="Local"/> handed out to a caller that may edit it in place before writing it (XD01-548): a catalog feature
+    /// without a confirmed version gets the one it has now — the server's, as loaded — so a refused write of the edited
+    /// instance rolls back to it.
+    /// </summary>
+    private GeoFeature? Held(string id)
+    {
+        var feature = Local(id);
+        if (feature is not null && !_confirmed.ContainsKey(id)) _confirmed.TryAdd(id, JsonSerializer.Serialize(feature, _opts));
+        return feature;
+    }
+
+    /// <summary>Drops the confirmed versions of <paramref name="ids"/>, replaced by a bulk write (XD01-548).</summary>
+    private void Forget(IEnumerable<string> ids)
+    {
+        foreach (var id in ids) _confirmed.TryRemove(id, out _);
+    }
+
+    /// <summary>Drops every confirmed version and feature read by id: the catalog was cleared or replaced (XD01-548).</summary>
+    private void ForgetAll()
+    {
+        _confirmed.Clear();
+        _fetched.Clear();
+    }
+
     // ── Confirmed writes ──────────────────────────────────────────────────────
 
     public Task<FeatureWriteResult> AddAsync(GeoFeature feature, CancellationToken ct = default)
@@ -127,8 +153,9 @@ public sealed partial class RestAssetProvider
         return await WriteAsync(FeatureWriteKind.Delete, id, null,
             () =>
             {
-                _fetched.TryRemove(id, out _);
-                if (IsSilo) _cache.DeleteAndNotify(id);
+                // A feature held only as read by id (the kernel's, drawn from its tiles, too) is announced as deleted, so its
+                // overlay goes and its tile copy is hidden.
+                if (_fetched.TryRemove(id, out _) || IsSilo) _cache.DeleteAndNotify(id);
                 else _cache.Delete(id);
             },
             token => _http.DeleteAsync(FeatureUri(id), token), ct).ConfigureAwait(true);
@@ -224,11 +251,16 @@ public sealed partial class RestAssetProvider
         }
     }
 
-    /// <summary>The last version the server confirmed, else the local one now; null when there is none.</summary>
-    private string? Snapshot(string id) =>
-        _confirmed.TryGetValue(id, out var confirmed) ? confirmed
-        : Local(id) is { } local ? JsonSerializer.Serialize(local, _opts)
-        : null;
+    /// <summary>
+    /// The last version the server confirmed, else the local one now — kept as the confirmed one, so a read by id while the
+    /// write is in flight doesn't take the unconfirmed version for it; null when there is none.
+    /// </summary>
+    private string? Snapshot(string id)
+    {
+        if (_confirmed.TryGetValue(id, out var confirmed)) return confirmed;
+        if (Local(id) is not { } local) return null;
+        return _confirmed.GetOrAdd(id, JsonSerializer.Serialize(local, _opts));
+    }
 
     private void Confirm(string id, GeoFeature? written)
     {
@@ -246,7 +278,10 @@ public sealed partial class RestAssetProvider
         if (previous is null)
         {
             _fetched.TryRemove(id, out _);
-            _cache.DeleteAndNotify(id);
+            _confirmed.TryRemove(id, out _);
+            // The kernel's entry announces only what it held (a withdrawn create); a silo's hides the tile copy either way.
+            if (IsSilo) _cache.DeleteAndNotify(id);
+            else _cache.Delete(id);
             return;
         }
 
