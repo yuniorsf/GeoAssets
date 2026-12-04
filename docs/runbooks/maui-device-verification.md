@@ -34,7 +34,9 @@ Found and fixed by XD01-461 (so every step below starts from this PR or later):
 
 1. **Build from develop at or after the XD01-461 merge.** No earlier commit produces an installable app, so there is no
    older install in the field: the *upgrade* steps below use an install of this build and a hand-made old database.
-2. **`apps/GeoAssets.MAUI/appsettings.json`** (embedded: rebuild after editing):
+2. **`apps/GeoAssets.MAUI/appsettings.Local.json`**: copy `appsettings.Local.json.example`. The file is git-ignored and
+   embedded over `appsettings.json` when it exists (XD01-403), so real ids stay out of the public repository. Rebuild
+   after editing it.
    - `GeoAssetsServer:BaseUrl` and `ServiceOrders:ApiBaseUrl`: an **https** gateway the device can reach (`localhost` is
      the device itself; Android blocks cleartext and iOS ATS blocks `http`).
    - `AzureAdCiamMaui:Authority`/`ClientId`: real values (the map page needs a signed-in user), never committed. The
@@ -48,7 +50,11 @@ Found and fixed by XD01-461 (so every step below starts from this PR or later):
      build with `-p:CodesignEntitlements=<that file> -p:CodesignKey="Apple Development: …" -p:CodesignProvision="<a
      profile for com.geoassets.app>"`. With the entitlement and no profile the build stops with *Could not find any
      available provisioning profiles* (observed); without the entitlement expect `MissingEntitlement` in the log and the
-     offline steps to fail.
+     offline steps to fail. **Simulator without a profile** (XD01-403, observed): sign ad hoc with literal groups instead —
+     an `Entitlements.plist` whose `keychain-access-groups` are `<any 10 characters>.com.geoassets.app` and
+     `<the same>.com.microsoft.adalcache` (MSAL's token cache), built with `-p:CodesignEntitlements=<file>
+     -p:CodesignKey=-`. The build accepts it and embeds them in the executable's `__entitlements` section; the keychain
+     itself was not exercised (the app rendered nothing, see step 1).
    - Mac Catalyst: the same, with a Mac Catalyst profile for `com.geoassets.app`. Ad-hoc builds launch but can't use
      SecureStorage (observed), so steps 4–9 need the signed build.
 4. **Packs** on a computer, then on the device (Android: `adb push <file> /sdcard/Download/`; iOS simulator: drag the

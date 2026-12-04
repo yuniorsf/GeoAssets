@@ -55,11 +55,11 @@ internal static class MauiProgram
                 fonts.AddFont("OpenSans-Regular.ttf", "OpenSansRegular");
             });
 
-        // Load appsettings.json embedded into the assembly
-        using var configStream = typeof(MauiProgram).Assembly
-            .GetManifestResourceStream("GeoAssets.MAUI.appsettings.json");
-        if (configStream is not null)
-            builder.Configuration.AddJsonStream(configStream);
+        // Load appsettings.json embedded into the assembly, then the optional git-ignored appsettings.Local.json over it
+        builder.Configuration.AddEmbeddedJsonResources(
+            typeof(MauiProgram).Assembly,
+            MauiEmbeddedSettings.AppSettingsResourceName,
+            MauiEmbeddedSettings.LocalAppSettingsResourceName);
 
         // AddMauiBlazorWebView() is annotated supported from Android API 23 — matching this
         // project's own AndroidMinSdkVersion (GeoAssets.MAUI.csproj) — while CA1416 reads the
@@ -88,6 +88,8 @@ internal static class MauiProgram
 #if DEBUG
         builder.Services.AddBlazorWebViewDeveloperTools();
         builder.Logging.AddDebug();
+        // XD01-403: the scopes each request's token was granted (MsalAuthorizationHandler), at Debug.
+        builder.Logging.AddFilter(typeof(MsalAuthorizationHandler).FullName, LogLevel.Debug);
 #endif
 
         AddCrossCuttingServices(builder);

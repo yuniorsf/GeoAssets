@@ -83,4 +83,10 @@
     <None Include="..\..\apps\GeoAssets.MAUI\wwwroot\index.html" Link="HostPage\index.html" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
+  <ItemGroup>
+    <Compile Include="..\..\apps\GeoAssets.MAUI\Extensions\MauiEmbeddedSettings.cs" Link="Linked\MauiEmbeddedSettings.cs" />
+    <EmbeddedResource Include="EmbeddedSettings\base.json" LogicalName="GeoAssets.MAUI.Tests.EmbeddedSettings.base.json" />
+    <EmbeddedResource Include="EmbeddedSettings\local.json" LogicalName="GeoAssets.MAUI.Tests.EmbeddedSettings.local.json" />
+  </ItemGroup>
+
 </Project>

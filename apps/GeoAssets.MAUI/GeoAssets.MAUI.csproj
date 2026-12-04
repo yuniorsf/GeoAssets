@@ -76,6 +76,16 @@
     </EmbeddedResource>
   </ItemGroup>
 
+  <!-- XD01-403: a developer's git-ignored appsettings.Local.json (see appsettings.Local.json.example), embedded only when
+       it exists and read over appsettings.json (MauiEmbeddedSettings), so real CIAM ids never enter the repository. -->
+  <ItemGroup>
+    <Content Remove="appsettings.Local.json" />
+    <EmbeddedResource Include="appsettings.Local.json" Condition="Exists('appsettings.Local.json')">
+      <LogicalName>GeoAssets.MAUI.appsettings.Local.json</LogicalName>
+      <Pack>false</Pack>
+    </EmbeddedResource>
+  </ItemGroup>
+
   <!-- Static web assets from Shared RCL -->
   <ItemGroup>
     <MauiAsset Include="wwwroot\**" LogicalName="%(RecursiveDir)%(Filename)%(Extension)" />

@@ -1,0 +1,12 @@
+{
+  "AzureAdCiamMaui": {
+    "Authority": "https://base.example/tenant",
+    "ClientId": "base-client"
+  },
+  "GeoAssetsServer": {
+    "BaseUrl": "http://localhost:5070",
+    "RouteScopes": [
+      { "PathPrefix": "/api/v/neutral-operator/", "Scope": "" }
+    ]
+  }
+}

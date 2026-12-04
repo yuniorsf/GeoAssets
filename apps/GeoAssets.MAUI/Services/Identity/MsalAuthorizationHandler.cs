@@ -11,10 +11,8 @@ namespace GeoAssets.MAUI.Services.Identity;
 /// "GeoAssetsServer" HttpClient — adapted for MSAL.NET's own account/token cache instead of
 /// Blazor WASM's <c>AuthorizationMessageHandler</c> (XD01-52).
 ///
-/// No caller registers the "GeoAssetsServer" named HttpClient against a real endpoint yet — MAUI
-/// has no REST-backed provider/repository today (it's InMemory + PostgreSQL only). Registered
-/// ahead of that, same as <c>ProviderConnectionMapRenderer</c> was in XD01-83 before XD01-84 wired
-/// it in: the seam is ready for whenever MAUI gains a REST call site against GeoAssets.Server.
+/// It sends the app's calls to the gateway (<c>GeoAssetsServer:BaseUrl</c>): the REST provider's entries, the
+/// descriptor-routed workflow clients and the NeutralOperator vertical's routes among them.
 ///
 /// The token's one scope is <see cref="ApiScopeRoutes.ScopeFor"/>'s for the request (XD01-397): a
 /// <c>GeoAssetsServer:RouteScopes</c> entry's under that route on the gateway, else <c>GeoAssetsServer:ApiScope</c>.
@@ -22,6 +20,7 @@ namespace GeoAssets.MAUI.Services.Identity;
 /// relative URI is resolved against it) carries a token — any other origin, e.g. a REST or WFS entry on a third-party
 /// server, gets none, as on the Web (XD01-580). Without valid <c>AzureAdCiamMaui</c> settings (XD01-573) requests go out
 /// without one.
+/// The scopes each token was granted are logged at Debug (XD01-403), never the token itself.
 /// </summary>
 internal sealed partial class MsalAuthorizationHandler(
     MauiMsalClient msal,
@@ -32,8 +31,9 @@ internal sealed partial class MsalAuthorizationHandler(
         HttpRequestMessage request, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
-        var scope = ScopeFor(request.RequestUri);
-        if (msal.Application is { } app && !string.IsNullOrWhiteSpace(scope))
+        var uri = Resolve(request.RequestUri);
+        var scope = ScopeFor(uri);
+        if (uri is not null && msal.Application is { } app && !string.IsNullOrWhiteSpace(scope))
         {
             var account = (await app.GetAccountsAsync()).FirstOrDefault();
             if (account is not null)
@@ -42,6 +42,7 @@ internal sealed partial class MsalAuthorizationHandler(
                 {
                     var result = await app.AcquireTokenSilent([scope], account).ExecuteAsync(cancellationToken);
                     request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", result.AccessToken);
+                    LogTokenAttached(logger, uri.AbsolutePath, scope, result.Scopes);
                 }
                 catch (MsalUiRequiredException ex)
                 {
@@ -53,14 +54,14 @@ internal sealed partial class MsalAuthorizationHandler(
         return await base.SendAsync(request, cancellationToken);
     }
 
-    private string? ScopeFor(Uri? requestUri)
-    {
-        if (requestUri is null)
-            return null;
+    private Uri? Resolve(Uri? requestUri) =>
+        requestUri is null || requestUri.IsAbsoluteUri ? requestUri : new Uri(routes.BaseUrl, requestUri);
 
-        var uri = requestUri.IsAbsoluteUri ? requestUri : new Uri(routes.BaseUrl, requestUri);
-        return routes.BaseUrl.IsBaseOf(uri) ? routes.ScopeFor(uri) : null;
-    }
+    private string? ScopeFor(Uri? uri) =>
+        uri is not null && routes.BaseUrl.IsBaseOf(uri) ? routes.ScopeFor(uri) : null;
+
+    [LoggerMessage(Level = Microsoft.Extensions.Logging.LogLevel.Debug, Message = "Bearer token attached to '{Path}': requested scope '{Scope}', granted scopes '{GrantedScopes}'")]
+    private static partial void LogTokenAttached(ILogger logger, string? path, string scope, IEnumerable<string> grantedScopes);
 
     [LoggerMessage(Level = Microsoft.Extensions.Logging.LogLevel.Warning, Message = "Silent token acquisition failed for '{Scope}' — sending request unauthenticated")]
     private static partial void LogSilentAcquisitionFailed(ILogger logger, string scope, Exception ex);

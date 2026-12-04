@@ -1,0 +1,10 @@
+{
+  "AzureAdCiamMaui": {
+    "ClientId": "local-client"
+  },
+  "GeoAssetsServer": {
+    "RouteScopes": [
+      { "Scope": "api://local/access_as_user" }
+    ]
+  }
+}

@@ -274,7 +274,9 @@ a vertical reached through the gateway, e.g. `/api/v/neutral-operator/` — a `G
 (`PathPrefix` + `Scope`, Web and MAUI, XD01-397): a request under that prefix carries a token for that scope instead of
 the kernel's, consented at sign-in; a blank `Scope` (the shipped default) is ignored. Steps for NeutralOperator:
 `deploy/neutral-operator/README.md` "Token audiences". Alternatively (model (a)) a vertical host can use the kernel's API
-audience as its own `ClientId` and the kernel needs no extra audience.
+audience as its own `ClientId` and the kernel needs no extra audience. To roll model (b) and the gateway's validated
+rate-limit partitioning out to an environment, follow `docs/runbooks/ciam-model-b-rollout.md` (XD01-403). It covers the
+order, the checks and the rollback.
 
 **Roles travel in the token.** The kernel takes the caller's roles from the forwarded token's `roles` claim (XD01-19,
 `GeoAuthorizationService`), not from the local role-assignment table — a role name then grants its permissions from the
