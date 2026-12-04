@@ -11,7 +11,14 @@ public interface IOrderTypeCatalogState
     /// <summary>Where the load stands.</summary>
     OrderTypeCatalogStatus Status { get; }
 
-    /// <summary>Raised whenever <see cref="Status"/> changes, from whatever thread the load ran on.</summary>
+    /// <summary>
+    /// While <see cref="Status"/> is <see cref="OrderTypeCatalogStatus.Unavailable"/> after a load that reached only some of
+    /// the sources (XD01-578): the sources whose order types are missing (e.g. <c>neutral-operator</c>) — the others' types
+    /// are offered. Empty otherwise, and when no source answered (only the built-in types are offered).
+    /// </summary>
+    IReadOnlyList<string> UnavailableSources => [];
+
+    /// <summary>Raised whenever <see cref="Status"/> or <see cref="UnavailableSources"/> changes, from whatever thread the load ran on.</summary>
     event Action? StatusChanged;
 
     /// <summary>

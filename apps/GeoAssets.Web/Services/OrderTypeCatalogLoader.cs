@@ -20,9 +20,17 @@ namespace GeoAssets.Web.Services;
 /// <see cref="OrderTypeCatalogStatus.Unavailable"/> (the service-order UI's notice), and the load is retried in the
 /// background after <see cref="FirstRetryDelay"/>, doubling up to <see cref="MaxRetryDelay"/>, until it succeeds — and
 /// whenever the service-order UI opens (<see cref="EnsureLoadedAsync"/>).</para>
+/// <para>A load that reached only some of the sources (XD01-578: the routed repository returns the healthy ones' types and
+/// names the others in <paramref name="sources"/>) registers what it got but is not a success: <see cref="Status"/> stays
+/// <see cref="OrderTypeCatalogStatus.Unavailable"/> with those sources in <see cref="UnavailableSources"/>, and it is
+/// retried like a failed one until every source answers.</para>
 /// </summary>
 internal sealed partial class OrderTypeCatalogLoader(
-    OrderTypeRegistry registry, IOrderTypeRepository repository, TimeProvider clock, ILogger<OrderTypeCatalogLoader> logger)
+    OrderTypeRegistry registry,
+    IOrderTypeRepository repository,
+    TimeProvider clock,
+    ILogger<OrderTypeCatalogLoader> logger,
+    IWorkflowSourceAvailability? sources = null)
     : IOrderTypeCatalogState, IDisposable
 {
     /// <summary>How long the first render waits for the startup load; a slower one goes on in the background.</summary>
@@ -41,8 +49,11 @@ internal sealed partial class OrderTypeCatalogLoader(
     private bool _retryScheduled;
     private int _failures;
     private bool _disposed;
+    private IReadOnlyList<string> _unavailableSources = [];
 
     public OrderTypeCatalogStatus Status { get; private set; }
+
+    public IReadOnlyList<string> UnavailableSources => Volatile.Read(ref _unavailableSources);
 
     /// <summary>Whether the server's order types are in the registry.</summary>
     public bool IsLoaded => Status == OrderTypeCatalogStatus.Loaded;
@@ -149,18 +160,37 @@ internal sealed partial class OrderTypeCatalogLoader(
             var failures = Interlocked.Increment(ref _failures);
             ScheduleRetry(RetryDelay(failures));
             LogUnavailable(logger, failures, RetryDelay(failures), ex);
-            SetStatus(OrderTypeCatalogStatus.Unavailable);
+            SetStatus(OrderTypeCatalogStatus.Unavailable, []);
+            return;
+        }
+
+        var missing = MissingSources();
+        if (missing.Count > 0)
+        {
+            var failures = Interlocked.Increment(ref _failures);
+            ScheduleRetry(RetryDelay(failures));
+            LogPartlyLoaded(logger, string.Join(", ", missing), failures, RetryDelay(failures));
+            SetStatus(OrderTypeCatalogStatus.Unavailable, missing);
             return;
         }
 
         Volatile.Write(ref _failures, 0);
         StopWatching();
-        SetStatus(OrderTypeCatalogStatus.Loaded);
+        SetStatus(OrderTypeCatalogStatus.Loaded, []);
     }
 
-    private void SetStatus(OrderTypeCatalogStatus status)
+    /// <summary>The sources the last merged read of the order types left out (none without an availability).</summary>
+    private List<string> MissingSources() =>
+        sources?.Unavailable
+            .Where(source => source.Read == WorkflowSourceRead.OrderTypes)
+            .Select(source => source.Name)
+            .Distinct(StringComparer.Ordinal)
+            .ToList() ?? [];
+
+    private void SetStatus(OrderTypeCatalogStatus status, IReadOnlyList<string> unavailableSources)
     {
-        if (Status == status) return;
+        if (Status == status && UnavailableSources.SequenceEqual(unavailableSources, StringComparer.Ordinal)) return;
+        Volatile.Write(ref _unavailableSources, unavailableSources);
         Status = status;
         StatusChanged?.Invoke();
     }
@@ -229,6 +259,9 @@ internal sealed partial class OrderTypeCatalogLoader(
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Could not load the server's order types (failure {Failures} in a row); offering the built-in defaults and retrying in {RetryDelay}.")]
     private static partial void LogUnavailable(ILogger logger, int failures, TimeSpan retryDelay, Exception ex);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Loaded the order types of the reachable sources only; {Sources} failed (load {Failures} in a row without them) and is retried in {RetryDelay}.")]
+    private static partial void LogPartlyLoaded(ILogger logger, string sources, int failures, TimeSpan retryDelay);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "The server's order types did not load within {Budget}; starting with the built-in defaults while the load goes on.")]
     private static partial void LogStartupLoadSlow(ILogger logger, TimeSpan budget);

@@ -3,6 +3,7 @@ using GeoAssets.Shared.Services.SharedUse;
 using GeoAssets.Workflow.Orders;
 using GeoAssets.Workflow.Rules;
 using Microsoft.AspNetCore.Components;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
 namespace GeoAssets.Shared.Components.ServiceOrders;
@@ -40,6 +41,9 @@ public partial class ServiceOrderList
     private string _searchQuery = string.Empty;
     private string _statusFilter = string.Empty;
     private bool _loadFailed;
+    private List<string> _unavailableSources = [];
+
+    [Inject] private IServiceProvider ServiceProvider { get; set; } = null!;
 
     protected override Task OnInitializedAsync()
     {
@@ -64,7 +68,9 @@ public partial class ServiceOrderList
 
     /// <summary>
     /// A failed read — one of the hosts the orders come from down or refusing the caller (XD01-568) — keeps the page up:
-    /// it is logged as a warning and the list says it could not be loaded; the next store change reloads it.
+    /// it is logged as a warning and the list says it could not be loaded; the next store change reloads it. A read that
+    /// reached only some of them (XD01-578) lists their orders and names the others, as the host's
+    /// <see cref="IWorkflowSourceAvailability"/> reports them (none in a host without one).
     /// </summary>
     private async Task RefreshListAsync()
     {
@@ -76,15 +82,24 @@ public partial class ServiceOrderList
                 : [];
             _all = ServiceOrderInbox.Merge(own, received);
             _loadFailed = false;
+            _unavailableSources = UnavailableSources();
         }
         catch (Exception ex)
         {
             LogLoadFailed(Logger, ex);
             _loadFailed = true;
+            _unavailableSources = [];
         }
 
         ApplyFilters();
     }
+
+    private List<string> UnavailableSources() =>
+        ServiceProvider.GetService<IWorkflowSourceAvailability>()?.Unavailable
+            .Where(source => source.Read == WorkflowSourceRead.ServiceOrders)
+            .Select(source => source.Name)
+            .Distinct(StringComparer.Ordinal)
+            .ToList() ?? [];
 
     private void ApplyFilters()
     {

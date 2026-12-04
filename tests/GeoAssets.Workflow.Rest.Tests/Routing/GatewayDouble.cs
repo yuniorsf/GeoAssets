@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
 using GeoAssets.Core.Services;
@@ -17,13 +18,17 @@ internal sealed class GatewayDouble : HttpMessageHandler
     public const string VerticalPath = "/api/v/vertical-a/workflow/";
 
     private readonly Dictionary<string, List<ServiceOrder>> _orders = new(StringComparer.Ordinal) { [KernelPath] = [], [VerticalPath] = [] };
-    private readonly HashSet<string> _failing = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, HttpStatusCode?> _failing = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, List<OrderType>> _types = new(StringComparer.Ordinal);
 
     public static Uri Kernel { get; } = new($"{Origin}{KernelPath}");
 
     public static Uri Vertical { get; } = new($"{Origin}{VerticalPath}");
 
     public List<(HttpMethod Method, Uri Uri, string? Body)> Requests { get; } = [];
+
+    /// <summary>Called with each request's URI before it is answered; the request then honours its cancellation token.</summary>
+    public Func<Uri, Task>? OnRequest { get; set; }
 
     /// <summary>The orders root <paramref name="path"/> serves.</summary>
     public GatewayDouble Serves(string path, params ServiceOrder[] orders)
@@ -32,10 +37,31 @@ internal sealed class GatewayDouble : HttpMessageHandler
         return this;
     }
 
-    /// <summary>Makes every request of <paramref name="path"/> answer 503.</summary>
-    public GatewayDouble Fails(string path)
+    /// <summary>The order types root <paramref name="path"/> lists (none unless given).</summary>
+    public GatewayDouble ServesTypes(string path, params string[] orderTypeIds)
     {
-        _failing.Add(path);
+        _types[path] = [.. orderTypeIds.Select(id => new OrderType { Id = id, DisplayName = $"{id} @ {path}" })];
+        return this;
+    }
+
+    /// <summary>Makes every request of <paramref name="path"/> answer <paramref name="status"/> (503 unless given).</summary>
+    public GatewayDouble Fails(string path, HttpStatusCode status = HttpStatusCode.ServiceUnavailable)
+    {
+        _failing[path] = status;
+        return this;
+    }
+
+    /// <summary>Makes every request of <paramref name="path"/> fail as a refused connection does (no answer at all).</summary>
+    public GatewayDouble Refuses(string path)
+    {
+        _failing[path] = null;
+        return this;
+    }
+
+    /// <summary>Makes <paramref name="path"/> answer again.</summary>
+    public GatewayDouble Recovers(string path)
+    {
+        _failing.Remove(path);
         return this;
     }
 
@@ -55,11 +81,18 @@ internal sealed class GatewayDouble : HttpMessageHandler
         var body = request.Content is null ? null : await request.Content.ReadAsStringAsync(cancellationToken);
         var uri = request.RequestUri!;
         Requests.Add((request.Method, uri, body));
+        if (OnRequest is not null) await OnRequest(uri);
+        cancellationToken.ThrowIfCancellationRequested();
 
         var path = uri.AbsolutePath;
-        var root = _orders.Keys.Concat(_failing).Distinct(StringComparer.Ordinal).FirstOrDefault(r => path.StartsWith(r, StringComparison.Ordinal));
+        var root = _orders.Keys.Concat(_failing.Keys).Distinct(StringComparer.Ordinal).FirstOrDefault(r => path.StartsWith(r, StringComparison.Ordinal));
         if (root is null) return new HttpResponseMessage(HttpStatusCode.NotFound);
-        if (_failing.Contains(root)) return new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
+        if (_failing.TryGetValue(root, out var failure))
+        {
+            return failure is { } status
+                ? new HttpResponseMessage(status)
+                : throw new HttpRequestException(HttpRequestError.ConnectionError, "Connection refused", new SocketException((int)SocketError.ConnectionRefused));
+        }
 
         var rest = path[root.Length..];
         var orders = _orders.GetValueOrDefault(root) ?? [];
@@ -91,7 +124,7 @@ internal sealed class GatewayDouble : HttpMessageHandler
                 return RecordingKernelHandler.Problem(HttpStatusCode.NotFound, "targets.not-found");
 
             if (rest.StartsWith("order-types/", StringComparison.Ordinal)) return new HttpResponseMessage(HttpStatusCode.NotFound);
-            if (string.Equals(rest, "order-types", StringComparison.Ordinal)) return Json(HttpStatusCode.OK, new List<OrderType>());
+            if (string.Equals(rest, "order-types", StringComparison.Ordinal)) return Json(HttpStatusCode.OK, _types.GetValueOrDefault(root) ?? []);
         }
 
         if (request.Method == HttpMethod.Delete && rest.StartsWith("service-orders/", StringComparison.Ordinal) && !rest["service-orders/".Length..].Contains('/', StringComparison.Ordinal))

@@ -17,4 +17,14 @@ public interface IOrderApiRoutes
 
     /// <summary>The root of <paramref name="orderTypeId"/>'s descriptor, or <see cref="DefaultRoot"/> when none names it.</summary>
     Task<Uri> ResolveAsync(string orderTypeId, CancellationToken ct);
+
+    /// <summary>
+    /// The source <paramref name="root"/> is, as a message names it (XD01-578): <see cref="Orders.UnavailableWorkflowSource.KernelName"/>
+    /// for <see cref="DefaultRoot"/>, otherwise the root's path unless the implementation knows better (the verticals it serves).
+    /// </summary>
+    string SourceNameOf(Uri root)
+    {
+        ArgumentNullException.ThrowIfNull(root);
+        return root == DefaultRoot ? Orders.UnavailableWorkflowSource.KernelName : root.AbsolutePath;
+    }
 }

@@ -27,6 +27,10 @@
     {
         <p class="occupancy-notice occupancy-notice-error order-list-load-failed" role="status">@L["orders.loadFailed"]</p>
     }
+    else if (_unavailableSources.Count > 0)
+    {
+        <p class="occupancy-notice order-list-sources-unavailable" role="status">@L.GetString("orders.sourcesUnavailable", string.Join(", ", _unavailableSources))</p>
+    }
     @if (_filtered.Count == 0)
     {
         <div class="empty-state">

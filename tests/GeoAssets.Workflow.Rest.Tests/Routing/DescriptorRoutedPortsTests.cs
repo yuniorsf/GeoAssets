@@ -143,7 +143,7 @@ public sealed class DescriptorRoutedPortsTests
     public async Task AnOrderType_IsReadFromTheRootItsDescriptorNames()
     {
         var gateway = new GatewayDouble();
-        var sut = new DescriptorRoutedOrderTypeRepository(StubRoutes.WithVertical("shared-use-pole-work"), new RoutedClients(StubRoutes.WithVertical("shared-use-pole-work"), gateway).OrderTypes);
+        var sut = new RoutedClients(StubRoutes.WithVertical("shared-use-pole-work"), gateway).OrderTypeRepository;
 
         await sut.GetByIdAsync("shared-use-pole-work");
         await sut.GetByIdAsync("inspection");
@@ -157,7 +157,7 @@ public sealed class DescriptorRoutedPortsTests
     {
         var gateway = new GatewayDouble();
         var routes = StubRoutes.WithVertical("shared-use-pole-work");
-        var sut = new DescriptorRoutedOrderTypeRepository(routes, new RoutedClients(routes, gateway).OrderTypes);
+        var sut = new RoutedClients(routes, gateway).OrderTypeRepository;
         var type = new GeoAssets.Workflow.Orders.OrderType { Id = "shared-use-pole-work", DisplayName = "Pole work" };
 
         await sut.AddAsync(type);
@@ -176,7 +176,7 @@ public sealed class DescriptorRoutedPortsTests
     {
         var gateway = new GatewayDouble().Serves(GatewayDouble.KernelPath).Serves(GatewayDouble.VerticalPath);
         var routes = StubRoutes.WithVertical("shared-use-pole-work");
-        var sut = new DescriptorRoutedOrderTypeRepository(routes, new RoutedClients(routes, gateway).OrderTypes);
+        var sut = new RoutedClients(routes, gateway).OrderTypeRepository;
 
         await sut.GetAllAsync();
 
@@ -188,7 +188,7 @@ public sealed class DescriptorRoutedPortsTests
     {
         var gateway = new GatewayDouble();
         var routes = StubRoutes.KernelOnly();
-        var sut = new DescriptorRoutedOrderTypeRepository(routes, new RoutedClients(routes, gateway).OrderTypes);
+        var sut = new RoutedClients(routes, gateway).OrderTypeRepository;
 
         await sut.GetAllAsync();
 

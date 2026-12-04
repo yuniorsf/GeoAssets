@@ -15,12 +15,17 @@ namespace GeoAssets.Workflow.Rest.Routing;
 ///   <item>A list by order type asks that type's root only. Every other list asks each root once, in
 ///   <see cref="IOrderApiRoutes.GetRootsAsync"/> order (the kernel's first), and concatenates the answers in that order
 ///   without re-sorting them, an order listed by two roots (one host serving two routes) only once, where first listed; with
-///   a single root it is that host's answer, unchanged. A root that fails fails the list: no partial list is returned.</item>
+///   a single root it is that host's answer, unchanged. A root that fails is left out of the list and named in
+///   <see cref="WorkflowSourceAvailability"/> (XD01-578): the other roots' orders are still returned; only when every root
+///   fails does the list fail.</item>
 ///   <item>The events are the per-root repositories' own, raised after a successful write.</item>
 /// </list>
 /// </summary>
 public sealed class DescriptorRoutedServiceOrderRepository(
-    IOrderApiRoutes routes, ClientsByRoot<RestServiceOrderRepository> repositories, ServiceOrderRouteLocator locator) : IServiceOrderRepository
+    IOrderApiRoutes routes,
+    ClientsByRoot<RestServiceOrderRepository> repositories,
+    ServiceOrderRouteLocator locator,
+    WorkflowSourceAvailability sources) : IServiceOrderRepository
 {
     private readonly ConcurrentDictionary<RestServiceOrderRepository, bool> _subscribed = new();
 
@@ -123,13 +128,16 @@ public sealed class DescriptorRoutedServiceOrderRepository(
         Func<RestServiceOrderRepository, Task<IReadOnlyList<IServiceOrder>>> read, CancellationToken ct)
     {
         var roots = await routes.GetRootsAsync(ct).ConfigureAwait(false);
-        if (roots.Count == 1) return Remembered(await read(For(roots[0])).ConfigureAwait(false), roots[0]);
+        var answers = await sources
+            .ReadEachAsync(WorkflowSourceRead.ServiceOrders, roots, root => read(For(root)), ct)
+            .ConfigureAwait(false);
+        if (roots.Count == 1) return Remembered(answers[0].Answer, roots[0]);
 
         var merged = new List<IServiceOrder>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var root in roots)
+        foreach (var (root, orders) in answers)
         {
-            foreach (var order in await read(For(root)).ConfigureAwait(false))
+            foreach (var order in orders)
             {
                 if (!seen.Add(order.Id)) continue;
 
