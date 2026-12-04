@@ -189,8 +189,9 @@ A suite runs from the repo root, after the stack is healthy, with these variable
   back to `/connect/*`. The setup project signs each persona in once and saves its cookies (the IdP session); the specs
   sign in through that session without the login page. They don't restore MSAL's token cache to boot signed in: a
   signed-in boot calls NeutralOperator's order types with a token MSAL gets by refresh token, which this IdP (unlike
-  Entra) mints for the sign-in's kernel scope only — NeutralOperator answers 401 and `OrderTypeCatalogLoader.LoadAsync`
-  (Program.cs) doesn't tolerate it, so the app fails to start. Reports and failure traces: `TestResults/e2e/`
+  Entra) mints for the sign-in's kernel scope only — NeutralOperator answers 401 (since XD01-568 the client boots anyway,
+  with the built-in order types and a notice on the service-order page; `boot-without-neutral-operator.spec.ts` restores
+  the cache by reloading the signed-in tab). Reports and failure traces: `TestResults/e2e/`
   (`playwright-report/`, `test-results/<test>/trace.zip`).
 - **XD01-533 (orders)**: `tests/e2e/suites/orders.sh` runs `tests/GeoAssets.E2E.ServiceOrders` (`Category=E2E`, TRX in
   `TestResults/e2e/orders.trx`). NeutralOperator at `/api/v/neutral-operator/**`, silos by `X-Tenant-Domain`; ledger

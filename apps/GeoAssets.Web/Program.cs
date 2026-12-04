@@ -225,6 +225,8 @@ builder.Services.AddScoped<IAssetService>(sp => new ObservableAssetService(
 // among them) with the persisted ones, so the client registers no vertical's types of its own.
 builder.Services.AddOrderTypeRegistry();
 builder.Services.AddSingleton<OrderTypeCatalogLoader>();
+// XD01-568: whether those types loaded — the service-order UI's notice and on-demand reload (OrderTypeCatalogNotice).
+builder.Services.AddSingleton<IOrderTypeCatalogState>(sp => sp.GetRequiredService<OrderTypeCatalogLoader>());
 
 // XD01-384: through the gateway (GeoAssetsServer:BaseUrl / ServiceOrders:ApiBaseUrl are the gateway's): the kernel's
 // /api/workflow, and each order type the kernel's registry names a vertical route for at that route on the same origin
@@ -279,7 +281,9 @@ logger.LogInformation("GeoAssets starting — environment: {Environment}", build
 
 // The server's order types over the built-in defaults, before the first render. A session that starts from the sign-in
 // redirect has no token yet: the loader then keeps the defaults and App loads them once the user is signed in (XD01-516).
-await host.Services.GetRequiredService<OrderTypeCatalogLoader>().LoadAsync();
+// A failed load (a vertical's host down, its 401 or 5xx) or a slow one never stops the client: it starts with the defaults
+// and the loader retries in the background and when the service-order UI opens (XD01-568).
+await host.Services.GetRequiredService<OrderTypeCatalogLoader>().LoadAtStartupAsync();
 
 // Application Insights (XD01-53) — initialized from configuration instead of the connection
 // string being hardcoded in wwwroot/index.html, which (unlike appsettings.json) is served

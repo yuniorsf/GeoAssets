@@ -29,8 +29,8 @@ export async function signInThroughIdp(page: Page, persona: Persona): Promise<vo
  * Program.cs's OrderTypeCatalogLoader.LoadAsync, which calls NeutralOperator's `/api/v/neutral-operator/…/order-types`
  * with a token MSAL gets for NeutralOperator's scope by refresh token. Entra's refresh tokens are multi-resource; the
  * stack's IdP (Duende) answers with a token of the sign-in's scope only (the kernel's — Blazor's MSAL sign-in doesn't
- * send AdditionalScopesToConsent), NeutralOperator answers 401, LoadAsync doesn't catch it, and the app fails to start.
- * Booting signed out (here) runs LoadAsync before the sign-in completes, which it tolerates.
+ * send AdditionalScopesToConsent), and NeutralOperator answers 401. Since XD01-568 the app boots anyway (built-in order
+ * types and a notice; boot-without-neutral-operator.spec.ts boots that way), but the other specs keep the signed-out boot.
  */
 export async function signInWithSavedSession(page: Page, persona: Persona): Promise<void> {
   const loginPages: string[] = [];

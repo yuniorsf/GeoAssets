@@ -4,6 +4,7 @@
 @using GeoAssets.Shared.Services
 @using GeoAssets.Shared.Services.SharedUse
 @inject IServiceOrderRepository Repository
+@inject Microsoft.Extensions.Logging.ILogger<ServiceOrderList> Logger
 
 <div class="sidebar-section">
     <h6>@L["orders.title"] (@_filtered.Count)</h6>
@@ -22,6 +23,10 @@
 </div>
 
 <div class="sidebar-scrollable">
+    @if (_loadFailed)
+    {
+        <p class="occupancy-notice occupancy-notice-error order-list-load-failed" role="status">@L["orders.loadFailed"]</p>
+    }
     @if (_filtered.Count == 0)
     {
         <div class="empty-state">

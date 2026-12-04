@@ -86,7 +86,7 @@ public sealed class OrderTypeCatalogLoaderTests
     }
 
     private static OrderTypeCatalogLoader Sut(OrderTypeRegistry registry, FakeOrderTypeRepository repository) =>
-        new(registry, repository, NullLogger<OrderTypeCatalogLoader>.Instance);
+        new(registry, repository, TimeProvider.System, NullLogger<OrderTypeCatalogLoader>.Instance);
 
     [Fact]
     public async Task Startup_Signedin_LoadsTheServersTypes_OverTheDefaults()
