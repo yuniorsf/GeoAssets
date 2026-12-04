@@ -17,7 +17,9 @@ namespace GeoAssets.Provider.Rest.Tests;
 /// local copy back to the last version the server confirmed (read by id or written), else the local one at the time of the
 /// write; a create is withdrawn; then <see cref="IConfirmedFeatureWriter.WriteRejected"/> is raised once. A silo sends only
 /// what its <c>write-access</c> covers (else <see cref="FeatureWriteOutcome.NotAllowed"/>, nothing sent), and its
-/// synchronous Add/Update/Delete run the same confirmed write in the background; its bulk writes stay dropped.
+/// synchronous Add/Update/Delete run the same confirmed write in the background; its bulk writes stay dropped. XD01-548 —
+/// the kernel's synchronous Add/Update/Delete are confirmed the same way (an instance <c>GetById</c> handed out and edited
+/// in place rolls back to the catalog's version), its bulk and catalog writes stay fire-and-forget.
 /// </summary>
 public sealed class RestAssetProviderConfirmedWritesTests
 {
@@ -624,26 +626,215 @@ public sealed class RestAssetProviderConfirmedWritesTests
         provider.GetAssetTypes().Should().HaveCount(types);
     }
 
+    // ── Synchronous writes on the kernel's entry (XD01-548) ───────────────────
+
     [Fact]
-    public async Task TheKernelsSynchronousUpdate_StaysFireAndForget_NoRollbackAndNoReport()
+    public async Task TheKernelsSynchronousUpdate_OfTheInstanceGetByIdHandedOut_EditedInPlace_RollsBackToTheCatalogVersion_AndIsReported()
     {
-        var arrived = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var server = new RoutedRestServer()
+            .OnJson("GET features", new[] { Pole("p1", "Catalog") })
+            .On("PUT features/p1", HttpStatusCode.Forbidden, """{"reason":"Not in your organization."}""");
+        var provider = await server.ConnectAsync(tenantDomain: null);
+        var rejected = RejectionOf(provider);
+        var log = new FeatureEventLog(provider);
+        var held = provider.AsSync().GetById("p1")!;
+        held.Properties.Name = "Edited";
+        held.Properties.CustomAttributes["status"] = "edited";
+
+        provider.AsSync().Update(held);
+        var e = await rejected.WaitAsync(EventTimeout);
+
+        e.FeatureId.Should().Be("p1");
+        e.Kind.Should().Be(FeatureWriteKind.Update);
+        e.Result.Should().Be(new FeatureWriteResult(FeatureWriteOutcome.Forbidden, 403, "Not in your organization."));
+        Parse(server.Sent.Single(r => string.Equals(r.Key, "PUT features/p1", StringComparison.Ordinal)).Body)!.Properties.Name.Should().Be("Edited");
+        server.Sent.Should().OnlyContain(r => r.TenantDomain == null);
+        server.Keys.Should().NotContain("GET features/write-access").And.NotContain("GET features/p1");
+        var restored = provider.AsSync().GetById("p1")!;
+        restored.Properties.Name.Should().Be("Catalog");
+        restored.Properties.CustomAttributes.Should().NotContainKey("status");
+        log.Events.Should().Equal("updated:p1", "changed", "updated:p1", "changed");
+    }
+
+    [Fact]
+    public async Task TheKernelsSynchronousUpdate_Accepted_IsKept_AndReportsNothing()
+    {
+        var accepted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var server = new RoutedRestServer()
             .OnJson("GET features", new[] { Pole("p1", "Catalog") })
             .On("PUT features/p1", () =>
             {
-                arrived.TrySetResult();
-                return RoutedRestServer.Respond(HttpStatusCode.Forbidden);
+                accepted.TrySetResult();
+                return RoutedRestServer.Respond(HttpStatusCode.OK);
             });
         var provider = await server.ConnectAsync(tenantDomain: null);
         var rejections = RecordRejections(provider);
         var log = new FeatureEventLog(provider);
+        var held = provider.AsSync().GetById("p1")!;
+        held.Properties.Name = "Edited";
 
-        provider.AsSync().Update(Pole("p1", "Edited"));
-        await arrived.Task.WaitAsync(EventTimeout);
+        provider.AsSync().Update(held);
+        await accepted.Task.WaitAsync(EventTimeout);
+        await Task.Delay(200);
 
-        provider.AsSync().GetById("p1")!.Properties.Name.Should().Be("Edited");
+        provider.AsSync().GetById("p1").Should().BeSameAs(held);
+        held.Properties.Name.Should().Be("Edited");
         log.Events.Should().Equal("updated:p1", "changed");
+        rejections.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task TheKernelsSynchronousAdd_Refused_IsWithdrawn_AndReported()
+    {
+        var server = new RoutedRestServer().On("POST features", HttpStatusCode.Conflict,
+            """{"type":"about:blank","title":"Conflict","detail":"A feature with this id exists."}""");
+        var provider = await server.ConnectAsync(tenantDomain: null);
+        var rejected = RejectionOf(provider);
+        var log = new FeatureEventLog(provider);
+
+        provider.AsSync().Add(Pole("n1", "New pole", scopeId: null));
+        var e = await rejected.WaitAsync(EventTimeout);
+
+        e.Kind.Should().Be(FeatureWriteKind.Add);
+        e.Result.Should().Be(new FeatureWriteResult(FeatureWriteOutcome.Rejected, 409, "A feature with this id exists."));
+        provider.AsSync().GetById("n1").Should().BeNull();
+        provider.GetAll().Should().BeEmpty();
+        log.Events.Should().Equal("added:n1", "changed", "deleted:n1", "changed");
+    }
+
+    [Fact]
+    public async Task TheKernelsSynchronousAdd_Accepted_IsKept()
+    {
+        var accepted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var server = new RoutedRestServer().On("POST features", () =>
+        {
+            accepted.TrySetResult();
+            return RoutedRestServer.Respond(HttpStatusCode.Created);
+        });
+        var provider = await server.ConnectAsync(tenantDomain: null);
+        var rejections = RecordRejections(provider);
+        var pole = Pole("n1", "New pole", scopeId: null);
+
+        provider.AsSync().Add(pole);
+        await accepted.Task.WaitAsync(EventTimeout);
+        await Task.Delay(200);
+
+        provider.AsSync().GetById("n1").Should().BeSameAs(pole);
+        rejections.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task TheKernelsSynchronousDelete_Refused_PutsTheCatalogCopyBack_AndIsReported()
+    {
+        var server = new RoutedRestServer()
+            .OnJson("GET features", new[] { Pole("p1", "Catalog") })
+            .On("DELETE features/p1", HttpStatusCode.InternalServerError);
+        var provider = await server.ConnectAsync(tenantDomain: null);
+        var rejected = RejectionOf(provider);
+        var log = new FeatureEventLog(provider);
+
+        provider.AsSync().Delete("p1");
+        var e = await rejected.WaitAsync(EventTimeout);
+
+        e.Kind.Should().Be(FeatureWriteKind.Delete);
+        e.Result.Should().Be(new FeatureWriteResult(FeatureWriteOutcome.Failed, 500, null));
+        provider.AsSync().GetById("p1")!.Properties.Name.Should().Be("Catalog");
+        log.Events.Should().Equal("deleted:p1", "changed", "updated:p1", "changed");
+    }
+
+    [Fact]
+    public async Task TheKernelsDelete_OfAFeatureItDoesntHold_Refused_RaisesNoFeatureEvent_ButIsReported()
+    {
+        var server = new RoutedRestServer().On("DELETE features/x1", HttpStatusCode.NotFound);
+        var provider = await server.ConnectAsync(tenantDomain: null);
+        var rejected = RejectionOf(provider);
+        var log = new FeatureEventLog(provider);
+
+        provider.AsSync().Delete("x1");
+        var e = await rejected.WaitAsync(EventTimeout);
+
+        e.Result.Outcome.Should().Be(FeatureWriteOutcome.NotFound);
+        server.Keys.Should().NotContain("GET features/x1", "only a silo reads a feature it doesn't hold before deleting it");
+        log.Events.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task TheKernelsDelete_OfAFeatureReadById_AnnouncesIt_AndARefusalPutsItBack()
+    {
+        var server = new RoutedRestServer()
+            .OnJson("GET features/t1", Pole("t1", "Since the load"))
+            .On("DELETE features/t1", HttpStatusCode.Forbidden);
+        var provider = await server.ConnectAsync(tenantDomain: null);
+        await provider.GetByIdAsync("t1");
+        var log = new FeatureEventLog(provider);
+
+        var result = await provider.DeleteAsync("t1");
+
+        result.Outcome.Should().Be(FeatureWriteOutcome.Forbidden);
+        provider.AsSync().GetById("t1")!.Properties.Name.Should().Be("Since the load");
+        log.Events.Should().Equal("deleted:t1", "changed", "updated:t1", "changed");
+    }
+
+    [Fact]
+    public async Task TheKernelsSynchronousUpdate_InFlight_IsNotTakenForTheConfirmedVersion_ByAReadByIdMeanwhile()
+    {
+        var release = new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var sent = 0;
+        var server = new RoutedRestServer()
+            .OnJson("GET features", new[] { Pole("p1", "Catalog") })
+            .On("PUT features/p1", (_, _) => Interlocked.Increment(ref sent) == 1
+                ? release.Task
+                : Task.FromResult(RoutedRestServer.Respond(HttpStatusCode.Forbidden)));
+        var provider = await server.ConnectAsync(tenantDomain: null);
+        var first = provider.UpdateAsync(Pole("p1", "First", scopeId: null));
+        provider.AsSync().GetById("p1")!.Properties.Name.Should().Be("First");
+        release.SetResult(RoutedRestServer.Respond(HttpStatusCode.ServiceUnavailable));
+        (await first).Outcome.Should().Be(FeatureWriteOutcome.Failed);
+
+        var second = await provider.UpdateAsync(Pole("p1", "Second", scopeId: null));
+
+        second.Outcome.Should().Be(FeatureWriteOutcome.Forbidden);
+        provider.AsSync().GetById("p1")!.Properties.Name.Should().Be("Catalog");
+    }
+
+    [Fact]
+    public async Task TheKernelsBulkLoad_ReplacesTheConfirmedVersions_ARefusedUpdateRollsBackToTheLoadedOne()
+    {
+        var server = new RoutedRestServer()
+            .OnJson("GET features", new[] { Pole("p1", "Catalog") })
+            .On("PUT features/p1", HttpStatusCode.Forbidden);
+        var provider = await server.ConnectAsync(tenantDomain: null);
+        provider.AsSync().GetById("p1");
+        provider.LoadAll([Pole("p1", "Loaded", scopeId: null)]);
+        var held = provider.AsSync().GetById("p1")!;
+        held.Properties.Name = "Edited";
+
+        var result = await provider.UpdateAsync(held);
+
+        result.Outcome.Should().Be(FeatureWriteOutcome.Forbidden);
+        provider.AsSync().GetById("p1")!.Properties.Name.Should().Be("Loaded");
+    }
+
+    [Fact]
+    public async Task TheKernelsBulkAndCatalogWrites_StayFireAndForget()
+    {
+        var server = new RoutedRestServer();
+        var provider = await server.ConnectAsync(tenantDomain: null);
+        var rejections = RecordRejections(provider);
+        var pole = Pole("p1", "Pole 1", scopeId: null);
+        var connect = server.Sent.Count;
+
+        provider.AddRange([pole]);
+        provider.LoadAll([pole]);
+        provider.AddAssetType(new AssetType { Name = "x" });
+        provider.AddLayer(new Layer { Name = "l" });
+        provider.AddLayerRule(new LayerRule { AssetTypeId = AssetType.Point.Id, LayerId = Guid.NewGuid() });
+        provider.Clear();
+
+        await WaitUntilAsync(() => server.Sent.Count - connect == 6);
+        server.Keys.Skip(connect).Should().BeEquivalentTo(
+            "POST features/bulk", "POST features/load", "POST asset-types", "POST layers", "POST layer-rules", "DELETE features");
+        provider.GetAll().Should().BeEmpty("the unrouted answers (404) roll nothing back");
         rejections.Should().BeEmpty();
     }
 
@@ -655,4 +846,21 @@ public sealed class RestAssetProviderConfirmedWritesTests
             FeatureWriteKind.Delete => writer.DeleteAsync(feature.Id),
             _ => throw new ArgumentOutOfRangeException(nameof(kind)),
         };
+
+    private static Task<FeatureWriteRejectedEventArgs> RejectionOf(IConfirmedFeatureWriter writer)
+    {
+        var rejected = new TaskCompletionSource<FeatureWriteRejectedEventArgs>(TaskCreationOptions.RunContinuationsAsynchronously);
+        writer.WriteRejected += (_, e) => rejected.TrySetResult(e);
+        return rejected.Task;
+    }
+
+    private static async Task WaitUntilAsync(Func<bool> condition)
+    {
+        var waited = System.Diagnostics.Stopwatch.StartNew();
+        while (!condition())
+        {
+            if (waited.Elapsed > EventTimeout) throw new TimeoutException("The condition did not hold in time.");
+            await Task.Delay(25);
+        }
+    }
 }

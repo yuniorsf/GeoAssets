@@ -35,6 +35,11 @@ namespace GeoAssets.Provider.Rest;
 /// (<see cref="IConfirmedFeatureWriter"/>), and a feature is read whole by id (<see cref="IRemoteFeatureReader"/>). Every
 /// other write — bulk adds, loads, clears, asset types, layers, layer rules — it still drops, sending nothing, and it never
 /// declares <see cref="ProviderRenderCapabilities.VectorImport"/>.
+///
+/// <b>The kernel's entry</b> keeps every capability and write, and never asks for <c>write-access</c> (a silo's route);
+/// since XD01-548 its synchronous single-feature writes (<see cref="Add"/>, <see cref="Update"/>, <see cref="Delete"/>) are
+/// the same confirmed writes as a silo's — a refused or unsent one rolled back and reported through
+/// <see cref="WriteRejected"/> — while its bulk, catalog and styling writes stay fire-and-forget.
 /// </summary>
 public sealed partial class RestAssetProvider : IAssetProvider, ISyncProvider, IProviderCapabilities, IRemoteAssetProvider,
     IConfirmedFeatureWriter, IRemoteFeatureReader, ISiloWriteAccessSource, IDisposable
@@ -142,7 +147,7 @@ public sealed partial class RestAssetProvider : IAssetProvider, ISyncProvider, I
 
     // ── Reads — served from local cache ───────────────────────────────────
 
-    public GeoFeature?                              GetById(string id)                              => Local(id);
+    public GeoFeature?                              GetById(string id)                              => Held(id);
     public IReadOnlyList<GeoFeature>                GetAll()                                        => _cache.GetAll();
     public IReadOnlyList<GeoFeature>                GetByAssetType(string assetTypeId)             => _cache.GetByAssetType(assetTypeId);
     public IReadOnlyList<GeoFeature>                Search(string query)                            => _cache.Search(query);
@@ -326,54 +331,39 @@ public sealed partial class RestAssetProvider : IAssetProvider, ISyncProvider, I
     public IReadOnlyList<Layer>                     GetLayers()                                     => _cache.GetLayers();
     public IReadOnlyList<LayerRule>                 GetLayerRules(Guid assetTypeId)                 => _cache.GetLayerRules(assetTypeId);
 
-    // ── Writes — cache-first + fire-and-forget HTTP sync (a silo's entry: confirmed single-feature writes only, XD01-494) ──
+    // ── Writes — single-feature writes confirmed (XD01-494; the kernel's too since XD01-548), the others cache-first and
+    //    fire-and-forget (a silo's entry drops them) ──
 
     public void Add(GeoFeature feature)
     {
         ArgumentNullException.ThrowIfNull(feature);
-        if (IsSilo)
-        {
-            if (MayWrite(FeatureWriteKind.Add, feature)) _ = AddAsync(feature);
-            return;
-        }
-        _cache.Add(feature);
-        _ = _http.PostAsJsonAsync("features", feature, _opts);
+        if (MayWrite(FeatureWriteKind.Add, feature)) _ = AddAsync(feature);
     }
 
     public void Update(GeoFeature feature)
     {
         ArgumentNullException.ThrowIfNull(feature);
-        if (IsSilo)
-        {
-            if (MayWrite(FeatureWriteKind.Update, feature)) _ = UpdateAsync(feature);
-            return;
-        }
-        _cache.Update(feature);
-        _ = _http.PutAsJsonAsync($"features/{feature.Id}", feature, _opts);
+        if (MayWrite(FeatureWriteKind.Update, feature)) _ = UpdateAsync(feature);
     }
 
     public void AddRange(IEnumerable<GeoFeature> features)
     {
         if (IsSilo) return;
         var list = features.ToList();
+        Forget(list.Select(f => f.Id));
         _cache.AddRange(list);
         _ = _http.PostAsJsonAsync("features/bulk", list, _opts);
     }
 
     public void Delete(string id)
     {
-        if (IsSilo)
-        {
-            if (MayWrite(FeatureWriteKind.Delete, Local(id))) _ = DeleteAsync(id);
-            return;
-        }
-        _cache.Delete(id);
-        _ = _http.DeleteAsync(new Uri($"features/{id}", UriKind.RelativeOrAbsolute));
+        if (MayWrite(FeatureWriteKind.Delete, Local(id))) _ = DeleteAsync(id);
     }
 
     public void Clear()
     {
         if (IsSilo) return;
+        ForgetAll();
         _cache.Clear();
         _ = _http.DeleteAsync(new Uri("features", UriKind.RelativeOrAbsolute));
     }
@@ -382,6 +372,7 @@ public sealed partial class RestAssetProvider : IAssetProvider, ISyncProvider, I
     {
         ArgumentNullException.ThrowIfNull(features);
         if (IsSilo) return;
+        ForgetAll();
         _cache.LoadAll(features);
         _ = _http.PostAsJsonAsync("features/load", _cache.GetAll(), _opts);
     }
