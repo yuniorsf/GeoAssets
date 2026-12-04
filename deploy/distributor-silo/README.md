@@ -239,8 +239,18 @@ only the batches addressed to it, as the owning organization, and answers `…mu
 on the shared topic, where NeutralOperator.Server's approval saga reads them. A pole that is not the company's is not
 found and the batch is rejected, exactly as on the shared kernel.
 
-- **The broker.** Set `WORKFLOW_OUTBOX_TRANSPORT=Kafka` (or `ServiceBus`) in `<company>.env`, and the connection in a
-  git-ignored `deploy/distributor-silo/<company>.broker.env` — the same broker NeutralOperator.Server uses:
+- **The broker.** Set `WORKFLOW_OUTBOX_TRANSPORT=ServiceBus` (or `Kafka`) in `<company>.env`, and the connection in a
+  git-ignored `deploy/distributor-silo/<company>.broker.env`. It must be the same broker NeutralOperator.Server uses. The
+  local stack's broker is `deploy/broker`'s Service Bus Emulator (XD01-551), and `broker.env.example` holds its values,
+  with this silo's own subscriptions `silo-<company>-ledger` and `silo-<company>-apply` (declared in
+  `deploy/broker/Config.json` for coelba, cemar and cepisa; another company needs them added there first):
+
+  ```bash
+  sed 's/<company>/coelba/g' deploy/distributor-silo/broker.env.example > deploy/distributor-silo/coelba.broker.env
+  docker compose -f deploy/distributor-silo/docker-compose.yaml --env-file deploy/distributor-silo/coelba.env up -d
+  ```
+
+  Kafka instead, or the general shape:
 
   ```bash
   # Kafka: the silo's replies go to the topic NeutralOperator.Server reads, and it reads the topic NeutralOperator.Server

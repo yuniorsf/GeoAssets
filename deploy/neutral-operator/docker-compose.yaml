@@ -1,7 +1,8 @@
 # GeoAssets.NeutralOperator.Server (XD01-382, ADR-001 Phase 7) next to the kernel stack of deploy/server.
 # Part of the "geoassets" Compose project (started on its own or through deploy/docker-compose.yaml): it shares the
-# project's network, geoassets_default, with deploy/server — start that first when running this file on its own — and
-# uses its Postgres container with a database of its own, geoassets_neutral_operator. See README.md.
+# project's network, geoassets_default, with deploy/server and deploy/broker — start those first when running this file on
+# its own — and uses deploy/server's Postgres container with a database of its own, geoassets_neutral_operator. Since
+# XD01-551 it is the local stack's NeutralOperator host (the gateway's default destination). See README.md.
 name: geoassets
 
 services:
@@ -51,8 +52,9 @@ services:
       # silo's ledger through it. Used only for the silos listed as ServiceOrders__SiloSources__<n>__TenantDomain /
       # __OrganizationId in .env (README "Orders on distributor-silo features").
       GeoCoreServer__GatewayBaseUrl: ${GEOCORE_GATEWAY_BASE_URL:-http://gateway:8080}
-      # GeoAssets.ServiceCaller client credentials (XD01-299). Empty/false locally: the kernel's machine-to-machine routes
-      # answer 401, the vertical-registration check stays Degraded — /healthz is still 200, /readyz 503.
+      # GeoAssets.ServiceCaller client credentials (XD01-299), in .env (README "Service-caller credentials"). Without them the
+      # kernel's machine-to-machine routes answer 401: the vertical-registration check stays Degraded (/healthz still 200,
+      # /readyz 503), target reservations answer 503 and silo orders cannot be created.
       ServiceAuth__Enabled: ${SERVICE_AUTH_ENABLED:-false}
       # The CIAM instance tokens are asked from (XD01-452); empty = AzureAdCiam__Instance. Never login.microsoftonline.com:
       # the kernel accepts only its CIAM instance's issuer.
@@ -61,7 +63,17 @@ services:
       ServiceAuth__ClientId: ${SERVICE_AUTH_CLIENT_ID:-}
       ServiceAuth__ClientSecret: ${SERVICE_AUTH_CLIENT_SECRET:-}
       ServiceAuth__Scope: ${SERVICE_AUTH_SCOPE:-api://geoassets-server/.default}
-      Workflow__Outbox__Transport: ${WORKFLOW_OUTBOX_TRANSPORT:-None}
+      # XD01-551: the workflow broker, deploy/broker's Service Bus Emulator (start it first, or run the whole stack from
+      # deploy/docker-compose.yaml). Approvals stage their asset mutation batch on it for the kernel or the order's silo, and
+      # the saga reads their answers on the subscriptions of deploy/broker/Config.json. None: no broker — approvals stay
+      # awaiting apply and time out (README "The approval saga").
+      Workflow__Outbox__Transport: ${WORKFLOW_OUTBOX_TRANSPORT:-ServiceBus}
+      WorkflowServiceBus__ConnectionString: ${WORKFLOW_SERVICEBUS_CONNECTION_STRING:-Endpoint=sb://servicebus-emulator;SharedAccessKeyName=RootManageSharedAccessKey;SharedAccessKey=SAS_KEY_VALUE;UseDevelopmentEmulator=true;}
+      WorkflowServiceBus__TopicName: ${WORKFLOW_SERVICEBUS_TOPIC:-geoassets.workflow}
+      WorkflowServiceBusConsumer__ConnectionString: ${WORKFLOW_SERVICEBUS_CONNECTION_STRING:-Endpoint=sb://servicebus-emulator;SharedAccessKeyName=RootManageSharedAccessKey;SharedAccessKey=SAS_KEY_VALUE;UseDevelopmentEmulator=true;}
+      WorkflowServiceBusConsumer__TopicName: ${WORKFLOW_SERVICEBUS_TOPIC:-geoassets.workflow}
+      WorkflowServiceBusConsumer__Consumers__OccupancyApplySagaApplied__SubscriptionName: neutral-operator-applied
+      WorkflowServiceBusConsumer__Consumers__OccupancyApplySagaRejected__SubscriptionName: neutral-operator-rejected
     depends_on:
       neutral-operator-db:
         condition: service_completed_successfully

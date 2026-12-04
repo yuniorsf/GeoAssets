@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Implemented (2026-12-02; accepted 2026-12-02). Epic **XD01-517** (label `adr-003`) and its children XD01-514 (this ADR) and XD01-518 … XD01-522 are merged into `develop` (PRs #249 … #253) and Done; see the *As built* notes under D2, D3 and D5. Not yet run: the end-to-end check in the running app, which needs ServiceCaller credentials, XD01-518's organization registration and a broker on NeutralOperator.Server and the silos. |
+| **Status** | Implemented (2026-12-02; accepted 2026-12-02). Epic **XD01-517** (label `adr-003`) and its children XD01-514 (this ADR) and XD01-518 … XD01-522 are merged into `develop` (PRs #249 … #253) and Done; see the *As built* notes under D2, D3 and D5. End-to-end check in the running app (XD01-551, 2026-12-03, `docs/security/XD01-551-silo-orders-end-to-end.md`): all six steps pass — a silo order reserved and released on the silo's ledger, its approval applied by the silo alone and drawn on its tiles after `{v}`, a rejected batch compensated, and a kernel order approved on the kernel — after XD01-561 and XD01-566 fixed the caller organization and pole roles on NeutralOperator.Server. |
 | **Scope** | `core/GeoAssets.Workflow` (targets, ledger), `workflow/GeoAssets.Workflow.{EFCore,Rest,Hosting}`, `apps/GeoAssets.Server` (ledger, mutation apply, silo provisioning), `apps/GeoAssets.NeutralOperator.Server` + `verticals/NeutralOperator`, `apps/GeoAssets.Shared` / `apps/GeoAssets.Web` (selection, create form), `deploy/distributor-silo`, `deploy/server` |
 | **Extends** | [ADR-001](ADR-001-server-domain-decoupling.md) §3.4 (global target ledger), [ADR-002](ADR-002-provider-plugins-and-hybrid-lod-gis.md) D6 *As built — distributor silos* |
 | **Supersedes** | — |

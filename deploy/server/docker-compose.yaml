@@ -1,5 +1,6 @@
-# The kernel stack. Part of the "geoassets" Compose project: started on its own or, with deploy/neutral-operator and
-# deploy/web, through deploy/docker-compose.yaml — every service shares the project's network, geoassets_default.
+# The kernel stack. Part of the "geoassets" Compose project: started on its own or, with deploy/broker, deploy/neutral-operator
+# and deploy/web, through deploy/docker-compose.yaml — every service shares the project's network, geoassets_default. On its
+# own, start deploy/broker first (the kernel's workflow broker, XD01-551), or set WORKFLOW_OUTBOX_TRANSPORT=None in .env.
 name: geoassets
 
 services:
@@ -49,13 +50,24 @@ services:
       # GEOASSETS_TELEMETRY_EXPORT=true (e.g. `GEOASSETS_TELEMETRY_EXPORT=true docker compose up -d`).
       Observability__ExportEnabled: ${GEOASSETS_TELEMETRY_EXPORT:-false}
       ConnectionStrings__GeoAssets: Host=postgres;Port=5432;Database=geoassets;Username=postgres;Password=${POSTGRES_PASSWORD}
-      # XD01-384: appsettings.json no longer lists 'neutral-operator' (the cut-over to GeoAssets.NeutralOperator.Server), but
-      # this local stack keeps the kernel hosting it: it has no GeoAssets.ServiceCaller credentials (NeutralOperator.Server's
-      # registration would stay Degraded) and no broker (its approval saga needs one). Switch to NeutralOperator.Server with
-      # KERNEL_NEUTRAL_OPERATOR_MODULE= (blank) and NEUTRAL_OPERATOR_DESTINATION=http://neutral-operator:8080 in .env, then
-      # start deploy/neutral-operator — see deploy/neutral-operator/README.md. Index 1, right after appsettings.json's only
-      # entry ('postgres-spatial', XD01-385); the module list reader skips a blank entry.
-      GeoAssets__Modules__1: ${KERNEL_NEUTRAL_OPERATOR_MODULE-neutral-operator}
+      # XD01-551: the NeutralOperator vertical runs in deploy/neutral-operator's GeoAssets.NeutralOperator.Server (the gateway's
+      # NEUTRAL_OPERATOR_DESTINATION below), so the kernel hosts no module beyond appsettings.json's 'postgres-spatial'. The
+      # rollback mode (README.md "NeutralOperator: NeutralOperator.Server or the kernel") lists it again with
+      # KERNEL_NEUTRAL_OPERATOR_MODULE=neutral-operator — together with NEUTRAL_OPERATOR_DESTINATION=http://server:8080 and
+      # WORKFLOW_OUTBOX_TRANSPORT=None, since the module's saga consumers have no subscription of their own here. Index 1,
+      # right after 'postgres-spatial' (XD01-385); the module list reader skips a blank entry.
+      GeoAssets__Modules__1: ${KERNEL_NEUTRAL_OPERATOR_MODULE:-}
+      # XD01-551: the workflow broker, deploy/broker's Service Bus Emulator (README.md "The workflow broker"). The kernel
+      # applies the asset mutation batches addressed to its catalog ("default") and releases a closed order's targets on
+      # OrderStateChangedV1, each consumer on a subscription of its own in deploy/broker/Config.json. None: no broker — the
+      # outbox keeps what it stages, and NeutralOperator.Server's approvals of kernel orders wait until they time out.
+      Workflow__Outbox__Transport: ${WORKFLOW_OUTBOX_TRANSPORT:-ServiceBus}
+      WorkflowServiceBus__ConnectionString: ${WORKFLOW_SERVICEBUS_CONNECTION_STRING:-Endpoint=sb://servicebus-emulator;SharedAccessKeyName=RootManageSharedAccessKey;SharedAccessKey=SAS_KEY_VALUE;UseDevelopmentEmulator=true;}
+      WorkflowServiceBus__TopicName: ${WORKFLOW_SERVICEBUS_TOPIC:-geoassets.workflow}
+      WorkflowServiceBusConsumer__ConnectionString: ${WORKFLOW_SERVICEBUS_CONNECTION_STRING:-Endpoint=sb://servicebus-emulator;SharedAccessKeyName=RootManageSharedAccessKey;SharedAccessKey=SAS_KEY_VALUE;UseDevelopmentEmulator=true;}
+      WorkflowServiceBusConsumer__TopicName: ${WORKFLOW_SERVICEBUS_TOPIC:-geoassets.workflow}
+      WorkflowServiceBusConsumer__SubscriptionName: kernel-ledger
+      WorkflowServiceBusConsumer__Consumers__AssetMutationApply__SubscriptionName: kernel-apply
     depends_on:
       postgres:
         condition: service_healthy
@@ -93,9 +105,10 @@ services:
       # GEOASSETS_TELEMETRY_EXPORT=true (e.g. `GEOASSETS_TELEMETRY_EXPORT=true docker compose up -d`).
       Observability__ExportEnabled: ${GEOASSETS_TELEMETRY_EXPORT:-false}
       Destinations__GeoAssets__Shared: http://server:8080
-      # The kernel while it hosts the module (the default here, see the server service); http://neutral-operator:8080 for
-      # deploy/neutral-operator's GeoAssets.NeutralOperator.Server (same network, geoassets_default).
-      Destinations__NeutralOperator__Shared: ${NEUTRAL_OPERATOR_DESTINATION:-http://server:8080}
+      # deploy/neutral-operator's GeoAssets.NeutralOperator.Server (same network, geoassets_default; XD01-551). Its routes
+      # answer 502 while it is not running — e.g. when this file is started on its own. http://server:8080 in the rollback
+      # mode, when the kernel hosts the module (see the server service).
+      Destinations__NeutralOperator__Shared: ${NEUTRAL_OPERATOR_DESTINATION:-http://neutral-operator:8080}
       # /api/ip-billing/** → the ipbilling-server service below (XD01-536).
       Destinations__IpBilling__Shared: ${IPBILLING_DESTINATION:-http://ipbilling-server:8080}
       # Not part of this stack: requests under this prefix answer 502 until such a host runs at this address.

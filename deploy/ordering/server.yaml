@@ -1,0 +1,8 @@
+# Start-up order for deploy/server when the whole stack runs through deploy/docker-compose.yaml (see neutral-operator.yaml):
+# the kernel publishes to and consumes from deploy/broker's Service Bus Emulator (XD01-551), so it starts once the emulator
+# reports healthy.
+services:
+  server:
+    depends_on:
+      servicebus-ready:
+        condition: service_completed_successfully

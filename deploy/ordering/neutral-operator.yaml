@@ -9,3 +9,6 @@ services:
     depends_on:
       server:
         condition: service_healthy
+      # XD01-551: its approval saga runs over deploy/broker's Service Bus Emulator.
+      servicebus-ready:
+        condition: service_completed_successfully

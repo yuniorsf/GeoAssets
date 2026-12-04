@@ -31,15 +31,16 @@ docker compose up --build
 ```
 
 The stack is part of the Compose project **`geoassets`** (`name: geoassets` in `docker-compose.yaml`), on its network
-`geoassets_default`; `deploy/neutral-operator` and `deploy/web` declare the same project. To run all of them as one, from
-the repo root:
+`geoassets_default`; `deploy/broker`, `deploy/neutral-operator` and `deploy/web` declare the same project. To run all of
+them as one, from the repo root:
 
 ```bash
-docker compose -f deploy/docker-compose.yaml up --build -d   # server + neutral-operator + web (include:)
+docker compose -f deploy/docker-compose.yaml up --build -d   # broker + server + neutral-operator + web (include:)
 docker compose -f deploy/docker-compose.yaml down            # never -v; the data volume is external anyway
 ```
 
-Each included file keeps reading its own `.env` (`deploy/server/.env`, `deploy/neutral-operator/.env`). Starting one file
+Each included file keeps reading its own `.env` (`deploy/broker/.env`, `deploy/server/.env`, `deploy/neutral-operator/.env`).
+Started this way, the kernel waits for the broker to be healthy (`deploy/ordering/server.yaml`). Starting one file
 on its own (`docker compose up` here) works too and lands in the same project: Compose then lists the other files'
 containers as "orphans" — harmless; don't pass `--remove-orphans` unless you mean to stop them. Every published port is
 bound to `127.0.0.1` only: Postgres **5433**, the kernel **8080**, `GeoAssets.IpBilling.Server` **8083**, the gateway
@@ -78,8 +79,45 @@ client IP) with two buckets (XD01-393): API calls (`GATEWAY_RATE_LIMIT_API_TOKEN
 tiles (`GATEWAY_RATE_LIMIT_TILE_TOKENS`, default 1000, refilled 100/s) — see `docs/perf/gateway-rate-limits.md`; the former
 `GATEWAY_RATE_LIMIT_TOKENS` is no longer read. The token's claims key a bucket only once its signature, issuer and lifetime validate
 against the CIAM tenant (XD01-398): set `AzureAdCiam__Instance`/`AzureAdCiam__TenantId` in `.env` (the server reads the
-same two); unset, the gateway only decodes the token and logs a startup warning. Here the kernel keeps hosting the NeutralOperator module (`GeoAssets__Modules__1`) and is
-the gateway's NeutralOperator destination — see `deploy/neutral-operator/README.md` to switch to `NeutralOperator.Server`.
+same two); unset, the gateway only decodes the token and logs a startup warning. The gateway's NeutralOperator destination
+is `deploy/neutral-operator`'s `GeoAssets.NeutralOperator.Server` (`NEUTRAL_OPERATOR_DESTINATION`, default
+`http://neutral-operator:8080`; XD01-551), so `/api/v/neutral-operator/**` answers 502 while that stack is not running —
+see [NeutralOperator: NeutralOperator.Server or the kernel](#neutraloperator-neutraloperatorserver-or-the-kernel-xd01-551).
+
+## The workflow broker (XD01-551)
+
+The kernel publishes its outbox to `deploy/broker`'s Azure Service Bus Emulator and consumes from it
+(`WORKFLOW_OUTBOX_TRANSPORT`, default `ServiceBus`; topic `geoassets.workflow`). It has two consumers, each on its own
+subscription: the asset mutation apply consumer (`kernel-apply`) applies the batches addressed to its catalog, `default`,
+which NeutralOperator.Server's approvals of kernel orders stage. The target ledger (`kernel-ledger`) releases a closed
+order's targets on `OrderStateChangedV1`. Start the broker before this file when you run it on its own
+(`docker compose -f deploy/broker/docker-compose.yaml up -d`, see `deploy/broker/README.md`), or set
+`WORKFLOW_OUTBOX_TRANSPORT=None` in `.env`. With `None` the outbox keeps what it stages, and approvals of kernel orders
+time out.
+
+## NeutralOperator: NeutralOperator.Server or the kernel (XD01-551)
+
+By default the vertical runs in `GeoAssets.NeutralOperator.Server` (`deploy/neutral-operator`): the kernel hosts no module
+beyond `postgres-spatial`, and the gateway sends `/api/v/neutral-operator/**` there. That host needs `GeoAssets.ServiceCaller`
+credentials and the broker; see its README. It is the only mode that takes orders on a distributor silo's features (ADR-003).
+
+An order on the kernel's own features by a member of an organization (a CIAM token carries no organization claim) needs
+the kernel to take the caller's membership as its data scope: `GeoAssets__Tenancy__OrganizationFromMembership=true` in
+`.env`, as the silos set it. Off (the default), such a caller sees only the shared kernel features, so a map selection
+of their organization's poles finds nothing. On, organization users can no longer edit shared features and their new
+features are organization-owned (`apps/GeoAssets.Server/appsettings.json`, XD01-471).
+
+The rollback mode has the kernel host the module in process, as before XD01-551. Set these in `.env`, then recreate
+`server` and `gateway`:
+
+```bash
+KERNEL_NEUTRAL_OPERATOR_MODULE=neutral-operator
+NEUTRAL_OPERATOR_DESTINATION=http://server:8080
+WORKFLOW_OUTBOX_TRANSPORT=None     # the module's saga consumers have no subscription of their own in deploy/broker
+```
+
+In that mode silo orders answer `422 orders.source-unsupported`. Orders either host created stay in that host's database:
+`deploy/neutral-operator/README.md` "Moving the kernel's NeutralOperator orders".
 
 The kernel's default `GeoAssets:Modules` is `[ "postgres-spatial" ]` (XD01-385); an unknown module id — such as the retired
 `ip-billing-bridge` — fails the startup with the list of known ids, so remove it from any older configuration. The município
@@ -328,7 +366,7 @@ dotnet ef database update \
   --connection "Host=localhost;Port=5433;Database=geoassets;Username=postgres;Password=<POSTGRES_PASSWORD from .env>"
 ```
 
-With the `neutral-operator` module enabled (this stack's default, `GeoAssets__Modules__1=neutral-operator`), also apply `NeutralOperatorDbContext` (XD01-380: pole
+With the `neutral-operator` module enabled (the rollback mode, `KERNEL_NEUTRAL_OPERATOR_MODULE=neutral-operator`), also apply `NeutralOperatorDbContext` (XD01-380: pole
 occupancies and occupancy change sets, schema `neutral_operator`) — **after** `ServiceOrderDbContext`,
 whose tables its baseline adopts:
 
