@@ -2,8 +2,8 @@
 
 One script brings up a local Kubernetes cluster with the COELBA pilot's five releases — the shared kernel, the COELBA
 silo (a second kernel on a node pool of its own), the gateway, the Web client and NeutralOperator.Server — on Postgres and
-the Service Bus emulator inside the cluster, with a small sample dataset. XD01-554 (migration Jobs) and XD01-555
-(observability) build on it.
+the Service Bus emulator inside the cluster, with a small sample dataset. The releases migrate their databases with their
+own pre-install/pre-upgrade Jobs (XD01-554); XD01-555 (observability) builds on it.
 
 ```bash
 deploy/helm/kind/up.sh                                   # create or reuse everything, install, check
@@ -25,7 +25,7 @@ memory for the cluster; stop the local Compose stacks first (they hold port 8081
    30080 is published as `127.0.0.1:8081`, a worker labelled `geoassets.io/tier=shared` and COELBA's silo worker,
    labelled `geoassets.io/silo=coelba` **and tainted** `geoassets.io/silo=coelba:NoSchedule` — the labels and taint of
    `deploy/terraform/azure`'s shared and silo AKS pools. A cluster created earlier is relabelled and retainted in place.
-4. The images, built from this checkout and pushed as `localhost:5001/geoassets/{server,gateway,web,neutral-operator,db-tools}:<tag>`
+4. The images, built from this checkout and pushed as `localhost:5001/geoassets/{server,gateway,web,neutral-operator,migrations}:<tag>`
    (tag = short commit, `-dirty` with uncommitted changes; the kernel without the GDAL plugin unless `--with-gdal`). The
    amd64-only Postgres+PostGIS and SQL Server images are pulled for `linux/amd64` and loaded into the shared node
    (emulated on Apple Silicon, like Docker Desktop does).
@@ -33,17 +33,21 @@ memory for the cluster; stop the local Compose stacks first (they hold port 8081
    emulator), `traefik` (the ingress controller, chart `traefik/traefik` pinned, [`traefik-values.yaml`](traefik-values.yaml)).
 6. [`deps/postgres.yaml`](deps/postgres.yaml) and [`deps/servicebus.yaml`](deps/servicebus.yaml) (Service Bus emulator +
    SQL Server, `deploy/broker/Config.json` mounted as is: the kernel's, NeutralOperator's and every silo's subscriptions).
-7. The databases: [`deps/db-bootstrap-job.yaml`](deps/db-bootstrap-job.yaml) runs the test stack's tools image
-   (`deploy/test/tools.Dockerfile`) with `deploy/test/db/bootstrap.sh migrate` and `seed` — every EF Core chain the hosts
-   don't apply themselves, then a few poles, the COELBA organization (`c1000000-0000-4000-8000-000000000526`) and test
-   memberships. A stopgap until XD01-554's migration Jobs.
+7. The databases are left to the releases: no bootstrap step (XD01-553's stopgap Job and ConfigMap are deleted from a
+   cluster that still has them). Postgres starts with an empty `geoassets` database; EF Core creates the others.
 8. Secrets: Postgres and SQL Server passwords generated with `openssl rand` (kept across re-runs, read back from the
    cluster); `kernel-secrets`, `silo-coelba-secrets`, `neutral-operator-secrets` (connection strings, the emulator's
    connection string, the service-caller client secret). Values go from files in a private temp dir straight into
    `kubectl apply --server-side` (no `last-applied-configuration` copy of the data), never onto a command line or into
    the repository.
 9. The releases, each `helm upgrade --install --wait` with [`values/`](values) on top of the chart defaults (the silo:
-   `values-silo-coelba.yaml`, then `values/silo-coelba.yaml`), plus generated values with the CIAM settings read from the
+   `values-silo-coelba.yaml`, then `values/silo-coelba.yaml`). `kernel`, `silo-coelba` and `neutral-operator` first run
+   their migration Jobs (pre-install/pre-upgrade hooks, the `migrations` image of the same tag): every chain of
+   `geoassets`, `geoassets_coelba` and `geoassets_neutral_operator` — see [`../README.md`](../README.md#database-migrations-xd01-554).
+   After `kernel` and `silo-coelba`, the sample data (`deploy/test/db/seed/kernel.sql`, `silo-coelba.sql`, re-runnable)
+   goes in over `psql` in the Postgres pod — a few poles, the COELBA organization (`c1000000-0000-4000-8000-000000000526`)
+   and test memberships — and when it added features the two restart so their catalogs read them. Then the
+   gateway, the Web client and NeutralOperator.Server, with generated values with the CIAM settings read from the
    git-ignored `deploy/server/.env` (kernel API registration, audiences), `deploy/web/.env` (Web SPA, scopes) and
    `deploy/neutral-operator/.env` (its registration, `SERVICE_AUTH_*`) of `--env-root`. The CIAM ids are not secrets,
    but the repository is public: they stay in the temp dir.
@@ -51,7 +55,8 @@ memory for the cluster; stop the local Compose stacks first (they hold port 8081
     `/tiles/style.json` without a token is 401 (kernel) and so is `/silos/coelba.local/tiles/style.json` (the silo,
     through its gateway route), while an unknown silo — and `acme.example.com`, which the gateway no longer lists — is
     the gateway's 404; the CORS preflight from
-    `http://localhost:8081`; every pod in `geoassets` Ready; silo pods on the silo node only and no other pod there.
+    `http://localhost:8081`; every pod in `geoassets` Ready (a migration Job's completed pod excepted); silo pods —
+    the silo's migration pods included — on the silo node only and no other pod there.
 
 ## Addresses
 
@@ -97,8 +102,10 @@ in Brasília.
 ## Troubleshooting
 
 - `up.sh` re-applies `deps/*.yaml`: when their pod template changed (e.g. the node label `geoassets.io/tier`), Postgres
-  is recreated on a new `emptyDir` and the bootstrap Job migrates and seeds it again — memberships added by hand (above)
-  are gone. Change the releases alone with `helm upgrade` when that matters.
+  is recreated on a new `emptyDir`; the releases' migration Jobs migrate it again and the seed refills it — memberships
+  added by hand (above) are gone. Change the releases alone with `helm upgrade` when that matters.
+- A migration Job failed (`helm upgrade` says `pre-upgrade hooks failed`; the previous pods still run):
+  `kubectl --context kind-geoassets -n geoassets logs job/<release>-migrate-<chain>` (e.g. `kernel-migrate-kernel-geoassets`).
 
 - `kubectl --context kind-geoassets -n geoassets get pods -o wide`, `… logs deploy/<release>`.
 - NeutralOperator.Server not Ready: `/readyz` waits for the kernel to accept its registration — check

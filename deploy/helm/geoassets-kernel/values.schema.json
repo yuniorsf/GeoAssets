@@ -341,6 +341,101 @@
         }
       }
     },
+    "migrations": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "image": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "repository": {
+              "type": "string"
+            },
+            "tag": {
+              "type": "string"
+            },
+            "digest": {
+              "type": "string",
+              "pattern": "^(|sha256:[a-f0-9]{64})$"
+            },
+            "pullPolicy": {
+              "enum": [
+                "Always",
+                "IfNotPresent",
+                "Never"
+              ]
+            }
+          }
+        },
+        "chains": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z0-9-]+$"
+          },
+          "uniqueItems": true
+        },
+        "secretKey": {
+          "type": "string"
+        },
+        "commandTimeoutSeconds": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "lockTimeout": {
+          "type": "string",
+          "pattern": "^(|[0-9]+(ms|s|min)?)$"
+        },
+        "allowTableRewrites": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[0-9]{14}_[A-Za-z0-9_]+$"
+          }
+        },
+        "waitSeconds": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "backoffLimit": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "activeDeadlineSeconds": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "ttlSecondsAfterFinished": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "tmpSizeLimit": {
+          "type": "string"
+        },
+        "resources": {
+          "type": "object"
+        },
+        "serviceAccount": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "create": {
+              "type": "boolean"
+            },
+            "name": {
+              "type": "string"
+            },
+            "annotations": {
+              "type": "object"
+            }
+          }
+        }
+      }
+    },
     "broker": {
       "type": "object",
       "additionalProperties": false,

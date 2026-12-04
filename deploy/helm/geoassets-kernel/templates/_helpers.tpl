@@ -114,3 +114,41 @@ geoassets.io/tenant-domain: {{ . }}
 {{- end -}}
 {{- toYaml $constraints -}}
 {{- end -}}
+
+{{/* Database migrations (XD01-554): the hook Jobs' labels — never the Deployment's selector labels, so a migration
+pod is no endpoint of the Service, no PodDisruptionBudget member and outside the release's NetworkPolicy. */}}
+{{- define "geoassets-kernel.migrationsSelectorLabels" -}}
+app.kubernetes.io/name: geoassets-kernel-migrations
+app.kubernetes.io/instance: {{ .Release.Name }}
+{{- end -}}
+
+{{- define "geoassets-kernel.migrationsLabels" -}}
+{{ include "geoassets-kernel.migrationsSelectorLabels" . }}
+app.kubernetes.io/component: migrations
+app.kubernetes.io/part-of: geoassets
+app.kubernetes.io/version: {{ .Chart.AppVersion | quote }}
+app.kubernetes.io/managed-by: {{ .Release.Service }}
+helm.sh/chart: {{ .Chart.Name }}-{{ .Chart.Version }}
+{{- with .Values.silo.tenantDomain }}
+geoassets.io/tenant-domain: {{ . }}
+{{- end }}
+{{- end -}}
+
+{{- define "geoassets-kernel.migrationsServiceAccountName" -}}
+{{- if .Values.migrations.serviceAccount.create -}}
+{{ .Values.migrations.serviceAccount.name | default (printf "%s-migrations" (include "geoassets-kernel.fullname" .) | trunc 63 | trimSuffix "-") }}
+{{- else -}}
+{{ .Values.migrations.serviceAccount.name | default "default" }}
+{{- end -}}
+{{- end -}}
+
+{{/* The migration image: built with the release's app images (deploy/migrations/Dockerfile), the app's tag by default. */}}
+{{- define "geoassets-kernel.migrationsImage" -}}
+{{- $image := .Values.migrations.image -}}
+{{- $repository := required "migrations.image.repository is required (the migration image, deploy/migrations/Dockerfile), or set migrations.enabled: false" $image.repository -}}
+{{- if $image.digest -}}
+{{ $repository }}@{{ $image.digest }}
+{{- else -}}
+{{ $repository }}:{{ required "migrations.image.tag (or migrations.image.digest) is required when image.tag is not set" ($image.tag | default .Values.image.tag) }}
+{{- end -}}
+{{- end -}}

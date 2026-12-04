@@ -21,6 +21,14 @@ helm upgrade --install neutral-operator deploy/helm/geoassets-neutral-operator -
 | `broker.kafka.*` | `WorkflowKafka*` | |
 | `saga.applyTimeout` | `Saga:ApplyTimeout` | |
 | `networkPolicy.from`, `allowAll` | — | the `gateway` release's pods only (`app.kubernetes.io/name` + `instance`); an empty list fails the render unless `allowAll: true` |
+| `migrations.*` | — | the pre-install/pre-upgrade migration Jobs (XD01-554): chains `neutral-operator-service-orders` then `neutral-operator`; `migrations.image.repository` **required** while enabled (tag = `image.tag`); the other settings as in the kernel chart |
+
+## Migrations
+
+The release's pre-install/pre-upgrade Jobs (`templates/migrations.yaml`, XD01-554) apply this host's `ServiceOrderDbContext`
+and then `NeutralOperatorDbContext` before any pod changes — the two `dotnet ef database update` commands of
+`deploy/neutral-operator/README.md`'s manual first-run setup, now on every install and upgrade. A failed Job fails the
+install/upgrade and leaves the previous pods running. See [`../README.md`](../README.md#database-migrations-xd01-554).
 
 ## Secrets
 
@@ -37,7 +45,8 @@ External Secrets Operator. Locally `deploy/helm/kind/up.sh` creates `neutral-ope
 from the git-ignored `deploy/neutral-operator/.env`. In production the connection string's role is neither a superuser
 nor the tables' owner and has `NOBYPASSRLS` (row-level security). The values are read at start: a rotated Secret takes
 effect after `kubectl rollout restart` or through a reloader (e.g. `reloader.stakater.com/auto: "true"` in
-`podAnnotations`).
+`podAnnotations`). The migration Jobs read `migrations.secretKey` of the same Secret (blank = `connectionString`): in
+production a key of its own whose role owns the tables.
 
 ## Service-caller credentials and readiness
 

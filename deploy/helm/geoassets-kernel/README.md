@@ -38,6 +38,13 @@ helm upgrade --install silo-coelba deploy/helm/geoassets-kernel -n geoassets \
 | `networkPolicy.from`, `allowAll` | — | kernel: the `gateway` and `neutral-operator` releases (matched by `app.kubernetes.io/name` + `app.kubernetes.io/instance`); silo: the gateway only. An empty list fails the render unless `allowAll: true` |
 | `networkPolicy.egress.*` | — | egress allow-list, off for the shared kernel, **on for every silo**: DNS, `database.to` (required once on), `broker` (5671/443), `identity` (443, CIAM and Entra), `otlp`, `extra`; every default `ipBlock` excludes `169.254.169.254/32` |
 | `serviceAccount.annotations`, `podLabels` | — | e.g. Azure Workload Identity (`azure.workload.identity/client-id`, `azure.workload.identity/use: "true"`) |
+| `migrations.enabled`, `chains` | — | the pre-install/pre-upgrade migration Jobs (XD01-554), one per chain in order: `kernel-geoassets`, `kernel-identity`, `kernel-service-orders`, `kernel-projects` — the shared kernel's and every silo's database alike |
+| `migrations.image.repository`, `tag` / `digest` | — | the migration image (`deploy/migrations/Dockerfile`); **required** while enabled; the tag defaults to `image.tag` |
+| `migrations.secretKey` | — | the Secret key with the migrations' connection string; blank = `secret.keys.connectionString` (production: a table-owner role's key of its own) |
+| `migrations.commandTimeoutSeconds`, `lockTimeout` | — | 1800 s (0 = none), replacing the connection string's `Command Timeout`; `lock_timeout` 60 s (empty = none) |
+| `migrations.allowTableRewrites` | — | table-rewriting migration ids the guard lets through (only inside the XD01-467 runbook's window); `[]` |
+| `migrations.backoffLimit`, `activeDeadlineSeconds`, `ttlSecondsAfterFinished`, `waitSeconds`, `resources`, `tmpSizeLimit` | — | 0, 3600, 86400, 120 |
+| `migrations.serviceAccount.create`, `name`, `annotations` | — | the Jobs' hook service account `<release>-migrations`; annotations default to `serviceAccount.annotations` |
 
 ### The silo values (`values-silo-coelba.yaml`)
 
@@ -80,6 +87,8 @@ The chart never renders a Secret. `secret.name` names an existing one with these
   (the driver syncs the Secret only while a pod mounts it). External Secrets Operator works the same way without the
   mount.
 - **Locally:** `deploy/helm/kind/up.sh` creates `kernel-secrets` and `silo-coelba-secrets` with generated passwords.
+- **Migrations:** the Jobs read `migrations.secretKey` of the same Secret (blank = `connectionString`): in production a
+  key of its own whose role owns the tables (DDL), so the hosts' role need not.
 - **Database role (production):** the connection string's user is a role of the silo's own server that is neither a
   superuser nor the tables' owner and has `NOBYPASSRLS` — the tables' row-level security policies don't apply to a
   superuser or an owner (`deploy/server/README.md`). The kind test uses `postgres` for brevity.
@@ -97,8 +106,13 @@ seccomp, no service-account token. ASP.NET Core Data Protection keeps its keys i
 for this bearer-token API. A PodDisruptionBudget (`maxUnavailable: 1`) and a spread over nodes keep one replica serving
 during a drain.
 
-Migrations are not run by the chart: the host migrates `GeoAssetsDbContext` itself; the other chains are XD01-554's Jobs
-(the kind test applies them with the test stack's tools image).
+## Migrations
+
+The release's pre-install/pre-upgrade Jobs (`templates/migrations.yaml`, XD01-554) apply the database's four chains in
+order before any pod changes; a failed Job fails the install/upgrade and leaves the previous pods running. A pending
+table-rewriting migration (XD01-467) on a populated `geo_entity` stops the Job with the runbook's name. The host still
+migrates `GeoAssetsDbContext` at startup and finds nothing pending. A silo's Jobs run on its node pool and, under its
+egress allow-list, reach only DNS and its database. See [`../README.md`](../README.md#database-migrations-xd01-554).
 
 ## The kind test
 

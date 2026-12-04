@@ -54,6 +54,42 @@ secretsStoreCsi:
   secretProviderClass: ""
   mountPath: /mnt/secrets-store
 
+# Database migrations (XD01-554): Helm pre-install/pre-upgrade Jobs, one per EF Core chain of this host's database, in
+# the order listed, running the migration image (deploy/migrations/Dockerfile) built with the release's app images. They
+# replace deploy/neutral-operator/README.md's manual first-run setup. A failed Job fails the install/upgrade before any
+# pod changes. See README.md "Database migrations" and the kernel chart's values for each setting.
+migrations:
+  enabled: true
+  image:
+    repository: ""   # required while enabled, e.g. <registry>/geoassets-migrations
+    tag: ""          # blank = image.tag
+    digest: ""
+    pullPolicy: IfNotPresent
+  # This host's ServiceOrderDbContext, then NeutralOperatorDbContext (its baseline refuses to run before the first).
+  chains:
+    - neutral-operator-service-orders
+    - neutral-operator
+  secretKey: ""                 # blank = secret.keys.connectionString
+  commandTimeoutSeconds: 1800   # 0 = no limit
+  lockTimeout: 60s              # empty = wait forever
+  allowTableRewrites: []        # no chain of this database lists a table-rewriting migration
+  waitSeconds: 120
+  backoffLimit: 0
+  activeDeadlineSeconds: 3600
+  ttlSecondsAfterFinished: 86400
+  tmpSizeLimit: 512Mi
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      cpu: "1"
+      memory: 512Mi
+  serviceAccount:
+    create: true
+    name: ""          # blank = <release>-migrations
+    annotations: {}   # blank = serviceAccount.annotations
+
 # The approval saga (XD01-383) needs a broker: with None approvals stay "awaiting apply" and time out.
 broker:
   transport: None

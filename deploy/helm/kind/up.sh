@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # XD01-553: the local kind test of the GeoAssets Helm charts, reproducible end to end — creates (or reuses) the kind
 # cluster "geoassets" and its local image registry, builds and pushes the images, deploys Postgres and the Service Bus
-# emulator inside the cluster, migrates and seeds a small sample dataset, creates the Secrets, installs the five releases
-# (kernel, silo-coelba, gateway, web, neutral-operator) and checks them. Re-running it upgrades in place.
+# emulator inside the cluster, creates the Secrets, installs the five releases (kernel, silo-coelba, gateway, web,
+# neutral-operator) — whose pre-install/pre-upgrade Jobs migrate their databases (XD01-554) — seeds a small sample dataset
+# and checks them. Re-running it upgrades in place.
 #
 #   deploy/helm/kind/up.sh [--no-build] [--tag <tag>] [--env-root <dir>] [--with-gdal] [--skip-checks]
 #
@@ -180,7 +181,7 @@ shared_node="$(k get nodes -l geoassets.io/tier=shared -o jsonpath='{.items[0].m
 [[ -n "$shared_node" ]] || die 5 "no node labelled geoassets.io/tier=shared"
 
 # ── 3. Images ──────────────────────────────────────────────────────────────────────────────────────────────────────
-images=(server gateway web neutral-operator db-tools)
+images=(server gateway web neutral-operator migrations)
 if [[ "$build" == true ]]; then
   log "Building and pushing the images ($registry/geoassets/*:$tag)"
   build_image() {
@@ -194,7 +195,7 @@ if [[ "$build" == true ]]; then
   build_image gateway apps/GeoAssets.Gateway/Dockerfile
   build_image web apps/GeoAssets.Web/Dockerfile
   build_image neutral-operator apps/GeoAssets.NeutralOperator.Server/Dockerfile
-  build_image db-tools deploy/test/tools.Dockerfile
+  build_image migrations deploy/migrations/Dockerfile
 else
   for name in "${images[@]}"; do
     curl -fsS -o /dev/null -H 'Accept: application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json, application/vnd.oci.image.index.v1+json' \
@@ -244,21 +245,11 @@ k create configmap servicebus-config -n "$deps_ns" --from-file=Config.json="$rep
 k apply -f "$kind_dir/deps/postgres.yaml" -f "$kind_dir/deps/servicebus.yaml" >/dev/null
 k rollout status deployment/postgres -n "$deps_ns" --timeout 5m || die 5 "Postgres did not become ready"
 
-# ── 6. Databases: migrations + the sample dataset (until XD01-554's migration Jobs) ───────────────────────────────
-log "Database bootstrap: migrations and the test seed (deploy/test/db)"
-k create configmap db-bootstrap -n "$deps_ns" \
-  --from-file=bootstrap.sh="$repo_root/deploy/test/db/bootstrap.sh" \
-  --from-file=kernel.sql="$repo_root/deploy/test/db/seed/kernel.sql" \
-  --from-file=silo-cemar.sql="$repo_root/deploy/test/db/seed/silo-cemar.sql" \
-  --from-file=silo-coelba.sql="$repo_root/deploy/test/db/seed/silo-coelba.sql" \
-  --dry-run=client -o yaml | k apply -f - >/dev/null
+# ── 6. Databases ───────────────────────────────────────────────────────────────────────────────────────────────────
+# Migrated by the releases' own pre-install/pre-upgrade Jobs (XD01-554, step 8), seeded after them. XD01-553's stopgap
+# bootstrap Job and its ConfigMap go away from a cluster that still has them.
 k delete job db-bootstrap -n "$deps_ns" --ignore-not-found >/dev/null
-sed "s|DB_TOOLS_IMAGE|$registry/geoassets/db-tools:$tag|" "$kind_dir/deps/db-bootstrap-job.yaml" | k apply -f - >/dev/null
-if ! k wait --for=condition=complete job/db-bootstrap -n "$deps_ns" --timeout 10m; then
-  k logs job/db-bootstrap -n "$deps_ns" --tail 50 >&2 || true
-  die 5 "the database bootstrap did not complete"
-fi
-k logs job/db-bootstrap -n "$deps_ns" --tail 20
+k delete configmap db-bootstrap -n "$deps_ns" --ignore-not-found >/dev/null
 
 k rollout status deployment/servicebus-sql -n "$deps_ns" --timeout 10m || die 5 "SQL Server did not become ready"
 k rollout status deployment/servicebus-emulator -n "$deps_ns" --timeout 10m || die 5 "the Service Bus emulator did not become ready"
@@ -367,6 +358,26 @@ install() {
 install kernel geoassets-kernel -f "$kind_dir/values/kernel.yaml" -f "$kernel_values"
 install silo-coelba geoassets-kernel -f "$helm_dir/geoassets-kernel/values-silo-coelba.yaml" \
   -f "$kind_dir/values/silo-coelba.yaml" -f "$kernel_values"
+
+# The sample dataset (deploy/test/db/seed, re-runnable: ON CONFLICT DO NOTHING) into the databases the kernel's and the
+# silo's Jobs just migrated: a few poles, the COELBA organization, test memberships — never COELBA's network. The hosts
+# cache their catalogs at start, so when the seed added features they restart to read them (once per fresh database).
+log "Sample data (deploy/test/db/seed) into geoassets and geoassets_coelba"
+psql_on() { k exec -i -n "$deps_ns" deploy/postgres -- psql -U postgres -X -q -v ON_ERROR_STOP=1 -d "$1" "${@:2}"; }
+seeded_features() {
+  psql_on geoassets -tAc "SELECT count(*) FROM geo_entity WHERE \"Id\" LIKE 'e2e-%'"
+  psql_on geoassets_coelba -tAc "SELECT count(*) FROM geo_entity WHERE \"Id\" LIKE 'e2e-%'"
+}
+before="$(seeded_features)" || die 5 "reading the sample data failed"
+psql_on geoassets < "$repo_root/deploy/test/db/seed/kernel.sql" >/dev/null || die 5 "seeding geoassets failed"
+psql_on geoassets_coelba < "$repo_root/deploy/test/db/seed/silo-coelba.sql" >/dev/null || die 5 "seeding geoassets_coelba failed"
+if [[ "$(seeded_features)" != "$before" ]]; then
+  log "New sample features: restarting kernel and silo-coelba so their catalogs read them"
+  k rollout restart deployment/kernel deployment/silo-coelba -n "$apps_ns" >/dev/null
+  k rollout status deployment/kernel -n "$apps_ns" --timeout 10m || die 5 "kernel did not become ready after the seed"
+  k rollout status deployment/silo-coelba -n "$apps_ns" --timeout 10m || die 5 "silo-coelba did not become ready after the seed"
+fi
+
 install gateway geoassets-gateway -f "$kind_dir/values/gateway.yaml" -f "$gateway_values"
 install web geoassets-web -f "$kind_dir/values/web.yaml" -f "$web_values"
 install neutral-operator geoassets-neutral-operator -f "$kind_dir/values/neutral-operator.yaml" -f "$no_values"
@@ -406,7 +417,8 @@ else
   printf '  FAIL pods on the wrong node pool: %s\n' "$misplaced" >&2
   failures=$((failures + 1))
 fi
-not_ready="$(k get pods -n "$apps_ns" -o json | jq -r '.items[]
+# Completed migration Jobs' pods (phase Succeeded) are never Ready, and need not be.
+not_ready="$(k get pods -n "$apps_ns" -o json | jq -r '.items[] | select(.status.phase != "Succeeded")
   | select(([.status.conditions[]? | select(.type == "Ready" and .status == "True")] | length) == 0) | .metadata.name')"
 if [[ -z "$not_ready" ]]; then
   printf '  ok   %-58s %s\n' "every pod in $apps_ns Ready" "ready"
