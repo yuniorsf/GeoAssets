@@ -2,6 +2,8 @@
 // endpoint; the tiles are fetched by geoassets.js (XD01-96 token, XD01-473 X-Tenant-Domain): fetchWmsTile behind
 // AuthenticatedWmsLayer.createTile. geoassets.js is evaluated in a node:vm context with just enough of Leaflet and the DOM
 // for that prototype to be captured, and its createTile driven against a local HTTP server serving a PNG and the faults.
+// XD01-547: a 200 answer that is not an image (a ServiceException, an HTML page) fails the tile, and a tile fetch times
+// out after 30 s — the context's timers record that tile timer (TILE_TIMEOUT_MS) and can fire it early.
 // Node's own test runner, no npm dependency — run by GeoAssets.Provider.Integration.Tests (WmsTileFetchWireTests) or:
 //   node --test tests/js/geoassets.wms-tiles.test.mjs
 import test from 'node:test';
@@ -14,13 +16,33 @@ const SOURCE = readFileSync(new URL('../../apps/GeoAssets.Shared/wwwroot/js/geoa
 // A 1×1 transparent PNG.
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
 const SILO = 'coelba.local';
+const TILE_TIMEOUT_MS = 30_000;
+
+/**
+ * The tile timers geoassets.js arms (setTimeout with TILE_TIMEOUT_MS): every delay asked for, the timers still armed, and
+ * — when fireAfterMs is set — how soon they fire instead.
+ */
+const tileTimers = { delays: [], armed: new Set(), fireAfterMs: null };
+
+function contextSetTimeout(fn, ms, ...args) {
+    if (ms !== TILE_TIMEOUT_MS) return setTimeout(fn, ms, ...args);
+    tileTimers.delays.push(ms);
+    const handle = setTimeout(() => { tileTimers.armed.delete(handle); fn(...args); }, tileTimers.fireAfterMs ?? ms);
+    tileTimers.armed.add(handle);
+    return handle;
+}
+
+function contextClearTimeout(handle) {
+    tileTimers.armed.delete(handle);
+    clearTimeout(handle);
+}
 
 /** AuthenticatedWmsLayer's prototype (the object handed to L.TileLayer.WMS.extend), and the elements its tiles create. */
 function loadWmsLayer() {
     let wms = null;
     const elements = [];
     const L = {
-        TileLayer: { extend: () => function () { }, WMS: { extend: proto => { wms = proto; return function () { }; } } },
+        TileLayer: { extend: () => function () { }, WMS: { prototype: { initialize() { } }, extend: proto => { wms = proto; return function () { }; } } },
         DomEvent: { on() { } },
         Util: { bind: (fn, obj, ...args) => fn.bind(obj, ...args) }
     };
@@ -33,7 +55,7 @@ function loadWmsLayer() {
             return element;
         }
     };
-    const context = { window: {}, L, document, console, URL, fetch, AbortController, Blob, setTimeout, clearTimeout };
+    const context = { window: {}, L, document, console, URL, fetch, AbortController, Blob, setTimeout: contextSetTimeout, clearTimeout: contextClearTimeout };
     vm.createContext(context);
     vm.runInContext(SOURCE, context);
     assert.ok(wms && typeof wms.createTile === 'function', 'geoassets.js extends L.TileLayer.WMS with createTile');
@@ -54,16 +76,25 @@ function access(...tokens) {
     };
 }
 
+/** A layer at `url` built by AuthenticatedWmsLayer's initialize, with `unload(tile)` firing its tileunload as Leaflet does. */
+function wmsLayer(url, tileAccess, headers) {
+    const handlers = [];
+    const layer = { getTileUrl: () => url, _tileOnLoad() { }, _tileOnError() { }, on: (_events, handler) => handlers.push(handler) };
+    WMS.initialize.call(layer, url, {}, tileAccess, headers);
+    layer.unload = tile => handlers.forEach(handler => handler({ tile }));
+    return layer;
+}
+
 /**
  * Creates one tile of a layer at `url` and settles with what became of it: { src } once the tile is handed an image URL,
  * { error } once Leaflet's done callback reports a failure, or { pending } after `settleMs` without either.
  */
 function createTile(url, tileAccess, headers, settleMs = 4000) {
     return new Promise(resolve => {
-        const layer = { getTileUrl: () => url, _geoTileAccess: tileAccess, _geoTileHeaders: headers, _tileOnLoad() { }, _tileOnError() { } };
-        const timer = setTimeout(() => resolve({ pending: true, tile }), settleMs);
-        const tile = WMS.createTile.call(layer, { x: 0, y: 0, z: 0 }, (error) => { clearTimeout(timer); resolve({ error, tile }); });
-        tile.srcSet = src => { clearTimeout(timer); resolve({ src, tile }); };
+        const layer = wmsLayer(url, tileAccess, headers);
+        const timer = setTimeout(() => resolve({ pending: true, tile, layer }), settleMs);
+        const tile = WMS.createTile.call(layer, { x: 0, y: 0, z: 0 }, (error) => { clearTimeout(timer); resolve({ error, tile, layer }); });
+        tile.srcSet = src => { clearTimeout(timer); resolve({ src, tile, layer }); };
     });
 }
 
@@ -108,6 +139,36 @@ async function startServer() {
             case 'exception':
                 res.writeHead(200, { 'Content-Type': 'application/vnd.ogc.se_xml' })
                     .end('<?xml version="1.0"?><ServiceExceptionReport version="1.1.1"><ServiceException code="LayerNotDefined"/></ServiceExceptionReport>');
+                return;
+            case 'exception-text-xml':
+                res.writeHead(200, { 'Content-Type': 'text/xml; charset=UTF-8' })
+                    .end('<?xml version="1.0" encoding="UTF-8"?>\n<ServiceExceptionReport version="1.3.0" xmlns="http://www.opengis.net/ogc">\n  <ServiceException>\n    Could not find layer geoassets:nope\n  </ServiceException>\n</ServiceExceptionReport>');
+                return;
+            case 'exception-ows':
+                res.writeHead(200, { 'Content-Type': 'application/xml' })
+                    .end('<ows:ExceptionReport xmlns:ows="http://www.opengis.net/ows/1.1" version="2.0.0"><ows:Exception exceptionCode="InvalidParameterValue" locator="format"/></ows:ExceptionReport>');
+                return;
+            case 'exception-untyped':
+                res.writeHead(200).end('  <?xml version="1.0"?><ServiceExceptionReport><ServiceException code="InvalidFormat"/></ServiceExceptionReport>');
+                return;
+            case 'exception-octet-stream':
+                res.writeHead(200, { 'Content-Type': 'application/octet-stream' })
+                    .end('<ServiceExceptionReport><ServiceException code="InvalidSRS"/></ServiceExceptionReport>');
+                return;
+            case 'json':
+                res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' }).end('{"error":"no such layer"}');
+                return;
+            case 'png-8bit':
+                res.writeHead(200, { 'Content-Type': 'image/png; mode=8bit' }).end(PNG);
+                return;
+            case 'jpeg-charset':
+                res.writeHead(200, { 'Content-Type': 'IMAGE/JPEG;charset=binary' }).end(PNG);
+                return;
+            case 'png-untyped':
+                res.writeHead(200).end(PNG);
+                return;
+            case 'png-octet-stream':
+                res.writeHead(200, { 'Content-Type': 'application/octet-stream' }).end(PNG);
                 return;
             default:
                 res.writeHead(400).end();
@@ -178,17 +239,73 @@ test('a reset connection fails the tile with the fetch error', async () => {
     assert.equal(result.error.message, 'fetch failed');
 });
 
-test('a slow tile has no client timeout: it stays pending until Leaflet unloads it, which aborts the request', async () => {
-    const result = await createTile(server.url('slow'), access(), { 'X-Tenant-Domain': SILO }, 500);
-    assert.equal(result.pending, true);
-    result.tile._geoAbort.abort();
-    await new Promise(resolve => setTimeout(resolve, 200));
-    assert.equal(server.requests.at(-1).aborted, true);
+test('a slow tile times out after 30 s: the request is aborted and the tile fails (Leaflet\'s tileerror)', async () => {
+    tileTimers.fireAfterMs = 300;
+    try {
+        const result = await createTile(server.url('slow'), access(), { 'X-Tenant-Domain': SILO });
+        assert.equal(result.error?.message, 'The tile request timed out after 30 s.');
+        assert.equal(tileTimers.delays.at(-1), TILE_TIMEOUT_MS, 'the timeout armed is 30 s');
+        assert.equal(result.tile._geoAbort, null);
+        await new Promise(resolve => setTimeout(resolve, 200));
+        assert.equal(server.requests.at(-1).aborted, true);
+    } finally {
+        tileTimers.fireAfterMs = null;
+    }
 });
 
-for (const [name, contentType] of [['html', 'text/html'], ['exception', 'application/vnd.ogc.se_xml']]) {
-    test(`a 200 ${contentType} body is not checked: it is handed to the image as an object URL`, async () => {
+test('a slow tile unloaded before its timeout aborts the request silently and clears its timer', async () => {
+    let failed = null;
+    const result = await createTile(server.url('slow'), access(), { 'X-Tenant-Domain': SILO }, 500);
+    assert.equal(result.pending, true);
+    assert.equal(tileTimers.armed.size, 1, 'the tile\'s timeout is armed while it loads');
+    result.layer._tileOnError = () => { failed = true; };
+    result.layer.unload(result.tile);
+    assert.equal(tileTimers.armed.size, 0, 'unloading clears the timer');
+    await new Promise(resolve => setTimeout(resolve, 200));
+    assert.equal(server.requests.at(-1).aborted, true);
+    assert.equal(failed, null);
+});
+
+test('the timer is cleared once a tile is shown, fails, or is requested as a plain image', async () => {
+    const shown = await createTile(server.url('ok'), access(), { 'X-Tenant-Domain': SILO });
+    assert.match(shown.src, /^blob:/);
+    assert.equal(tileTimers.armed.size, 0);
+    const failed = await createTile(server.url('502'), access(), { 'X-Tenant-Domain': SILO });
+    assert.equal(failed.error.message, 'The tile request failed with HTTP 502.');
+    assert.equal(tileTimers.armed.size, 0);
+    const refused = await createTile(server.url('exception'), access(), { 'X-Tenant-Domain': SILO });
+    assert.ok(refused.error);
+    assert.equal(tileTimers.armed.size, 0);
+    const direct = await createTile(server.url('ok'), access(), null);
+    assert.equal(direct.src, server.url('ok'));
+    assert.equal(tileTimers.armed.size, 0);
+});
+
+for (const [name, contentType, message] of [
+    ['html', 'text/html', 'The tile request answered text/html instead of an image.'],
+    ['exception', 'application/vnd.ogc.se_xml', 'The WMS server answered a ServiceException (LayerNotDefined) instead of an image.'],
+    ['exception-text-xml', 'text/xml; charset=UTF-8', 'The WMS server answered a ServiceException (Could not find layer geoassets:nope) instead of an image.'],
+    ['exception-ows', 'application/xml', 'The WMS server answered a ServiceException (InvalidParameterValue) instead of an image.'],
+    ['exception-untyped', 'no Content-Type', 'The WMS server answered a ServiceException (InvalidFormat) instead of an image.'],
+    ['exception-octet-stream', 'application/octet-stream', 'The WMS server answered a ServiceException (InvalidSRS) instead of an image.'],
+    ['json', 'application/json; charset=utf-8', 'The tile request answered application/json instead of an image.'],
+]) {
+    test(`a 200 ${contentType} body that is not an image fails the tile (Leaflet's tileerror), with no object URL`, async () => {
         const result = await createTile(server.url(name), access(), { 'X-Tenant-Domain': SILO });
-        assert.match(result.src, /^blob:/, 'the browser then fails to decode it and Leaflet reports a tile error');
+        assert.equal(result.src, undefined);
+        assert.equal(result.error?.message, message);
+        assert.equal(result.tile._geoObjectUrl, undefined);
+    });
+}
+
+for (const [name, contentType] of [
+    ['png-8bit', 'image/png; mode=8bit'],
+    ['jpeg-charset', 'IMAGE/JPEG;charset=binary'],
+    ['png-untyped', 'no Content-Type (sniffed)'],
+    ['png-octet-stream', 'application/octet-stream (sniffed)'],
+]) {
+    test(`a 200 ${contentType} image is shown as an object URL`, async () => {
+        const result = await createTile(server.url(name), access(), { 'X-Tenant-Domain': SILO });
+        assert.match(result.src, /^blob:/);
     });
 }

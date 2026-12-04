@@ -29,16 +29,23 @@ internal sealed class WfsClient
     /// <summary>
     /// Fetches and parses the WFS GetCapabilities document.
     /// Returns a lightweight model with the service title and available feature types.
-    /// A failure of the service or the wire is an <see cref="InvalidOperationException"/> (XD01-545).
+    /// A failure of the service or the wire is an <see cref="InvalidOperationException"/> (XD01-545), and so is an answer
+    /// that is not WFS capabilities — an HTML page, an OGC exception report, any other document (XD01-547,
+    /// <see cref="WfsResponse.EnsureCapabilities"/>).
     /// </summary>
     public async Task<WfsCapabilities> GetCapabilitiesAsync(CancellationToken ct = default)
     {
         XDocument doc;
         try
         {
-            var xml = await _http.GetStringAsync(
+            using var response = await _http.GetAsync(
                 new Uri("?SERVICE=WFS&VERSION=2.0.0&REQUEST=GetCapabilities", UriKind.RelativeOrAbsolute), ct).ConfigureAwait(false);
+            response.EnsureSuccessStatusCode();
+            var contentType = response.Content.Headers.ContentType;
+            WfsResponse.EnsureNotHtml(contentType, "WFS capabilities");
+            var xml = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
             doc = XDocument.Parse(xml);
+            WfsResponse.EnsureCapabilities(doc);
         }
         catch (Exception ex) when (WfsProviderFailure.IsTranslatable(ex, ct))
         {
@@ -143,10 +150,11 @@ internal sealed class WfsClient
             using var doc = await JsonDocument.ParseAsync(stream, cancellationToken: ct).ConfigureAwait(false);
 
             // Standard WFS GeoJSON envelope: { "type": "FeatureCollection", "features": [...] }
-            if (!doc.RootElement.TryGetProperty("features", out var featuresEl))
+            var featuresEl = WfsResponse.FeaturesOf(doc.RootElement);
+            if (featuresEl is not { } features)
                 return [];
 
-            return [.. featuresEl.EnumerateArray()
+            return [.. features.EnumerateArray()
                 .Select(MapFeature)
                 .OfType<GeoFeature>()];
         }
@@ -217,7 +225,7 @@ internal sealed class WfsClient
 
                 switch (p.Name.ToUpperInvariant())
                 {
-                    case "NAME": case "NOMBRE": case "TITLE": case "LABEL":
+                    case "NAME": case "NOMBRE": case "NOME": case "TITLE": case "LABEL":
                         if (string.IsNullOrEmpty(name)) name = val;
                         break;
                     case "DESCRIPTION": case "DESCRIPCION": case "ABSTRACT": case "NOTES":

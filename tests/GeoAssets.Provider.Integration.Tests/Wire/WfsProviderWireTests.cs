@@ -17,8 +17,9 @@ namespace GeoAssets.Provider.Integration.Tests.Wire;
 /// <c>X-Tenant-Domain</c> header of a silo's entry (XD01-477), and each injected fault. The provider has no retry; a fault
 /// surfaces as the <see cref="InvalidOperationException"/> <see cref="IProviderPlugin.CreateAsync"/> asks for, naming the
 /// service, the operation and the kind of failure, the raw <see cref="HttpRequestException"/>, timeout,
-/// <see cref="XmlException"/> or <see cref="JsonException"/> its inner one (XD01-545); a caller's own cancellation as an
-/// <see cref="OperationCanceledException"/>.
+/// <see cref="XmlException"/> or <see cref="JsonException"/> its inner one (XD01-545) — or the <see cref="InvalidDataException"/>
+/// of an answer that is not what was asked for: an HTML page or an exception report as the capabilities, JSON that is not a
+/// FeatureCollection (XD01-547); a caller's own cancellation as an <see cref="OperationCanceledException"/>.
 /// </summary>
 [Trait("Category", "Integration")]
 [Trait("SubCategory", "Providers")]
@@ -109,8 +110,9 @@ public sealed class WfsProviderWireTests : IAsyncDisposable
         external.Properties.Name.Should().Be("Poste 17");
         external.Properties.Description.Should().Be("Concreto");
         external.Properties.CustomAttributes.Should().Equal(
-            new Dictionary<string, string>(StringComparer.Ordinal) { ["ALTURA"] = "11", ["tipo"] = "DT", ["NOME"] = "Poste dezessete" },
-            "only NAME/NOMBRE/TITLE/LABEL and DESCRIPTION/DESCRIPCION/ABSTRACT/NOTES are promoted — not the Portuguese NOME");
+            new Dictionary<string, string>(StringComparer.Ordinal) { ["ALTURA"] = "11", ["tipo"] = "DT" },
+            "NAME/NOMBRE/NOME/TITLE/LABEL and DESCRIPTION/DESCRIPCION/ABSTRACT/NOTES are promoted, the first name found winning");
+        provider.GetById("19")!.Properties.Name.Should().Be("Curved", "the Portuguese NOME names a feature too (XD01-547)");
         external.Geometry.Should().BeOfType<GeoPoint>().Which.Coordinates.Should().Equal(-38.5014, -12.9718);
         provider.GetById("p-own")!.Properties.Name.Should().Be("Own pole");
 
@@ -164,6 +166,7 @@ public sealed class WfsProviderWireTests : IAsyncDisposable
         { nameof(WireFault.ConnectionReset), typeof(HttpRequestException), "unavailable" },
         { nameof(WireFault.TruncatedResponse), typeof(XmlException), "invalid response" },
         { nameof(WireFault.MalformedBody), typeof(XmlException), "invalid response" },
+        { nameof(WireFault.WrongContentType), typeof(InvalidDataException), "invalid response" },
     };
 
     [Theory]
@@ -280,15 +283,84 @@ public sealed class WfsProviderWireTests : IAsyncDisposable
         AssertTranslated(thrown, "GetFeature", "invalid response", typeof(JsonException), WireFault.MalformedBody);
     }
 
-    /// <summary>A 200 HTML error page (well-formed XML) as the capabilities: not refused — the provider goes on to GetFeature.</summary>
-    [Fact]
-    public async Task AnHtmlPageAsTheCapabilities_IsNotRefused_TheConnectGoesOn()
+    /// <summary>A 200 HTML page (a proxy's or a login page) as the capabilities — even one that is well-formed XML labelled
+    /// as XML — and an OGC exception report answered with 200: each fails the connect as an invalid response naming what it
+    /// is, before any GetFeature (XD01-547), instead of connecting with no feature types.</summary>
+    [Theory]
+    [InlineData("text/html; charset=utf-8", WireStubs.HtmlErrorPage, "An HTML page (text/html) answered instead of WFS capabilities.")]
+    [InlineData("application/xhtml+xml", "<html xmlns=\"http://www.w3.org/1999/xhtml\"><body>Sign in</body></html>", "An HTML page (application/xhtml+xml) answered instead of WFS capabilities.")]
+    [InlineData("text/xml", "<html><head><title>Sign in</title></head><body/></html>", "An HTML page answered instead of WFS capabilities.")]
+    [InlineData("application/xml", """<ows:ExceptionReport xmlns:ows="http://www.opengis.net/ows/1.1" version="2.0.0"><ows:Exception exceptionCode="OperationNotSupported" locator="request"/></ows:ExceptionReport>""", "An OGC exception report (OperationNotSupported) answered instead of WFS capabilities.")]
+    [InlineData("application/vnd.ogc.se_xml", """<ServiceExceptionReport version="1.2.0"><ServiceException>Service unavailable</ServiceException></ServiceExceptionReport>""", "An OGC exception report answered instead of WFS capabilities.")]
+    [InlineData("text/xml", """<rss version="2.0"><channel/></rss>""", "A 'rss' document answered instead of WFS capabilities.")]
+    public async Task AnAnswerThatIsNotWfsCapabilities_FailsTheConnect_AsAnInvalidResponse(string contentType, string body, string what)
     {
-        _server.Given(GetCapabilities()).AtPriority(1).RespondWith(WireStubs.Fault(WireFault.WrongContentType));
+        _server.Given(GetCapabilities()).AtPriority(1).RespondWith(
+            WireMock.ResponseBuilders.Response.Create().WithStatusCode(200).WithHeader("Content-Type", contentType).WithBody(body));
+
+        var connect = () => ConnectAsync();
+
+        var thrown = (await connect.Should().ThrowAsync<InvalidOperationException>()).Which;
+        AssertTranslated(thrown, "GetCapabilities", "invalid response. " + what, typeof(InvalidDataException), WireFault.WrongContentType);
+        Sent("GetFeature").Should().Be(0);
+    }
+
+    /// <summary>The media types real servers label capabilities with — GeoServer's and MapServer's <c>text/xml</c> and
+    /// <c>application/xml</c>, OGC vendor types, charset parameters, a generic type or none: all accepted, the document
+    /// itself being what is checked (XD01-547).</summary>
+    [Theory]
+    [InlineData("text/xml")]
+    [InlineData("text/xml; charset=UTF-8")]
+    [InlineData("application/xml")]
+    [InlineData("application/xml;charset=utf-8")]
+    [InlineData("application/vnd.ogc.wfs_xml")]
+    [InlineData("application/vnd.ogc.wms_xml; charset=UTF-8")]
+    [InlineData("text/plain")]
+    [InlineData(null)]
+    public async Task CapabilitiesOfAnyNonHtmlMediaType_Connect(string? contentType)
+    {
+        var response = WireMock.ResponseBuilders.Response.Create().WithStatusCode(200).WithBody(Capabilities);
+        if (contentType is not null) response = response.WithHeader("Content-Type", contentType);
+        _server.Given(GetCapabilities()).AtPriority(1).RespondWith(response);
 
         var provider = await ConnectAsync();
 
-        _host.Log.Messages.Should().Contain("WFS connected:  v2.0.0 — 0 feature type(s) available");
+        _host.Log.Messages.Should().Contain("WFS connected: GeoAssets WFS v2.0.0 — 2 feature type(s) available");
+        provider.GetAll().Should().HaveCount(3);
+    }
+
+    /// <summary>A GetFeature answer that is JSON but not a GeoJSON FeatureCollection — its root an array, or its
+    /// <c>features</c> not an array — is an invalid response (XD01-547), not <see cref="JsonElement"/>'s raw
+    /// <see cref="InvalidOperationException"/>.</summary>
+    [Theory]
+    [InlineData("""{"type":"FeatureCollection","features":{}}""", "The GeoJSON FeatureCollection's features is a JSON object, not an array.")]
+    [InlineData("""{"type":"FeatureCollection","features":"none"}""", "The GeoJSON FeatureCollection's features is a JSON string, not an array.")]
+    [InlineData("""{"type":"FeatureCollection","features":null}""", "The GeoJSON FeatureCollection's features is a JSON null, not an array.")]
+    [InlineData("""[]""", "A JSON array answered instead of a GeoJSON FeatureCollection.")]
+    public async Task AGetFeatureThatIsNotAFeatureCollection_FailsTheConnect_AsAnInvalidResponse(string body, string what)
+    {
+        _server.Given(GetFeature()).AtPriority(1).RespondWith(WireStubs.RawJson(body));
+
+        var connect = () => ConnectAsync();
+
+        var thrown = (await connect.Should().ThrowAsync<InvalidOperationException>()).Which;
+        AssertTranslated(thrown, "GetFeature", "invalid response. " + what, typeof(InvalidDataException), WireFault.MalformedBody);
+    }
+
+    /// <summary>The media types real servers label GeoJSON with — with a charset, GeoJSON's own, a <c>subtype</c>
+    /// parameter: all read (XD01-547).</summary>
+    [Theory]
+    [InlineData("application/json")]
+    [InlineData("application/json;charset=UTF-8")]
+    [InlineData("application/geo+json; charset=utf-8")]
+    [InlineData("application/json; subtype=geojson")]
+    public async Task GetFeatureOfAnyJsonMediaType_IsRead(string contentType)
+    {
+        _server.Given(GetFeature()).AtPriority(1).RespondWith(
+            WireMock.ResponseBuilders.Response.Create().WithStatusCode(200).WithHeader("Content-Type", contentType).WithBody(Features));
+
+        var provider = await ConnectAsync();
+
         provider.GetAll().Should().HaveCount(3);
     }
 

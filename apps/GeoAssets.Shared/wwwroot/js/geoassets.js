@@ -1474,10 +1474,51 @@ window.GeoAssets = (function () {
         return { get, reject };
     }
 
+    // How long a fetched tile may take before it fails (XD01-547): a slow server's tile ends in Leaflet's tileerror instead
+    // of staying pending until the tile is unloaded.
+    const WMS_TILE_TIMEOUT_MS = 30000;
+
+    function clearWmsTileTimer(tile) {
+        if (tile._geoTimer) { clearTimeout(tile._geoTimer); tile._geoTimer = null; }
+    }
+
     function releaseWmsTile(tile) {
         if (!tile) return;
+        clearWmsTileTimer(tile);
         if (tile._geoAbort) { tile._geoAbort.abort(); tile._geoAbort = null; }
         if (tile._geoObjectUrl) { URL.revokeObjectURL(tile._geoObjectUrl); tile._geoObjectUrl = null; }
+    }
+
+    // Whether a tile answer is an image (XD01-547). Servers label tiles image/png, image/png; mode=8bit, image/jpeg…; a
+    // WMS ServiceException comes with 200 as application/vnd.ogc.se_xml, text/xml or application/xml, and a proxy's or
+    // login page as text/html — any text, XML or JSON type is refused. A missing or generic type
+    // (application/octet-stream) is sniffed: a body starting with '<' or '{' is markup or JSON, not an image.
+    async function wmsTileImageError(response, blob) {
+        const mediaType = (response.headers.get('Content-Type') || '').split(';')[0].trim().toLowerCase();
+        if (mediaType.startsWith('image/')) return null;
+        const markup = /^text\/|xml$|json$/.test(mediaType) || await startsAsMarkup(blob);
+        if (!markup) return null;
+        const exception = await serviceExceptionOf(blob);
+        if (exception !== null) return 'The WMS server answered a ServiceException' + (exception ? ' (' + exception + ')' : '') + ' instead of an image.';
+        return 'The tile request answered ' + (mediaType || 'a document') + ' instead of an image.';
+    }
+
+    async function startsAsMarkup(blob) {
+        const head = new Uint8Array(await blob.slice(0, 64).arrayBuffer());
+        for (const byte of head) {
+            if (byte === 0x20 || byte === 0x09 || byte === 0x0a || byte === 0x0d || byte === 0xef || byte === 0xbb || byte === 0xbf) continue;
+            return byte === 0x3c || byte === 0x7b; // '<' or '{'
+        }
+        return false;
+    }
+
+    // A ServiceException's code (or its text), '' when it names neither, null when the body is not one.
+    async function serviceExceptionOf(blob) {
+        const text = await blob.slice(0, 4096).text();
+        const match = /<(?:\w+:)?(?:ServiceException|Exception)\b([^>]*)>([^<]*)/.exec(text);
+        if (!match) return null;
+        const code = /\b(?:code|exceptionCode)\s*=\s*"([^"]*)"/.exec(match[1]);
+        return (code ? code[1] : match[2]).trim().slice(0, 120);
     }
 
     // extraHeaders: the layer's own request headers (XD01-473: X-Tenant-Domain), or null.
@@ -1496,7 +1537,9 @@ window.GeoAssets = (function () {
             }
             if (response.status === 401 && access.requiresToken) tileAccess.reject(access);
             if (!response.ok) return { error: 'The tile request failed with HTTP ' + response.status + '.' };
-            return { blob: await response.blob() };
+            const blob = await response.blob();
+            const error = await wmsTileImageError(response, blob);
+            return error ? { error } : { blob };
         }
     }
 
@@ -1516,10 +1559,21 @@ window.GeoAssets = (function () {
 
         const url        = this.getTileUrl(coords);
         const controller = new AbortController();
+        let timedOut = false;
         tile._geoAbort = controller;
+        // Unloading the tile (releaseWmsTile) clears the timer and aborts silently; the timer aborts as a tile error.
+        tile._geoTimer = setTimeout(() => {
+            tile._geoTimer = null;
+            timedOut = true;
+            controller.abort();
+        }, WMS_TILE_TIMEOUT_MS);
         fetchWmsTile(this._geoTileAccess, url, controller.signal, this._geoTileHeaders)
             .then(result => {
-                if (controller.signal.aborted) return;
+                if (controller.signal.aborted) {
+                    if (timedOut) failTimedOut();
+                    return;
+                }
+                clearWmsTileTimer(tile);
                 tile._geoAbort = null;
                 if (result.direct) { tile.src = url; return; }
                 if (result.error) { done(new Error(result.error), tile); return; }
@@ -1527,11 +1581,20 @@ window.GeoAssets = (function () {
                 tile.src = tile._geoObjectUrl;
             })
             .catch(err => {
-                if (controller.signal.aborted) return;
+                if (controller.signal.aborted) {
+                    if (timedOut) failTimedOut();
+                    return;
+                }
+                clearWmsTileTimer(tile);
                 tile._geoAbort = null;
                 done(err, tile);
             });
         return tile;
+
+        function failTimedOut() {
+            tile._geoAbort = null;
+            done(new Error('The tile request timed out after ' + WMS_TILE_TIMEOUT_MS / 1000 + ' s.'), tile);
+        }
     }
 
     const AuthenticatedWmsLayer = L.TileLayer.WMS.extend({

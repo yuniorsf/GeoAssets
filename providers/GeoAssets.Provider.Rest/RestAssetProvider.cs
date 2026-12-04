@@ -171,6 +171,7 @@ public sealed partial class RestAssetProvider : IAssetProvider, ISyncProvider, I
     /// <summary>
     /// Returns the raw HTTP response body as a JSON string without any C# parsing,
     /// so JavaScript can parse it natively (avoids the WASM JSON-parsing bottleneck).
+    /// A body that is an HTML page or not a JSON array is refused as an invalid response (XD01-547).
     /// </summary>
     public Task<string?> GetInBoundsRawJsonAsync(
         double minLon, double minLat, double maxLon, double maxLat) =>
@@ -189,7 +190,8 @@ public sealed partial class RestAssetProvider : IAssetProvider, ISyncProvider, I
         return viewport.Zoom is { } zoom ? string.Create(CultureInfo.InvariantCulture, $"{url}&zoom={zoom}") : url;
     }
 
-    /// <summary>A viewport page's body, unread; a failure of the server or the wire is an
+    /// <summary>A viewport page's body, unparsed but checked to be a JSON array, not an HTML page
+    /// (<see cref="RestViewportResponse"/>, XD01-547); a failure of the server or the wire, or an invalid answer, is an
     /// <see cref="InvalidOperationException"/>, a cancellation of <paramref name="ct"/> stays one (XD01-545).</summary>
     private async Task<string?> FetchRawJsonAsync(ViewportQuery viewport, CancellationToken ct)
     {
@@ -197,7 +199,9 @@ public sealed partial class RestAssetProvider : IAssetProvider, ISyncProvider, I
         {
             using var response = await _http.GetAsync(new Uri(BoundsUrl(viewport), UriKind.RelativeOrAbsolute), ct).ConfigureAwait(false);
             response.EnsureSuccessStatusCode();
-            return await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+            var body = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+            RestViewportResponse.EnsureFeatureArray(response.Content.Headers.ContentType, body);
+            return body;
         }
         catch (Exception ex) when (RestProviderFailure.IsTranslatable(ex, ct))
         {

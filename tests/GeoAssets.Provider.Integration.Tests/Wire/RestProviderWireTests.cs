@@ -223,19 +223,25 @@ public sealed class RestProviderWireTests : IAsyncDisposable
         (await WireStubs.CountSentAsync(() => _wire.Sent("GET", "/features/bounds"))).Should().Be(1);
     }
 
-    public static TheoryData<string, Type, HttpStatusCode?, string> TransportFaults => new()
+    /// <summary>Each fault on the raw viewport read: the transport and timeout ones as on a parsed page, and a body that is
+    /// an HTML page, garbage or cut off mid-document refused unparsed (XD01-547) — an <see cref="InvalidDataException"/>.</summary>
+    public static TheoryData<string, Type, HttpStatusCode?, string> RawFaults => new()
     {
         { nameof(WireFault.TooManyRequests), typeof(HttpRequestException), HttpStatusCode.TooManyRequests, "rate-limited (HTTP 429)" },
         { nameof(WireFault.BadGateway), typeof(HttpRequestException), HttpStatusCode.BadGateway, "unavailable (HTTP 502)" },
         { nameof(WireFault.GatewayTimeout), typeof(HttpRequestException), HttpStatusCode.GatewayTimeout, "timed out (HTTP 504)" },
         { nameof(WireFault.SlowPastTimeout), typeof(TaskCanceledException), null, "timed out" },
         { nameof(WireFault.ConnectionReset), typeof(HttpRequestException), null, "unavailable" },
+        { nameof(WireFault.TruncatedResponse), typeof(InvalidDataException), null, "invalid response" },
+        { nameof(WireFault.MalformedBody), typeof(InvalidDataException), null, "invalid response" },
+        { nameof(WireFault.WrongContentType), typeof(InvalidDataException), null, "invalid response" },
     };
 
     /// <summary>The raw viewport read the map prefers (<c>GetInBoundsRawJsonChunksAsync</c>): a transport or timeout fault is
-    /// translated the same way (XD01-545); its body is handed on unread, so it has no parse failure of its own.</summary>
+    /// translated the same way (XD01-545), and its body, handed on unparsed, is first checked to be a JSON array (XD01-547) —
+    /// so a fault never reaches the map's script, and the map's viewport pass logs and skips the entry.</summary>
     [Theory]
-    [MemberData(nameof(TransportFaults))]
+    [MemberData(nameof(RawFaults))]
     public async Task AFaultOnARawViewportChunk_IsTranslated(string faultName, Type inner, HttpStatusCode? status, string kind)
     {
         var fault = Enum.Parse<WireFault>(faultName);
@@ -283,16 +289,61 @@ public sealed class RestProviderWireTests : IAsyncDisposable
         thrown.InnerException.Should().BeOfType<InvalidDataException>();
     }
 
-    /// <summary>The raw read the map prefers hands the body on unchecked: a 200 HTML page reaches the map's script as is.</summary>
+    /// <summary>A 200 HTML page (a proxy's or a login page) as a raw viewport page: refused as an invalid response naming
+    /// the server, never handed to the map's script (XD01-547).</summary>
     [Fact]
-    public async Task TheRawViewportRead_HandsA200HtmlPageOnUnchecked()
+    public async Task TheRawViewportRead_RefusesA200HtmlPage_AsAnInvalidResponse()
     {
         _wire.Inject(WireFault.WrongContentType, RestWireServer.Get("/features/bounds"), "unused");
         using var provider = await _host.ConnectRestAsync(_wire.ApiBase);
 
+        var read = () => provider.GetInBoundsRawJsonAsync(-39, -13, -38, -12);
+
+        var thrown = (await read.Should().ThrowAsync<InvalidOperationException>()).Which;
+        AssertTranslated(thrown, "Could not load the features in view from the GeoAssets server at " + _wire.ApiBase,
+            "invalid response", typeof(InvalidDataException), null, WireFault.WrongContentType);
+        thrown.InnerException!.Message.Should().Be("An HTML page (text/html), not the JSON array of features expected.");
+    }
+
+    /// <summary>A JSON body that is not an array — the kernel's <c>features/bounds</c> is one — is refused unparsed too
+    /// (XD01-547), as the parsed read refuses it.</summary>
+    [Theory]
+    [InlineData("""{"type":"FeatureCollection","features":[]}""")]
+    [InlineData("")]
+    [InlineData("null")]
+    public async Task ARawViewportPageThatIsNotAnArray_IsRefusedAsAnInvalidResponse(string body)
+    {
+        _wire.On(RestWireServer.Get("/features/bounds"), WireStubs.RawJson(body));
+        using var provider = await _host.ConnectRestAsync(_wire.ApiBase);
+
+        var read = () => provider.GetInBoundsRawJsonAsync(-39, -13, -38, -12);
+
+        var thrown = (await read.Should().ThrowAsync<InvalidOperationException>()).Which;
+        thrown.Message.Should().Contain(": invalid response");
+        thrown.InnerException.Should().BeOfType<InvalidDataException>();
+    }
+
+    /// <summary>The media types a server labels a JSON page with — with or without a charset, a GeoJSON or a generic type,
+    /// or none — and a byte-order mark or whitespace around the array: all handed on (XD01-547 refuses only HTML and what
+    /// is not an array).</summary>
+    [Theory]
+    [InlineData("application/json; charset=utf-8")]
+    [InlineData("application/json")]
+    [InlineData("application/json;charset=UTF-8")]
+    [InlineData("application/geo+json")]
+    [InlineData("text/plain; charset=utf-8")]
+    [InlineData(null)]
+    public async Task ARawViewportPage_OfAnyNonHtmlMediaType_IsHandedOn(string? contentType)
+    {
+        const string body = "\uFEFF \n[{\"id\":\"p1\"}]\r\n";
+        var response = WireMock.ResponseBuilders.Response.Create().WithStatusCode(200).WithBody(body);
+        if (contentType is not null) response = response.WithHeader("Content-Type", contentType);
+        _wire.On(RestWireServer.Get("/features/bounds"), response);
+        using var provider = await _host.ConnectRestAsync(_wire.ApiBase);
+
         var raw = await provider.GetInBoundsRawJsonAsync(-39, -13, -38, -12);
 
-        raw.Should().Be(WireStubs.HtmlErrorPage);
+        raw.Should().Contain("[{\"id\":\"p1\"}]");
     }
 
     private static void AssertTranslated(InvalidOperationException thrown, string subject, string kind, Type inner, HttpStatusCode? status, WireFault fault)
