@@ -42,6 +42,18 @@ returns, `/healthz` doesn't answer.
 
 Apply the migrations by hand first. The new image's `MigrateAsync` then finds nothing pending and returns at once.
 
+## On Kubernetes: the migration Jobs stop first (XD01-554)
+
+The Helm charts migrate each database with pre-install/pre-upgrade Jobs (`deploy/helm/README.md`, "Database
+migrations"). Their runner reads the list of table-rewriting migrations,
+`providers/GeoAssets.Provider.PostgreSQL/Migrations/table-rewrites.txt` (`<migration id> <table>`: the two rewrites
+above). When a listed migration is pending and its table holds data, the `kernel-geoassets` Job stops before applying
+anything, naming this runbook; `helm upgrade` fails and the previous pods keep running. Follow the procedure below
+against that release's database (the shared kernel's or the silo's; freeze its writes by scaling its Deployment to 0),
+then run the same `helm upgrade` again: the Job finds the migration applied. A new database, or an empty `geo_entity`,
+gets the listed migrations from the Job like any other. A future migration that rewrites a populated table adds its line
+to that file and its section here.
+
 ## Measured cost
 
 Throwaway PostGIS containers, never a running `geoasset-*` stack. The data is the render bench's deterministic dataset

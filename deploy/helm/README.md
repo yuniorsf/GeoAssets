@@ -49,7 +49,78 @@ The releases meet only through Service names and the shared labels `app.kubernet
   Gateway Ingress Controller or Application Gateway for Containers), `serviceAccount.annotations` + `podLabels` (Workload
   Identity), `secretsStoreCsi.secretProviderClass` (the Key Vault `SecretProviderClass`, created outside the charts).
 
-Migrations are not the charts' (XD01-554 adds migration Jobs); observability wiring is XD01-555.
+Observability wiring is XD01-555.
+
+## Database migrations (XD01-554)
+
+Every chart whose host owns a database migrates it with **Helm pre-install/pre-upgrade hook Jobs**, one Job per EF Core
+chain, in order (the hook weight is the chain's position in `migrations.chains`). Helm runs a release's hooks one at a
+time and waits for each Job before it creates or changes anything else of the release, so the pods only ever start
+against an up-to-date schema. The Jobs run the **migration image** ([`deploy/migrations`](../migrations/README.md)): one
+EF Core migration bundle per chain, built per release from the same commit and pushed under the same tag as the app
+images (`migrations.image.tag` defaults to `image.tag`).
+
+| Database | Release(s) | Chains, in order (`migrations.chains`) |
+|---|---|---|
+| The shared kernel's (`geoassets`) | `kernel` | `kernel-geoassets` (`GeoAssetsDbContext`), `kernel-identity` (`GeoIdentityDbContext` — before the next: the `ServiceOrders` row-level-security policies read `"OrganizationGrants"`), `kernel-service-orders` (`ServiceOrderDbContext`), `kernel-projects` (`ProjectDbContext`) |
+| Each silo's own (`geoassets_<company>`) | `silo-<company>` | the same four, the same order (`deploy/distributor-silo/provision-database.sh`'s) |
+| NeutralOperator.Server's (`geoassets_neutral_operator`) | `neutral-operator` | `neutral-operator-service-orders` (its `ServiceOrderDbContext`), then `neutral-operator` (`NeutralOperatorDbContext` — its baseline refuses to run before the first) |
+
+The kernel migrates `GeoAssetsDbContext` at startup as well (`PostgresProviderFactory`, unchanged): after the Job it
+finds nothing pending. The other kernel chains and NeutralOperator.Server's were applied by hand until now
+(`deploy/neutral-operator/README.md` "First-run database setup" stays the Compose procedure).
+
+- **Connection string** from the release's Secret: `secret.name`, key `migrations.secretKey` (blank = the hosts' own
+  `connectionString`). In production give the migrations a key of their own whose role owns the tables, while the hosts'
+  role neither owns them nor bypasses row-level security (the charts' "Secrets" sections).
+- **Timeouts:** the runner replaces the connection string's `Command Timeout` with `migrations.commandTimeoutSeconds`
+  (1800 s by default, 0 = none) — never Npgsql's 30 s, which is what fails a rewrite at the kernel's startup — and sets
+  `lock_timeout` (`migrations.lockTimeout`, 60 s): a migration that cannot get its lock fails instead of queueing the
+  running pods' queries behind it. Each Job has `activeDeadlineSeconds` (3600); `helm upgrade --timeout` applies to each
+  hook Job, so keep it above the longest one (Helm's default is 5 min).
+- **Table-rewrite guard** (XD01-467): the migrations that rewrite a populated table are listed in a file next to their
+  migrations, [`table-rewrites.txt`](../../providers/GeoAssets.Provider.PostgreSQL/Migrations/table-rewrites.txt). A
+  Job whose chain has a listed migration pending while its table holds data stops before applying anything, with a
+  message naming [`docs/runbooks/geo-entity-table-rewrites.md`](../../docs/runbooks/geo-entity-table-rewrites.md): apply
+  it by hand in a window, then run the release again. An empty or new database gets it from the Job like any other
+  migration. `migrations.allowTableRewrites: [<id>]` lets a listed one through for an upgrade run inside the window.
+  Details: [`deploy/migrations/README.md`](../migrations/README.md#the-table-rewrite-guard-xd01-467).
+- **Failure:** a Job that fails (`backoffLimit: 0`) fails `helm install`/`helm upgrade` before any Deployment changes:
+  the previous pods keep running on the previous image, the release is marked `failed`, and the Job and its pod stay
+  for `kubectl logs job/<release>-migrate-<chain>`. Each migration commits on its own, so the ones before the failing one
+  stay applied — the previous image runs on them (EF Core ignores applied migrations it doesn't know); the failing one
+  rolled back. Fix the cause and run the same upgrade again. The previous release's pods serve while the Jobs run and
+  after a failure, so a migration must stay compatible with the previous image (add first, drop in a later release).
+- **The hooks' objects:** each Job keeps its log until the next release replaces it (`before-hook-creation`) or its TTL
+  (`ttlSecondsAfterFinished`, 1 day) removes it — `helm uninstall` leaves hook Jobs to their TTL. They run as a hook
+  service account of their own, `<release>-migrations` (the release's own account does not exist yet on a first
+  install); with Workload Identity (`secretsStoreCsi`, whose volume the Jobs mount so the driver syncs `secret.name`
+  before the first pod) its identity needs a federated credential for that name too (`deploy/terraform/azure`'s
+  `modules/workload-identity` federates one service account today). A hook NetworkPolicy lets nothing reach a migration
+  pod and, where the release has an egress allow-list (every silo), lets it reach only DNS and the database.
+- **Pod Security `restricted`** like the hosts: uid 1654, read-only root filesystem with a writable `/tmp`, no
+  capabilities, `RuntimeDefault` seccomp, no service-account token. The migration pods carry labels of their own
+  (`app.kubernetes.io/name: geoassets-kernel-migrations` / `geoassets-neutral-operator-migrations`), so they are never a
+  Service endpoint or a PodDisruptionBudget member; they take the release's `nodeSelector`/`tolerations` (a silo's on its
+  company's pool).
+- **GitOps:** Argo CD maps Helm's `pre-install`/`pre-upgrade` hooks to `PreSync` hooks, so the order holds there too.
+
+### Proof on kind
+
+2026-12-04, `deploy/helm/kind/up.sh` on the kind cluster of XD01-553 (Apple Silicon, arm64 nodes; Postgres + PostGIS
+emulated amd64), the sample data of `deploy/test/db/seed`. Releases B, C and the fake one were built from throwaway
+commits of a scratch branch (deleted afterwards) — none of their migrations is in the repository.
+
+| Step | What ran | Result |
+|---|---|---|
+| 1. Release A on empty databases | `down.sh`, then `up.sh` from scratch (cluster, registry, every image, 504 s in all) | Every release `Install complete`, revision 1. 10 Jobs `Complete`, in order: `kernel` and `silo-coelba` 4 chains each (`kernel-geoassets` 27 s with the first pull of the image, then 3–9 s each), `neutral-operator` 2. The silo's ran on its own node under its egress policy; EF Core created `geoassets_coelba` and `geoassets_neutral_operator`. History: 73 rows in `geoassets` and in `geoassets_coelba`, 3 + 3 in `geoassets_neutral_operator`. The seed then added 3 + 5 features and restarted kernel and silo. Every check passed, every pod Ready, no Pod Security warning. |
+| 2. Release B adds migrations | `up.sh --no-build --tag <B>` (86 s): B carries a throwaway SQL-only migration in `GeoIdentityDbContext` and one in `NeutralOperatorDbContext` | `kernel-migrate-kernel-identity` and `silo-coelba-migrate-kernel-identity`: `Applying migration '20261204200000_Xd01554ProbeIdentity'`; `neutral-operator-migrate-neutral-operator`: `Applying migration '20261204200100_Xd01554ProbeNeutralOperator'`; every other chain `No migrations were applied`. The probe tables held their row in all three databases. No manual database step. |
+| 3. Release C, no change | `up.sh --no-build --tag <C>` (73 s; C = B's images under a new tag) | All 10 Jobs `No migrations were applied. The database is already up to date.`; revision 3 of every release; the kernel and silo pods replaced by new ones on the C image, all Ready. Two consecutive upgrades, no manual database fix. |
+| 4. A fake table-rewriting migration | `helm upgrade kernel … --reuse-values --set image.tag=<fake>`: a `GeoAssetsDbContext` migration listed in `table-rewrites.txt` as rewriting `geo_entity` (3 rows) | `Error: UPGRADE FAILED: pre-upgrade hooks failed: resource Job/geoassets/kernel-migrate-kernel-geoassets not ready. status: Failed` after 9 s; the Job's log: `STOPPED: pending migration(s) listed as table-rewriting (XD01-467), on a table that holds data: - 20261204210000_Xd01554FakeGeoEntityRewrite (geo_entity, 8192 bytes) … following the runbook docs/runbooks/geo-entity-table-rewrites.md`. Revision 4 `failed`, revision 3 still `deployed`; the same kernel pod kept running on the C image and answering through the gateway; nothing in the history. |
+
+The runner was also exercised with `docker run` on a throwaway PostGIS (read-only root, uid 1654, no capabilities):
+every chain on empty databases, a guard stop (exit 3), a let-through by `GEOASSETS_MIGRATIONS_ALLOW_TABLE_REWRITES`, a
+quoted connection string refused (exit 2), an unreachable server (exit 4) and a database EF Core created.
 
 ## Checks and the local cluster
 

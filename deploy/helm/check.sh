@@ -26,6 +26,8 @@ done
 
 # The values every chart requires (image, Secret name, URLs) — placeholders that only make the templates render.
 common=(--set image.repository=registry.invalid/geoassets --set image.tag=check)
+# The migration image of the charts with migration Jobs (XD01-554: kernel, neutral-operator).
+migrations=(--set migrations.image.repository=registry.invalid/geoassets-migrations)
 failed=0
 
 run() {
@@ -46,20 +48,27 @@ run() {
 }
 
 kind="$helm_dir/kind/values"
-run "kernel (defaults)" geoassets-kernel --set secret.name=kernel-secrets
+run "kernel (defaults)" geoassets-kernel --set secret.name=kernel-secrets "${migrations[@]}"
+run "kernel (no migration Jobs)" geoassets-kernel --set secret.name=kernel-secrets --set migrations.enabled=false
+run "kernel (migrations: own Secret key, digest, rewrites allowed, own service account)" geoassets-kernel \
+  --set secret.name=kernel-secrets "${migrations[@]}" --set migrations.secretKey=migrationConnectionString \
+  --set migrations.image.digest=sha256:0000000000000000000000000000000000000000000000000000000000000000 \
+  --set 'migrations.allowTableRewrites={20261126221155_AddGeoEntityGeom3857}' --set migrations.serviceAccount.create=false \
+  --set migrations.serviceAccount.name=kernel
 run "kernel (shared kernel, kind)" geoassets-kernel -f "$kind/kernel.yaml"
 # A production-shaped silo: an organization id and the database peer of its egress policy are per environment.
 silo_env=(--set silo.organizationId=00000000-0000-4000-8000-000000000000
   --set-json 'networkPolicy.egress.database.to=[{"ipBlock":{"cidr":"10.40.4.4/32"}}]')
-run "kernel (silo COELBA)" geoassets-kernel -f "$helm_dir/geoassets-kernel/values-silo-coelba.yaml" "${silo_env[@]}"
+run "kernel (silo COELBA)" geoassets-kernel -f "$helm_dir/geoassets-kernel/values-silo-coelba.yaml" "${silo_env[@]}" "${migrations[@]}"
 run "kernel (silo COELBA, kind)" geoassets-kernel -f "$helm_dir/geoassets-kernel/values-silo-coelba.yaml" -f "$kind/silo-coelba.yaml"
-run "kernel (Kafka, Secrets Store CSI)" geoassets-kernel --set secret.name=kernel-secrets --set broker.transport=Kafka \
+run "kernel (Kafka, Secrets Store CSI)" geoassets-kernel --set secret.name=kernel-secrets "${migrations[@]}" --set broker.transport=Kafka \
   --set broker.kafka.bootstrapServers=kafka:9092 --set secretsStoreCsi.enabled=true --set secretsStoreCsi.secretProviderClass=geoassets-kernel
 run "gateway (defaults)" geoassets-gateway
 run "gateway (kind)" geoassets-gateway -f "$kind/gateway.yaml"
 run "web (defaults)" geoassets-web --set gatewayUrl=https://api.example.invalid
 run "web (kind)" geoassets-web -f "$kind/web.yaml"
-run "neutral-operator (defaults)" geoassets-neutral-operator --set secret.name=neutral-operator-secrets --set kernelBaseUrl=http://kernel:8080
+run "neutral-operator (defaults)" geoassets-neutral-operator --set secret.name=neutral-operator-secrets --set kernelBaseUrl=http://kernel:8080 \
+  "${migrations[@]}"
 run "neutral-operator (kind)" geoassets-neutral-operator -f "$kind/neutral-operator.yaml" --set serviceAuth.enabled=true \
   --set serviceAuth.tenantId=check --set serviceAuth.clientId=check --set serviceAuth.scope=check
 
@@ -76,13 +85,22 @@ refuse() {
     failed=1
   fi
 }
-refuse "silo without an organization id" "silo.organizationId is required" geoassets-kernel \
+refuse "silo without an organization id" "silo.organizationId is required" geoassets-kernel "${migrations[@]}" \
   -f "$helm_dir/geoassets-kernel/values-silo-coelba.yaml" --set-json 'networkPolicy.egress.database.to=[{"ipBlock":{"cidr":"10.40.4.4/32"}}]'
-refuse "silo egress without a database peer" "egress.database.to is required" geoassets-kernel \
+refuse "silo egress without a database peer" "egress.database.to is required" geoassets-kernel "${migrations[@]}" \
   -f "$helm_dir/geoassets-kernel/values-silo-coelba.yaml" --set silo.organizationId=00000000-0000-4000-8000-000000000000
-refuse "kernel NetworkPolicy without peers" "networkPolicy.from is empty" geoassets-kernel --set secret.name=s --set-json 'networkPolicy.from=[]'
+refuse "kernel NetworkPolicy without peers" "networkPolicy.from is empty" geoassets-kernel --set secret.name=s "${migrations[@]}" \
+  --set-json 'networkPolicy.from=[]'
 refuse "neutral-operator NetworkPolicy without peers" "networkPolicy.from is empty" geoassets-neutral-operator \
-  --set secret.name=s --set kernelBaseUrl=http://kernel:8080 --set-json 'networkPolicy.from=[]'
+  --set secret.name=s --set kernelBaseUrl=http://kernel:8080 "${migrations[@]}" --set-json 'networkPolicy.from=[]'
+refuse "kernel migration Jobs without their image" "migrations.image.repository is required" geoassets-kernel \
+  --set secret.name=s
+refuse "neutral-operator migration Jobs without their image" "migrations.image.repository is required" \
+  geoassets-neutral-operator --set secret.name=s --set kernelBaseUrl=http://kernel:8080
+refuse "kernel migration Jobs without a chain" "migrations.chains is empty" geoassets-kernel --set secret.name=s \
+  "${migrations[@]}" --set-json 'migrations.chains=[]'
+refuse "a table-rewrite allowance that is no migration id" "allowTableRewrites" geoassets-kernel --set secret.name=s \
+  "${migrations[@]}" --set 'migrations.allowTableRewrites={geo_entity}'
 
 if [[ "$failed" -ne 0 ]]; then
   echo "check: FAILED" >&2

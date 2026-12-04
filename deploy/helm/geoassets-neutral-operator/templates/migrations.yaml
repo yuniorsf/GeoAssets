@@ -1,0 +1,144 @@
+{{- /*
+Database migrations (XD01-554): one Helm pre-install/pre-upgrade Job per EF Core chain of this release's database
+(migrations.chains, in order — the hook weight is the chain's position), each running the migration image's runner
+(deploy/migrations/migrate.sh) for that chain. Helm runs them one at a time before it creates or updates any other
+resource of the release, so the pods start only against an up-to-date schema; a failed Job fails the install/upgrade
+and leaves the previous pods running. The service account and NetworkPolicy the Jobs need are hooks too (they run on
+the first install, before the release's own objects exist). See README.md "Database migrations".
+*/ -}}
+{{- if .Values.migrations.enabled }}
+{{- $m := .Values.migrations }}
+{{- if not $m.chains }}
+{{- fail "migrations.chains is empty: list the database's chains (see README.md), or set migrations.enabled: false" }}
+{{- end }}
+{{- $fullname := include "geoassets-neutral-operator.fullname" . }}
+{{- if $m.serviceAccount.create }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ include "geoassets-neutral-operator.migrationsServiceAccountName" . }}
+  labels:
+    {{- include "geoassets-neutral-operator.migrationsLabels" . | nindent 4 }}
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-weight: "-10"
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+    {{- with ($m.serviceAccount.annotations | default .Values.serviceAccount.annotations) }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+automountServiceAccountToken: false
+{{- end }}
+{{- if .Values.networkPolicy.enabled }}
+---
+# Nothing reaches a migration pod.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ printf "%s-migrations" $fullname | trunc 63 | trimSuffix "-" }}
+  labels:
+    {{- include "geoassets-neutral-operator.migrationsLabels" . | nindent 4 }}
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-weight: "-10"
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "geoassets-neutral-operator.migrationsSelectorLabels" . | nindent 6 }}
+  policyTypes:
+    - Ingress
+{{- end }}
+{{- range $i, $chain := $m.chains }}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ printf "%s-migrate-%s" $fullname $chain | trunc 63 | trimSuffix "-" }}
+  labels:
+    {{- include "geoassets-neutral-operator.migrationsLabels" $ | nindent 4 }}
+    geoassets.io/migration-chain: {{ $chain }}
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-weight: {{ $i | quote }}
+    # Kept after it ran (its log names what it applied) until the next release replaces it or the TTL removes it.
+    helm.sh/hook-delete-policy: before-hook-creation
+spec:
+  backoffLimit: {{ $m.backoffLimit }}
+  activeDeadlineSeconds: {{ $m.activeDeadlineSeconds }}
+  ttlSecondsAfterFinished: {{ $m.ttlSecondsAfterFinished }}
+  template:
+    metadata:
+      labels:
+        {{- include "geoassets-neutral-operator.migrationsLabels" $ | nindent 8 }}
+        geoassets.io/migration-chain: {{ $chain }}
+        {{- with $.Values.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      restartPolicy: Never
+      serviceAccountName: {{ include "geoassets-neutral-operator.migrationsServiceAccountName" $ }}
+      automountServiceAccountToken: false
+      {{- with $.Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        {{- toYaml $.Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: migrate
+          image: {{ include "geoassets-neutral-operator.migrationsImage" $ | quote }}
+          imagePullPolicy: {{ $m.image.pullPolicy }}
+          args: [{{ $chain | quote }}]
+          securityContext:
+            {{- toYaml $.Values.securityContext | nindent 12 }}
+          env:
+            - name: GEOASSETS_MIGRATIONS_CONNECTION
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "geoassets-neutral-operator.secretName" $ }}
+                  key: {{ $m.secretKey | default $.Values.secret.keys.connectionString }}
+            - name: GEOASSETS_MIGRATIONS_COMMAND_TIMEOUT
+              value: {{ $m.commandTimeoutSeconds | quote }}
+            - name: GEOASSETS_MIGRATIONS_LOCK_TIMEOUT
+              value: {{ $m.lockTimeout | quote }}
+            - name: GEOASSETS_MIGRATIONS_WAIT_SECONDS
+              value: {{ $m.waitSeconds | quote }}
+            - name: GEOASSETS_MIGRATIONS_ALLOW_TABLE_REWRITES
+              value: {{ join "," $m.allowTableRewrites | quote }}
+          resources:
+            {{- toYaml $m.resources | nindent 12 }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            {{- if $.Values.secretsStoreCsi.enabled }}
+            - name: secrets-store
+              mountPath: {{ $.Values.secretsStoreCsi.mountPath }}
+              readOnly: true
+            {{- end }}
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: {{ $m.tmpSizeLimit }}
+        {{- if $.Values.secretsStoreCsi.enabled }}
+        # The driver syncs secret.name only while a pod mounts its volume: on a first install, this Job's pod is the first.
+        - name: secrets-store
+          csi:
+            driver: secrets-store.csi.k8s.io
+            readOnly: true
+            volumeAttributes:
+              secretProviderClass: {{ required "secretsStoreCsi.secretProviderClass is required when secretsStoreCsi.enabled" $.Values.secretsStoreCsi.secretProviderClass | quote }}
+        {{- end }}
+      {{- with $.Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $.Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $.Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+{{- end }}
+{{- end }}

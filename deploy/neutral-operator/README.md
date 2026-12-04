@@ -166,7 +166,9 @@ the issuer of its CIAM instance (`https://<tenant id>.ciamlogin.com/<tenant id>/
 
 ## First-run database setup (manual, like the kernel's)
 
-Apply, from the repo root and in this order, after the `neutral-operator-db` service has created the database:
+On Kubernetes the Helm chart's pre-install/pre-upgrade Jobs apply both chains, in this order, on every install and
+upgrade (`deploy/helm/geoassets-neutral-operator`, XD01-554). With Compose, apply them by hand, from the repo root and in
+this order, after the `neutral-operator-db` service has created the database:
 
 ```bash
 # 1. This host's own workflow chain (ServiceOrderDbContext, migrations in apps/GeoAssets.NeutralOperator.Server:

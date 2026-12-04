@@ -68,6 +68,54 @@ secretsStoreCsi:
   secretProviderClass: ""
   mountPath: /mnt/secrets-store
 
+# Database migrations (XD01-554): Helm pre-install/pre-upgrade Jobs, one per EF Core chain of this release's database, in
+# the order listed, running the migration image (deploy/migrations/Dockerfile) built with the release's app images. A
+# failed Job fails the install/upgrade before any pod changes. See README.md "Database migrations".
+migrations:
+  enabled: true
+  image:
+    repository: ""   # required while enabled, e.g. <registry>/geoassets-migrations
+    tag: ""          # blank = image.tag: the migration image of the same release
+    digest: ""       # sha256:… — wins over the tag
+    pullPolicy: IfNotPresent
+  # The kernel's and every silo's database: GeoAssetsDbContext, GeoIdentityDbContext (before the next: the ServiceOrders
+  # RLS policies read "OrganizationGrants"), ServiceOrderDbContext, ProjectDbContext — the image's chain names.
+  chains:
+    - kernel-geoassets
+    - kernel-identity
+    - kernel-service-orders
+    - kernel-projects
+  # The Secret key (of secret.name) with the migrations' connection string; blank = secret.keys.connectionString.
+  # Production: a key of its own whose role owns the tables (DDL), while the hosts' role does not (README.md "Secrets").
+  secretKey: ""
+  # Seconds one migration batch may run (the runner replaces the connection string's Command Timeout); 0 = no limit.
+  # Above the largest expected migration: the table-rewriting ones (≈ 1–2 min per million geo_entity rows) are guarded.
+  commandTimeoutSeconds: 1800
+  # PostgreSQL lock_timeout of the migrations' session: a migration that cannot get its lock in time fails (nothing of it
+  # applied) instead of queueing the running pods' queries behind it. Empty = wait forever.
+  lockTimeout: 60s
+  # Table-rewriting migration ids (providers/GeoAssets.Provider.PostgreSQL/Migrations/table-rewrites.txt) the guard lets
+  # through on a populated table — only for an upgrade run inside the runbook's maintenance window (XD01-467).
+  allowTableRewrites: []
+  waitSeconds: 120              # how long a Job waits for the database server to accept connections
+  backoffLimit: 0               # a failed migration is not retried: the upgrade fails, an operator looks
+  activeDeadlineSeconds: 3600   # per Job; keep `helm upgrade --timeout` above the longest Job
+  ttlSecondsAfterFinished: 86400
+  tmpSizeLimit: 512Mi
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      cpu: "1"
+      memory: 512Mi
+  serviceAccount:
+    # A hook service account of its own (the release's is created only after the hooks ran). With Workload Identity
+    # (secretsStoreCsi) its identity needs a federated credential for this name too.
+    create: true
+    name: ""          # blank = <release>-migrations
+    annotations: {}   # blank = serviceAccount.annotations
+
 # The workflow broker (Workflow:Outbox:Transport, XD01-357/XD01-551): None, ServiceBus or Kafka.
 broker:
   transport: None

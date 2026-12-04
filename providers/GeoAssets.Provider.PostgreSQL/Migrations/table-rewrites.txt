@@ -1,0 +1,12 @@
+# XD01-554: GeoAssetsDbContext migrations that rewrite a table (ACCESS EXCLUSIVE for the whole rewrite) — the runbook
+# docs/runbooks/geo-entity-table-rewrites.md (XD01-467). One "<migration id> <table>" per line.
+#
+# The Helm migration Job (deploy/migrations/migrate.sh) refuses to apply a listed migration that is still pending while
+# its table holds data, and stops before running anything, naming the runbook: apply it by hand in a maintenance window
+# first. On an empty or new database (a new silo, before its import) it applies them like any other.
+#
+# A new migration that rewrites a populated table (a STORED generated column, ALTER COLUMN … TYPE, a volatile DEFAULT, …)
+# adds its line here in the same change, and its section to the runbook. The migration image's build fails when a line
+# names no migration of this directory.
+20261126221155_AddGeoEntityGeom3857 geo_entity
+20261127112047_AddGeoEntityGeom3857Centroid geo_entity
