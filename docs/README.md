@@ -27,6 +27,7 @@
 ## Runbooks (`runbooks/`)
 - [Geo Entity Table Rewrites](runbooks/geo-entity-table-rewrites.md)
 - [MAUI Device Verification](runbooks/maui-device-verification.md)
+- [Silo Backup and Restore](runbooks/silo-backup-restore.md)
 - [Tier 2 Silo Onboarding](runbooks/tier2-silo-onboarding.md)
 
 ## Service Order Research (`service_order_research/`)

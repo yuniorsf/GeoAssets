@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Provisions one company silo's database (XD01-447): creates geoassets_<company> in the running deploy/server Postgres
-# container when it does not exist yet, then applies the kernel's four EF Core migration chains in the order the server
-# tests migrate a fresh database (tests/GeoAssets.Server.Tests/Routing/ServerHostFixture.cs):
+# Provisions one company silo's database (XD01-447): creates geoassets_<company> when it does not exist yet, then applies
+# the kernel's four EF Core migration chains in the order the server tests migrate a fresh database
+# (tests/GeoAssets.Server.Tests/Routing/ServerHostFixture.cs):
 #
 #   1. GeoAssetsDbContext     (assets / PostGIS)  — the silo would also migrate it at startup (catalog pool); applied here
 #                                                   so the database is complete before the first start
@@ -15,11 +15,20 @@
 # Usage, from anywhere in the repo checkout:
 #   deploy/distributor-silo/provision-database.sh <company>        e.g. coelba
 #
+# Two layouts (XD01-552), read from the company's env file (SILO_ENV_FILE, default deploy/distributor-silo/<company>.env):
+#   shared  the database lives in the deploy/server Postgres container (PostgresL, host port 5433); the password is
+#           POSTGRES_PASSWORD of deploy/server/.env. The default.
+#   own     COMPOSE_PROFILES lists own-postgres: the company's own container geoasset-postgres-<company> (host port
+#           SILO_POSTGRES_PORT, default 5440), started by the silo's Compose file; the password is the env file's
+#           POSTGRES_PASSWORD. Start that container first:
+#             docker compose -f deploy/distributor-silo/docker-compose.yaml --env-file deploy/distributor-silo/<company>.env up -d silo-postgres
+#
 # Environment (all optional):
-#   SERVER_ENV_FILE     the deploy/server env file holding POSTGRES_PASSWORD   (default: deploy/server/.env)
-#   POSTGRES_PASSWORD   used instead of reading SERVER_ENV_FILE
-#   POSTGRES_CONTAINER  the deploy/server Postgres container                   (default: PostgresL)
-#   POSTGRES_HOST_PORT  its published host port, for dotnet ef               (default: 5433)
+#   SILO_ENV_FILE       the company's env file, read for the layout          (default: deploy/distributor-silo/<company>.env)
+#   SERVER_ENV_FILE     shared layout: the deploy/server env file holding POSTGRES_PASSWORD (default: deploy/server/.env)
+#   POSTGRES_PASSWORD   used instead of reading either env file
+#   POSTGRES_CONTAINER  the Postgres container            (default: PostgresL shared, geoasset-postgres-<company> own)
+#   POSTGRES_HOST_PORT  its published host port, for dotnet ef (default: 5433 shared, SILO_POSTGRES_PORT or 5440 own)
 #   MIGRATION_COMMAND_TIMEOUT  seconds one migration statement may run (default: 1800; 0 = no limit). Npgsql's default
 #                       30 s is too short for a migration that rewrites geo_entity on a large company (XD01-449: the
 #                       geom_3857 generated column of XD01-432 on COELBA's 784 k features).
@@ -38,30 +47,51 @@ company="$1"
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 repo_root="$(cd "$script_dir/../.." && pwd)"
-server_env_file="${SERVER_ENV_FILE:-$repo_root/deploy/server/.env}"
-postgres_container="${POSTGRES_CONTAINER:-PostgresL}"
-postgres_host_port="${POSTGRES_HOST_PORT:-5433}"
+silo_env_file="${SILO_ENV_FILE:-$script_dir/${company}.env}"
 database="geoassets_${company}"
 
-# The password: the environment's, else the last POSTGRES_PASSWORD= line of the deploy/server env file (surrounding
-# quotes removed). Never printed.
+# The last NAME= line of an env file, surrounding quotes removed (empty when the file or the line is missing).
+env_value() {
+  local file="$1" name="$2" value
+  [[ -r "$file" ]] || return 0
+  value="$(sed -n "s/^[[:space:]]*${name}[[:space:]]*=[[:space:]]*//p" "$file" | tail -n 1)"
+  value="${value%$'\r'}"
+  if [[ "$value" == \"*\" || "$value" == \'*\' ]]; then
+    value="${value:1:${#value}-2}"
+  fi
+  printf '%s' "$value"
+}
+
+if [[ ",$(env_value "$silo_env_file" COMPOSE_PROFILES | tr -d ' ')," == *,own-postgres,* ]]; then
+  layout=own
+  password_file="$silo_env_file"
+  postgres_container="${POSTGRES_CONTAINER:-geoasset-postgres-${company}}"
+  own_port="$(env_value "$silo_env_file" SILO_POSTGRES_PORT)"
+  postgres_host_port="${POSTGRES_HOST_PORT:-${own_port:-5440}}"
+  start_hint="start it: docker compose -f deploy/distributor-silo/docker-compose.yaml --env-file $silo_env_file up -d silo-postgres"
+else
+  layout=shared
+  password_file="${SERVER_ENV_FILE:-$repo_root/deploy/server/.env}"
+  postgres_container="${POSTGRES_CONTAINER:-PostgresL}"
+  postgres_host_port="${POSTGRES_HOST_PORT:-5433}"
+  start_hint="start deploy/server first (see deploy/server/README.md)"
+fi
+echo "Layout: ${layout} (container ${postgres_container}, host port ${postgres_host_port})."
+
+# The password: the environment's, else the layout's env file. Never printed.
 password="${POSTGRES_PASSWORD:-}"
 if [[ -z "$password" ]]; then
-  [[ -r "$server_env_file" ]] || { echo "Cannot read $server_env_file (set SERVER_ENV_FILE or POSTGRES_PASSWORD)." >&2; exit 2; }
-  password="$(sed -n 's/^[[:space:]]*POSTGRES_PASSWORD[[:space:]]*=[[:space:]]*//p' "$server_env_file" | tail -n 1)"
-  password="${password%$'\r'}"
-  if [[ "$password" == \"*\" || "$password" == \'*\' ]]; then
-    password="${password:1:${#password}-2}"
-  fi
+  [[ -r "$password_file" ]] || { echo "Cannot read $password_file (set POSTGRES_PASSWORD)." >&2; exit 2; }
+  password="$(env_value "$password_file" POSTGRES_PASSWORD)"
 fi
-[[ -n "$password" ]] || { echo "POSTGRES_PASSWORD is empty in $server_env_file." >&2; exit 2; }
+[[ -n "$password" ]] || { echo "POSTGRES_PASSWORD is empty in $password_file." >&2; exit 2; }
 export PGPASSWORD="$password"
 
 command -v docker >/dev/null || { echo "docker is not on the PATH." >&2; exit 2; }
 dotnet ef --version >/dev/null 2>&1 || { echo "dotnet-ef is missing: dotnet tool install --global dotnet-ef" >&2; exit 2; }
 
 if [[ "$(docker inspect -f '{{.State.Running}}' "$postgres_container" 2>/dev/null || true)" != "true" ]]; then
-  echo "The Postgres container '$postgres_container' is not running: start deploy/server first (see deploy/server/README.md)." >&2
+  echo "The Postgres container '$postgres_container' is not running: ${start_hint}." >&2
   exit 2
 fi
 
