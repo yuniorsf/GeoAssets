@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.IO.Compression;
 using GeoAssets.Core.Models;
 using GeoAssets.Core.Models.Geometry;
@@ -87,13 +88,10 @@ internal static class ShapefileParser
             var attrs = new Dictionary<string, string>(header.NumFields, StringComparer.OrdinalIgnoreCase);
             for (var i = 0; i < header.NumFields; i++)
             {
-                var val = reader.GetValue(i + 1)?.ToString()?.Trim() ?? string.Empty;
-                attrs[header.Fields[i].Name] = val;
+                attrs[header.Fields[i].Name] = FormatValue(reader.GetValue(i + 1));
             }
 
-            var name = nameIdx >= 0
-                ? (reader.GetValue(nameIdx + 1)?.ToString()?.Trim() ?? string.Empty)
-                : string.Empty;
+            var name = nameIdx >= 0 ? FormatValue(reader.GetValue(nameIdx + 1)) : string.Empty;
 
             features.Add(new GeoFeature
             {
@@ -109,6 +107,19 @@ internal static class ShapefileParser
 
         return features;
     }
+
+    /// <summary>
+    /// A DBF value as attribute text, independent of the machine's culture (XD01-546): numbers in the invariant culture
+    /// (<c>11.5</c>, never pt-BR's <c>11,5</c>), dates as ISO 8601 (<c>yyyy-MM-dd</c>, with the time only when it has
+    /// one), anything else as its invariant text — trimmed, <c>null</c> as empty.
+    /// </summary>
+    private static string FormatValue(object? value) =>
+        (value switch
+        {
+            DateTime date when date.TimeOfDay == TimeSpan.Zero => date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+            DateTime date => date.ToString("yyyy-MM-dd'T'HH:mm:ss", CultureInfo.InvariantCulture),
+            _ => Convert.ToString(value, CultureInfo.InvariantCulture),
+        } ?? string.Empty).Trim();
 
     private static int FindNameFieldIndex(DbaseFileHeader header)
     {
