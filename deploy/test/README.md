@@ -187,11 +187,13 @@ A suite runs from the repo root, after the stack is healthy, with these variable
   from the image's). Sign-in: the app's `/login` page → MSAL redirect → the IdP's `/Account/Login` → back; msal-browser
   rewrites the discovered `/connect/*` endpoints to `{tenant}/authorize|token|endsession`, which `idp/nginx.conf` sends
   back to `/connect/*`. The setup project signs each persona in once and saves its cookies (the IdP session); the specs
-  sign in through that session without the login page. They don't restore MSAL's token cache to boot signed in: a
-  signed-in boot calls NeutralOperator's order types with a token MSAL gets by refresh token, which this IdP (unlike
-  Entra) mints for the sign-in's kernel scope only — NeutralOperator answers 401 (since XD01-568 the client boots anyway,
-  with the built-in order types and a notice on the service-order page; `boot-without-neutral-operator.spec.ts` restores
-  the cache by reloading the signed-in tab). Reports and failure traces: `TestResults/e2e/`
+  sign in through that session without the login page. The web client's sign-in asks consent for every other API's scope
+  as well (NeutralOperator's here; MSAL.js' `extraScopesToConsent`, XD01-569), so this IdP — unlike Entra, its refresh
+  tokens are not multi-resource — grants them with the sign-in: the access token it issues names every consented API in its
+  `aud` (the kernel's and NeutralOperator's), and NeutralOperator accepts it (`neutral-operator-token.spec.ts` checks the
+  status and `aud` of every `/api/v/neutral-operator/**` call; `boot-without-neutral-operator.spec.ts` restores MSAL's
+  cache by reloading the signed-in tab and gets the order types once NeutralOperator is back). Before XD01-569 the sign-in
+  named the kernel's scope only and NeutralOperator answered 401. Reports and failure traces: `TestResults/e2e/`
   (`playwright-report/`, `test-results/<test>/trace.zip`).
 - **XD01-533 (orders)**: `tests/e2e/suites/orders.sh` runs `tests/GeoAssets.E2E.ServiceOrders` (`Category=E2E`, TRX in
   `TestResults/e2e/orders.trx`). NeutralOperator at `/api/v/neutral-operator/**`, silos by `X-Tenant-Domain`; ledger

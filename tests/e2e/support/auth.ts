@@ -25,12 +25,10 @@ export async function signInThroughIdp(page: Page, persona: Persona): Promise<vo
  * Sign-in with a saved session (the context's storageState, saved by the setup project): the same redirect, but the
  * IdP recognises its session cookie and sends the browser straight back — no login page, nothing typed.
  *
- * Why not restore MSAL's token cache instead (sessionStorage) and boot already signed in: a signed-in boot runs
- * Program.cs's OrderTypeCatalogLoader.LoadAsync, which calls NeutralOperator's `/api/v/neutral-operator/…/order-types`
- * with a token MSAL gets for NeutralOperator's scope by refresh token. Entra's refresh tokens are multi-resource; the
- * stack's IdP (Duende) answers with a token of the sign-in's scope only (the kernel's — Blazor's MSAL sign-in doesn't
- * send AdditionalScopesToConsent), and NeutralOperator answers 401. Since XD01-568 the app boots anyway (built-in order
- * types and a notice; boot-without-neutral-operator.spec.ts boots that way), but the other specs keep the signed-out boot.
+ * The sign-in asks consent for NeutralOperator's scope too (MSAL.js' `extraScopesToConsent`, XD01-569), so the stack's IdP
+ * grants both APIs and a signed-in boot — MSAL's token cache restored from sessionStorage, as
+ * boot-without-neutral-operator.spec.ts boots — gets NeutralOperator's order types (200). The specs still start from the
+ * signed-out boot, which exercises the sign-in redirect each time.
  */
 export async function signInWithSavedSession(page: Page, persona: Persona): Promise<void> {
   const loginPages: string[] = [];
