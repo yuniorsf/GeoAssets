@@ -77,7 +77,7 @@ public sealed class GeoCoreUnavailableEndpointTests : IAsyncLifetime, IDisposabl
                                 ObjectIdClaimTypes = [ClaimTypes.NameIdentifier],
                                 OrganizationIdClaimTypes = [OrganizationClaimType],
                             }));
-                    services.AddScoped<ITenantContext, HttpTenantContext>();
+                    services.AddScoped<ITenantContext, TokenClaimTenantContext>();
                     services.AddSingleton(TimeProvider.System);
 
                     services.AddOrderTypeRegistry(FieldWorkOrderTypes.RegisterAll);

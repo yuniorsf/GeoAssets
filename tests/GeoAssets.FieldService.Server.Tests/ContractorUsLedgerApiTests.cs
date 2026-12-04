@@ -80,7 +80,7 @@ public sealed class ContractorUsLedgerApiTests : IAsyncLifetime, IDisposable
                         new ClaimsPrincipalCurrentUserAccessor(
                             () => sp.GetRequiredService<IHttpContextAccessor>().HttpContext?.User,
                             new ClaimMapping { OrganizationIdClaimTypes = [OrganizationClaimType] }));
-                    services.AddScoped<ITenantContext, HttpTenantContext>();
+                    services.AddScoped<ITenantContext, TokenClaimTenantContext>();
 
                     services.AddSingleton(TimeProvider.System);
                     services.AddDbContext<ServiceOrderDbContext>(options => options.UseSqlite(_connection));

@@ -10,8 +10,8 @@ namespace GeoAssets.FieldService.Server;
 /// (own organization, cross-organization grant, or dispatch recipient). This host wires neither
 /// the rule engine nor the identity data a principal is built from, so it applies a narrower
 /// rule of its own instead of a looser one: <b>the order must belong to the caller's own
-/// tenant</b> (<see cref="ITenantContext.CurrentOrganizationId"/>, read from the token, never
-/// from the request). A grantee or a dispatch recipient of another organization's order is not
+/// tenant</b> (<see cref="ITenantContext.CurrentOrganizationId"/>, the kernel's answer for the
+/// caller's token since XD01-579, never from the request). A grantee or a dispatch recipient of another organization's order is not
 /// served here. <c>EFServiceOrderRepository.GetByIdAsync</c> ignores the tenant query filter,
 /// so without this check any order id would resolve.
 ///

@@ -48,6 +48,10 @@
     <ProjectReference Include="..\..\core\GeoAssets.Domain.NeutralPole\GeoAssets.Domain.NeutralPole.csproj" />
     <ProjectReference Include="..\..\core\GeoAssets.Workflow\GeoAssets.Workflow.csproj" />
     <ProjectReference Include="..\..\workflow\GeoAssets.Workflow.EFCore\GeoAssets.Workflow.EFCore.csproj" />
+    <!-- XD01-579: the caller's organization as the kernel answers it (AddKernelIdentity, AddKernelTenantContext,
+         UseKernelCallerOrganization) and the tenant-scoped workflow store (AddTenantScopedWorkflowPersistence) — the
+         chassis helpers the other vertical hosts use (XD01-561). -->
+    <ProjectReference Include="..\..\workflow\GeoAssets.Workflow.Hosting\GeoAssets.Workflow.Hosting.csproj" />
     <!-- Dynamic dispatch advisory endpoint (XD01-256) needs ICrewRoutingEngine's concrete
          Clarke-Wright implementation and DynamicCrewDispatchAdvisorService. -->
     <ProjectReference Include="..\..\verticals\FieldService\GeoAssets.FieldService.Agents\GeoAssets.FieldService.Agents.csproj" />

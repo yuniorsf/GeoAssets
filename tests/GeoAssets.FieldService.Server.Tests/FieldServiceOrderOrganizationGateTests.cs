@@ -119,7 +119,7 @@ public sealed class FieldServiceOrderOrganizationGateTests : IAsyncLifetime, IDi
                         new ClaimsPrincipalCurrentUserAccessor(
                             () => sp.GetRequiredService<IHttpContextAccessor>().HttpContext?.User,
                             new ClaimMapping { OrganizationIdClaimTypes = [OrganizationClaimType] }));
-                    services.AddScoped<ITenantContext, HttpTenantContext>();
+                    services.AddScoped<ITenantContext, TokenClaimTenantContext>();
 
                     services.AddSingleton(TimeProvider.System);
                     services.AddDbContext<ServiceOrderDbContext>(options => options

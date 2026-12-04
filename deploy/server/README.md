@@ -413,6 +413,21 @@ dotnet ef database update \
   --connection "<FieldService connection string>"
 ```
 
+**Organization of its rows (XD01-579).** `GeoAssets.FieldService.Server` stamps every connection and transaction of its
+`ServiceOrderDbContext` and `FieldServiceDbContext` — and so their organization filters and row-level security — with the
+caller's organization as the kernel answers it for the caller's token (`GET /api/identity/me` at the kernel's root, which
+it derives from its `GeoCoreServer:BaseUrl` by dropping `/api/geoassets`), as the other vertical hosts do (XD01-561); it
+read only a token claim before, which Entra CIAM tokens don't carry, so every user's rows were the all-zero
+organization's. A `GeoAssets.ServiceCaller` is not looked up and keeps the all-zero scope. Every authenticated route now
+answers `503 kernel.unavailable` while the kernel is unreachable (or refuses the caller, e.g. its `403
+organization.mismatch`), and `502 kernel.token-rejected` when the kernel does not accept the token's audience — add the
+FieldService API's audience to the kernel's `AzureAdCiam:AdditionalAudiences`. Rows written before XD01-579 carry the
+all-zero organization and are invisible to organization callers: backfill them in the FieldService database (`"ServiceOrders"`,
+`"ServiceOrderTargets"`, `field_service."ContractorUsLedgerEntries"`, `"UsCatalogItems"`, `field_manhole_audits`,
+`field_icerp_paving_measurements` by `"OrganizationId"`, `field_contractor_us_postings` by `"ContractorOrganizationId"`,
+and the `neutral_operator` tables by their organization column) or delete local test rows. As with the IP-billing host,
+the policies only enforce under a role that neither owns the tables nor is a superuser.
+
 ### Duplicate active organization grants (XD01-394)
 
 `GeoIdentityDbContext` (identity, roles, organization grants; migrations in `apps/GeoAssets.Server/Migrations`) is
