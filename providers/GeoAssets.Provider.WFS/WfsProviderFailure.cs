@@ -9,8 +9,8 @@ namespace GeoAssets.Provider.WFS;
 /// The WFS provider's boundary translation (XD01-545): a WFS service's transport, timeout and parse failures become the
 /// <see cref="InvalidOperationException"/> <see cref="Core.Interfaces.IProviderPlugin.CreateAsync"/> promises — its message
 /// naming the service, the operation and the kind of failure (rate-limited, unavailable, timed out, refused, invalid
-/// response), the original exception its <see cref="Exception.InnerException"/>. A caller's own cancellation is never
-/// translated.
+/// response — an answer <see cref="WfsResponse"/> refuses too, XD01-547), the original exception its
+/// <see cref="Exception.InnerException"/>. A caller's own cancellation is never translated.
 /// </summary>
 internal static class WfsProviderFailure
 {
@@ -19,7 +19,7 @@ internal static class WfsProviderFailure
     public static bool IsTranslatable(Exception exception, CancellationToken ct) => exception switch
     {
         OperationCanceledException => !ct.IsCancellationRequested,
-        HttpRequestException or IOException or JsonException or XmlException => true,
+        HttpRequestException or IOException or JsonException or XmlException or InvalidDataException => true,
         _ => false,
     };
 
@@ -47,6 +47,7 @@ internal static class WfsProviderFailure
             HttpRequestException or IOException => "unavailable (the connection failed).",
             OperationCanceledException => "timed out waiting for an answer.",
             XmlException => "invalid response (not well-formed XML).",
+            InvalidDataException => $"invalid response. {exception.Message}",
             _ => "invalid response (not the GeoJSON expected).",
         };
     }
