@@ -1,0 +1,48 @@
+# XD01-555 — Prometheus of deploy/otel's Compose stack (the Kubernetes one is kubernetes/values/prometheus.yaml: the same
+# OTLP, rule and alerting settings). Metrics arrive over OTLP from the Collector (--web.enable-otlp-receiver); Prometheus
+# scrapes only the observability stack itself. Kept 14 days (--storage.tsdb.retention.time, docker-compose.yaml).
+global:
+  scrape_interval: 30s
+  evaluation_interval: 30s
+  # On every alert: Alertmanager routes "local" at any hour (alertmanager/alertmanager.yml).
+  external_labels:
+    environment: local
+
+# OTLP → Prometheus names (dots → underscores, _total, unit suffixes; job = service.name, instance =
+# service.instance.id). The promoted resource attributes become labels on every series: the Postgres server and
+# database of the Collector's postgresql receiver, and the hosts' deployment.environment.
+otlp:
+  promote_resource_attributes:
+    - deployment.environment
+    - postgresql.server
+    - postgresql.database.name
+
+storage:
+  tsdb:
+    # The SDKs export every 60 s and the Collector batches: accept a sample that arrives somewhat late.
+    out_of_order_time_window: 10m
+
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: [alertmanager:9093]
+
+rule_files:
+  - /etc/prometheus/alerts/*.yaml
+
+scrape_configs:
+  - job_name: prometheus
+    static_configs:
+      - targets: [localhost:9090]
+  - job_name: otel-collector
+    static_configs:
+      - targets: [otel-collector:8888]
+  - job_name: alertmanager
+    static_configs:
+      - targets: [alertmanager:9093]
+  - job_name: loki
+    static_configs:
+      - targets: [loki:3100]
+  - job_name: tempo
+    static_configs:
+      - targets: [tempo:3200]

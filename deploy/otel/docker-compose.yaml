@@ -1,28 +1,183 @@
-services:
-  # Generic placeholder for whatever application emits OTLP telemetry.
-  # Swap the image/command for your real service — the only contract that
-  # matters is the OTEL_EXPORTER_OTLP_* environment below. See README.md
-  # for the equivalent .NET Program.cs wiring.
-  app:
-    image: python:3.12-slim
-    command: >
-      sh -c "pip install --quiet opentelemetry-distro opentelemetry-exporter-otlp &&
-             python -c 'print(\"placeholder app — replace with your real service\")' &&
-             tail -f /dev/null"
-    environment:
-      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
-      OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
-      OTEL_SERVICE_NAME: my-dotnet-service
-    depends_on:
-      - otel-collector
+# XD01-555 — the self-hosted observability stack, Compose project "geoassets-observability": the OpenTelemetry Collector,
+# Prometheus, Alertmanager, Tempo, Loki and Grafana, plus two local sinks that stand in for the alert receivers (Mailpit for
+# email, an HTTP echo for Telegram's API). The other local stacks send OTLP to otel-collector:4317 on their network,
+# geoassets_default, which the Collector joins (start deploy/server first, as for the silos). README.md "Compose".
+#
+#   docker compose -f deploy/otel/docker-compose.yaml up -d
+#   docker compose -f deploy/docker-compose.yaml -f deploy/otel/compose.export.yaml up -d --no-build --no-deps \
+#     server gateway neutral-operator ipbilling-server                         # export on in the geoassets project
+#
+# Settings and secrets come from the git-ignored deploy/otel/.env (.env.example): the Postgres logins the Collector reads
+# database sizes with, and the alert receivers (ALERT_*). Unset, the receivers send to the local sinks. Every published
+# port is bound to the loopback address. Data: the named volumes below, kept 14 days by each backend.
+name: geoassets-observability
 
+services:
   otel-collector:
-    image: otel/opentelemetry-collector-contrib:0.112.0
-    command: ["--config=/etc/otel-collector-config.yaml"]
+    image: otel/opentelemetry-collector-contrib:0.166.0@sha256:3e18fe04181de50bdd72e23ad4a4d6214b54351e63d496f1c58127cc4541ad7f
+    container_name: geoasset-otel-collector
+    restart: unless-stopped
+    command:
+      - --config=/etc/otelcol/pipelines.yaml
+      - --config=/etc/otelcol/checks.yaml
     volumes:
-      - ./otel-collector-config.yaml:/etc/otel-collector-config.yaml:ro
-    env_file:
-      - .env
+      - ./collector/pipelines.yaml:/etc/otelcol/pipelines.yaml:ro
+      - ./collector/checks.compose.yaml:/etc/otelcol/checks.yaml:ro
+    environment:
+      PROMETHEUS_OTLP_ENDPOINT: http://prometheus:9090/api/v1/otlp
+      TEMPO_OTLP_ENDPOINT: tempo:4317
+      LOKI_OTLP_ENDPOINT: http://loki:3100/otlp
+      # The Postgres servers of the local stacks (collector/checks.compose.yaml): deploy/server's (PostgresL) and the COELBA
+      # silo's own (geoasset-postgres-coelba). A login with pg_monitor is enough; locally, the servers' postgres user.
+      POSTGRES_SHARED_MONITOR_USER: ${POSTGRES_SHARED_MONITOR_USER:-postgres}
+      POSTGRES_SHARED_MONITOR_PASSWORD: ${POSTGRES_SHARED_MONITOR_PASSWORD:?set POSTGRES_SHARED_MONITOR_PASSWORD in deploy/otel/.env (deploy/server's POSTGRES_PASSWORD)}
+      POSTGRES_SILO_COELBA_MONITOR_USER: ${POSTGRES_SILO_COELBA_MONITOR_USER:-postgres}
+      POSTGRES_SILO_COELBA_MONITOR_PASSWORD: ${POSTGRES_SILO_COELBA_MONITOR_PASSWORD:?set POSTGRES_SILO_COELBA_MONITOR_PASSWORD in deploy/otel/.env (coelba.env's POSTGRES_PASSWORD)}
+    networks:
+      - default
+      # The hosts send to otel-collector:4317 here, and their readiness endpoints and Postgres servers are probed here.
+      - geoassets
     ports:
-      - "4317:4317" # OTLP gRPC
-      - "4318:4318" # OTLP HTTP
+      - "127.0.0.1:4317:4317"
+      - "127.0.0.1:4318:4318"
+    mem_limit: 384m
+    depends_on:
+      - prometheus
+      - tempo
+      - loki
+
+  prometheus:
+    image: prom/prometheus:v3.16.0@sha256:e04987641b57704f408e31f6373ba4138ecf27cb4a165d24aabb6c38fddd0f06
+    container_name: geoasset-prometheus
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=14d
+      - --storage.tsdb.retention.size=7GB
+      - --web.enable-otlp-receiver
+      - --web.enable-lifecycle
+      # The links in alert notifications.
+      - --web.external-url=http://localhost:9090
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./alerts:/etc/prometheus/alerts:ro
+      - prometheus-data:/prometheus
+    ports:
+      - "127.0.0.1:9090:9090"
+    mem_limit: 768m
+
+  alertmanager:
+    image: prom/alertmanager:v0.35.1@sha256:4e3d029e69c7f61dd53a2b31a3dc427a2b81736cffca185c0854075e07969e36
+    container_name: geoasset-alertmanager
+    restart: unless-stopped
+    # alertmanager/start.sh renders alertmanager.yml from the ALERT_* variables, then starts Alertmanager.
+    entrypoint: ["/bin/sh", "/etc/alertmanager-template/start.sh", "/alertmanager/alertmanager.yml"]
+    command:
+      - --config.file=/alertmanager/alertmanager.yml
+      - --storage.path=/alertmanager
+      - --cluster.listen-address=
+      - --web.external-url=http://localhost:9093
+    environment:
+      # Unset in .env: the receivers go to the local sinks below (no real mail or Telegram message is ever sent).
+      ALERT_SMTP_SMARTHOST: ${ALERT_SMTP_SMARTHOST:-mailpit:1025}
+      ALERT_SMTP_FROM: ${ALERT_SMTP_FROM:-geoassets-alerts@localhost}
+      ALERT_SMTP_USERNAME: ${ALERT_SMTP_USERNAME:-}
+      ALERT_SMTP_PASSWORD: ${ALERT_SMTP_PASSWORD:-}
+      ALERT_SMTP_REQUIRE_TLS: ${ALERT_SMTP_REQUIRE_TLS:-false}
+      ALERT_EMAIL_TO: ${ALERT_EMAIL_TO:-geoassets-team@localhost}
+      ALERT_TELEGRAM_API_URL: ${ALERT_TELEGRAM_API_URL:-http://telegram-sink:8080}
+      ALERT_TELEGRAM_BOT_TOKEN: ${ALERT_TELEGRAM_BOT_TOKEN:-local-sink}
+      ALERT_TELEGRAM_CHAT_ID: ${ALERT_TELEGRAM_CHAT_ID:--1}
+    volumes:
+      - ./alertmanager:/etc/alertmanager-template:ro
+      - alertmanager-data:/alertmanager
+    ports:
+      - "127.0.0.1:9093:9093"
+    mem_limit: 128m
+
+  tempo:
+    image: grafana/tempo:3.1.1@sha256:64e2fbd56d9c2b3412a4b430a58ea59e91a670b1e75f920a0c702213ad145044
+    container_name: geoasset-tempo
+    restart: unless-stopped
+    command: ["-config.file=/conf/tempo.yaml"]
+    volumes:
+      - ./tempo/tempo.yaml:/conf/tempo.yaml:ro
+      - tempo-data:/var/tempo
+    ports:
+      - "127.0.0.1:3200:3200"
+    mem_limit: 768m
+
+  loki:
+    image: grafana/loki:3.7.11@sha256:4c86f2ad5003304c8da84d29da2279b04eb999d716f8089c88e4fa4a44b0781e
+    container_name: geoasset-loki
+    restart: unless-stopped
+    command: ["-config.file=/etc/loki/config.yaml", "-config.expand-env=true"]
+    environment:
+      LOKI_DATA_DIR: /loki
+    volumes:
+      - ./loki/loki.yaml:/etc/loki/config.yaml:ro
+      - loki-data:/loki
+    ports:
+      - "127.0.0.1:3100:3100"
+    mem_limit: 512m
+
+  grafana:
+    image: grafana/grafana:13.3.2-distroless@sha256:d9425e704fa9dff189966b827fbc9b63befc5b443999c7b82193f1b1a73c74f7
+    container_name: geoasset-grafana
+    restart: unless-stopped
+    environment:
+      PROMETHEUS_URL: http://prometheus:9090
+      TEMPO_URL: http://tempo:3200
+      LOKI_URL: http://loki:3100
+      ALERTMANAGER_URL: http://alertmanager:9093
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?set GRAFANA_ADMIN_PASSWORD in deploy/otel/.env}
+      # Local only: anyone on the loopback address may look (Viewer); editing needs the admin login.
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+      GF_NEWS_NEWS_FEED_ENABLED: "false"
+    volumes:
+      - ./grafana/provisioning/datasources:/etc/grafana/provisioning/datasources:ro
+      - ./grafana/provisioning/dashboards:/etc/grafana/provisioning/dashboards:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards/geoassets:ro
+      - grafana-data:/var/lib/grafana
+    ports:
+      # 3000 is often taken by a dev server; Grafana is http://localhost:3300.
+      - "127.0.0.1:3300:3000"
+    mem_limit: 512m
+
+  # The local alert sinks: the team receiver's email (SMTP, web UI http://localhost:8025) and Telegram (Alertmanager's
+  # telegram api_url points here; it answers what Telegram's sendMessage answers and logs each request).
+  mailpit:
+    image: axllent/mailpit:v1.34.1@sha256:1c0beb8db617aa61841cfcbb166529a6c246f606059038e3b0bf08d609fbfb3d
+    container_name: geoasset-mailpit
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8025:8025"
+    mem_limit: 64m
+
+  telegram-sink:
+    image: mendhak/http-https-echo:43@sha256:c4a81744e620ad3cfbffa97374c9c0e545bb3d132b07ebc7745cce6ddee745a1
+    container_name: geoasset-telegram-sink
+    restart: unless-stopped
+    environment:
+      OVERRIDE_RESPONSE_BODY_FILE_PATH: /telegram-ok.json
+    volumes:
+      - ./test/telegram-ok.json:/app/telegram-ok.json:ro
+    mem_limit: 64m
+
+networks:
+  # deploy/server's project network (project "geoassets").
+  geoassets:
+    name: geoassets_default
+    external: true
+
+volumes:
+  prometheus-data:
+  alertmanager-data:
+  tempo-data:
+  loki-data:
+  grafana-data:

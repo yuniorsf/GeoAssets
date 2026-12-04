@@ -3,7 +3,9 @@
 One script brings up a local Kubernetes cluster with the COELBA pilot's five releases — the shared kernel, the COELBA
 silo (a second kernel on a node pool of its own), the gateway, the Web client and NeutralOperator.Server — on Postgres and
 the Service Bus emulator inside the cluster, with a small sample dataset. The releases migrate their databases with their
-own pre-install/pre-upgrade Jobs (XD01-554); XD01-555 (observability) builds on it.
+own pre-install/pre-upgrade Jobs (XD01-554); XD01-555 (observability) builds on it: the overlays in [`values/`](values)
+export OTLP to the Collector `deploy/otel/kubernetes/install.sh --kind` installs (namespace `observability`) — see
+[`deploy/otel/README.md`](../../otel/README.md#kubernetes).
 
 ```bash
 deploy/helm/kind/up.sh                                   # create or reuse everything, install, check

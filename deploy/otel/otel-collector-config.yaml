@@ -1,18 +1,12 @@
-receivers:
-  otlp:
-    protocols:
-      grpc:
-        endpoint: 0.0.0.0:4317
-      http:
-        endpoint: 0.0.0.0:4318
-
-processors:
-  batch: {}
-
+# The vendor fan-out (XD01-33), optional since XD01-555: an overlay of collector/pipelines.yaml (merged after it with a
+# second --config, see compose.vendors.yaml) that sends the same OTLP traces, metrics and logs to New Relic, Datadog and
+# Azure Monitor as well — pipelines of their own next to the self-hosted ones, which are untouched. Credentials from
+# deploy/otel/.env (.env.example, fetch-secrets.sh); a vendor without one fails its exports, so drop it from the pipelines
+# below when you do not use it.
 exporters:
   # New Relic — OTLP/HTTP endpoint, license key passed as the `api-key` header.
   # US endpoint shown; EU accounts must use otlp.eu01.nr-data.net:4318.
-  otlphttp/newrelic:
+  otlp_http/newrelic:
     endpoint: https://otlp.nr-data.net:4318
     headers:
       api-key: ${env:NEW_RELIC_LICENSE_KEY}
@@ -26,20 +20,20 @@ exporters:
 
   # Azure Monitor — connection string carries both the ingestion endpoint
   # and the instrumentation key.
-  azuremonitor:
+  azure_monitor:
     connection_string: ${env:AZURE_MONITOR_CONNECTION_STRING}
 
 service:
   pipelines:
-    traces:
+    traces/vendors:
       receivers: [otlp]
-      processors: [batch]
-      exporters: [otlphttp/newrelic, datadog, azuremonitor]
-    metrics:
+      processors: [memory_limiter, batch]
+      exporters: [otlp_http/newrelic, datadog, azure_monitor]
+    metrics/vendors:
       receivers: [otlp]
-      processors: [batch]
-      exporters: [otlphttp/newrelic, datadog, azuremonitor]
-    logs:
+      processors: [memory_limiter, batch]
+      exporters: [otlp_http/newrelic, datadog, azure_monitor]
+    logs/vendors:
       receivers: [otlp]
-      processors: [batch]
-      exporters: [otlphttp/newrelic, datadog, azuremonitor]
+      processors: [memory_limiter, batch]
+      exporters: [otlp_http/newrelic, datadog, azure_monitor]

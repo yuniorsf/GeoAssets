@@ -1,0 +1,17 @@
+# The vendor fan-out of otel-collector-config.yaml, on top of the self-hosted stack (optional):
+#
+#   docker compose -f deploy/otel/docker-compose.yaml -f deploy/otel/compose.vendors.yaml up -d
+#
+# The Collector then also reads the vendor credentials of deploy/otel/.env (NEW_RELIC_LICENSE_KEY, DD_API_KEY, DD_SITE,
+# AZURE_MONITOR_CONNECTION_STRING).
+services:
+  otel-collector:
+    command:
+      - --config=/etc/otelcol/pipelines.yaml
+      - --config=/etc/otelcol/checks.yaml
+      - --config=/etc/otelcol/vendors.yaml
+    volumes:
+      - ./otel-collector-config.yaml:/etc/otelcol/vendors.yaml:ro
+    env_file:
+      - path: .env
+        required: false

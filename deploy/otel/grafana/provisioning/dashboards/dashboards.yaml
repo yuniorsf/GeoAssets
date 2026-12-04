@@ -1,0 +1,14 @@
+# XD01-555 — the dashboards of deploy/otel/grafana/dashboards, read from /var/lib/grafana/dashboards/geoassets (a bind
+# mount in Compose, the ConfigMap grafana-dashboards-geoassets in Kubernetes) into the folder "GeoAssets". Edit them in
+# the repository: changes made in Grafana are not saved back.
+apiVersion: 1
+
+providers:
+  - name: geoassets
+    folder: GeoAssets
+    type: file
+    disableDeletion: true
+    allowUiUpdates: false
+    updateIntervalSeconds: 60
+    options:
+      path: /var/lib/grafana/dashboards/geoassets

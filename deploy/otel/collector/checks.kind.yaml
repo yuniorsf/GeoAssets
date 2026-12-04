@@ -1,0 +1,44 @@
+# XD01-555 — the probes of the kind cluster of deploy/helm/kind (merged after collector/pipelines.yaml): every release's
+# readiness endpoint, as its readiness probe asks it (/readyz on NeutralOperator.Server, /healthz on the kernel, the silo
+# and the gateway — the charts' probes.readiness.path), and the Postgres server's database sizes. Another cluster copies
+# this file with its own services; nothing else changes.
+#
+# Reaching the releases needs the Collector as an ingress peer of their NetworkPolicies (deploy/otel/kubernetes/README.md).
+# The Postgres login comes from the Secret otel-collector-postgres (POSTGRES_MONITOR_USER / POSTGRES_MONITOR_PASSWORD): a
+# role with pg_monitor is enough.
+receivers:
+  http_check/readiness:
+    collection_interval: 30s
+    targets:
+      - endpoint: http://kernel.geoassets.svc.cluster.local:8080/healthz
+      - endpoint: http://silo-coelba.geoassets.svc.cluster.local:8080/healthz
+      - endpoint: http://gateway.geoassets.svc.cluster.local:8080/healthz
+      - endpoint: http://neutral-operator.geoassets.svc.cluster.local:8080/readyz
+  postgresql/shared:
+    endpoint: postgres.geoassets-deps.svc.cluster.local:5432
+    transport: tcp
+    username: ${env:POSTGRES_MONITOR_USER}
+    password: ${env:POSTGRES_MONITOR_PASSWORD}
+    collection_interval: 60s
+    tls:
+      insecure: true
+
+processors:
+  # The server's name in alerts/platform-alerts.yaml's capacity rules (geoassets:postgres_storage_capacity_bytes). kind
+  # runs one server for every database.
+  resource/postgres-shared:
+    attributes:
+      - key: postgresql.server
+        value: shared
+        action: upsert
+
+service:
+  pipelines:
+    metrics/readiness:
+      receivers: [http_check/readiness]
+      processors: [memory_limiter, batch]
+      exporters: [otlp_http/prometheus]
+    metrics/postgres-shared:
+      receivers: [postgresql/shared]
+      processors: [memory_limiter, resource/postgres-shared, batch]
+      exporters: [otlp_http/prometheus]

@@ -1,0 +1,90 @@
+# XD01-555 — the platform's alert rules, Prometheus rule-file format, evaluated by the self-hosted Prometheus of
+# deploy/otel (Compose and Kubernetes) next to saga-apply-alerts.yaml. Every metric is an OTLP one, in Prometheus'
+# translation (dots → underscores, counters _total, units suffixed; job = the resource's service.name):
+#
+#   http.server.request.duration (ASP.NET Core, s)   → http_server_request_duration_seconds_{count,bucket,sum}
+#   httpcheck.status (the Collector's http_check)    → httpcheck_status (one series per status class, 1 = the class seen)
+#   postgresql.db_size (the Collector's postgresql)   → postgresql_db_size_bytes, by postgresql_database_name and
+#                                                        postgresql_server (promoted resource attributes)
+#
+# Routing (deploy/otel/alertmanager): severity warning|critical → the team (email + Telegram), business hours only
+# (08–18 America/Bahia) in every environment but the local ones.
+groups:
+  - name: geoassets-gateway
+    rules:
+      - alert: GeoAssetsGateway5xxRate
+        # More than 5 % of the gateway's answers are 5xx over 5 minutes — its own 502/504 (a backend down or timing out)
+        # and the backends' 5xx it forwards — with at least 10 of them, so a quiet minute's single failure stays silent.
+        expr: |
+          (
+            sum by (job) (rate(http_server_request_duration_seconds_count{job="geoassets-gateway", http_response_status_code=~"5.."}[5m]))
+              /
+            sum by (job) (rate(http_server_request_duration_seconds_count{job="geoassets-gateway"}[5m]))
+          ) > 0.05
+          and
+          sum by (job) (increase(http_server_request_duration_seconds_count{job="geoassets-gateway", http_response_status_code=~"5.."}[5m])) >= 10
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "The gateway answers more than 5 % of its requests with a 5xx"
+          description: >-
+            {{ $value | humanizePercentage }} of the gateway's requests failed with a 5xx over the last 5 minutes. The
+            "Gateway" dashboard splits them by route (http_route) and by tenant (proxy failures per YARP cluster); a 502 or
+            504 is the gateway failing to reach the backend, any other 5xx is the backend's own — see its dashboard and
+            its logs in Loki by trace id.
+
+  - name: geoassets-readiness
+    rules:
+      - alert: GeoAssetsHostNotReady
+        # The Collector's http_check probes every host's readiness endpoint every 30 s — /readyz on the vertical hosts
+        # (NeutralOperator.Server, IpBilling.Server, FieldService.Server: 503 until the kernel accepts their registration),
+        # /healthz on the kernel, the silos and the gateway (their readiness probes' path). Not ready = no 2xx answer, or
+        # no answer at all.
+        # http_check reports every class per attempt (1 = the class seen) — a refused or timed-out attempt reports them all
+        # 0 — and pushed series linger 5 minutes after their last sample, hence the 1-minute window.
+        expr: max by (http_url) (max_over_time(httpcheck_status{http_status_class="2xx"}[1m])) == 0
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $labels.http_url }} has not been ready for 5 minutes"
+          description: >-
+            The readiness probe of {{ $labels.http_url }} gets no 2xx answer. A vertical host's /readyz stays 503 while the
+            kernel refuses its registration (ServiceCaller credentials, the kernel down): check its logs for the
+            registration warnings. A kernel's or the gateway's /healthz failing means the process does not answer.
+
+  - name: geoassets-postgres-capacity
+    # The storage each Postgres server has, by the name the Collector gives it (resource attribute postgresql.server, set
+    # per receiver in collector/checks.*.yaml). The pilot's Flexible Servers (deploy/terraform/azure/production/main.tf:
+    # shared_postgres storage_mb 131072, the COELBA silo's 262144); a server listed nowhere here raises no storage alert.
+    # Change these with the Terraform — the servers auto-grow, so the alert says "growing past its planned size".
+    rules:
+      - record: geoassets:postgres_storage_capacity_bytes
+        expr: vector(137438953472)
+        labels:
+          postgresql_server: shared
+      - record: geoassets:postgres_storage_capacity_bytes
+        expr: vector(274877906944)
+        labels:
+          postgresql_server: silo-coelba
+
+  - name: geoassets-postgres
+    rules:
+      - alert: GeoAssetsPostgresStorageHigh
+        # The server's databases (postgresql.db_size: every database's size, WAL and temporary files not included) past
+        # 80 % of its storage.
+        expr: |
+          sum by (postgresql_server) (postgresql_db_size_bytes)
+            / on (postgresql_server)
+          geoassets:postgres_storage_capacity_bytes
+          > 0.8
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Postgres server {{ $labels.postgresql_server }} uses {{ $value | humanizePercentage }} of its storage"
+          description: >-
+            Its databases hold more than 80 % of the storage planned for it (geoassets:postgres_storage_capacity_bytes).
+            The Flexible Server auto-grows its disk, so nothing stops yet; raise storage_mb in the Terraform (and the
+            capacity here) or find what grew — the "Pilot overview" dashboard lists the databases' sizes.

@@ -49,7 +49,10 @@ The releases meet only through Service names and the shared labels `app.kubernet
   Gateway Ingress Controller or Application Gateway for Containers), `serviceAccount.annotations` + `podLabels` (Workload
   Identity), `secretsStoreCsi.secretProviderClass` (the Key Vault `SecretProviderClass`, created outside the charts).
 
-Observability wiring is XD01-555.
+Observability (XD01-555): every chart's `observability.exportEnabled`/`otlpEndpoint` sends OTLP to the Collector of
+[`deploy/otel`](../otel/README.md#kubernetes), which installs in a namespace of its own (`deploy/otel/kubernetes/install.sh`);
+the kind overlays turn export on and add the Collector as an ingress peer (its readiness probes) and as the silo's OTLP
+egress peer.
 
 ## Database migrations (XD01-554)
 
