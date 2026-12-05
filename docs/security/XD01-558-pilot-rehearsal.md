@@ -75,7 +75,8 @@ fails on COELBA's own members' reads. Seven tickets block XD01-217: XD01-599, 60
   the tiles' p95 (66 / 50 ms), left to XD01-606.
 - **F8 — Cold low-zoom silo tiles.** After phase 2's scope write advanced COELBA's tile version, the three users saw an
   empty map: the silo's tiles at zooms 7–12 took ≈ 30 s and were cancelled (499/500). Zooming to 18 drew at once.
-  XD01-606.
+  XD01-606: aggregates up to zoom 12 now come from a cell rollup; after a write, each zoom 6–12 viewport over Salvador
+  draws in under a second (`docs/perf/XD01-606-silo-low-zoom-tiles.md`).
 
 Minor observations, no ticket:
 

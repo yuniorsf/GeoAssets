@@ -25,6 +25,11 @@ namespace GeoAssets.Provider.PostgreSQL.Repositories;
 /// <see cref="AggregateGridSize"/>² cells per tile: one point per non-empty cell, at the mean of its features' centroids,
 /// counting the features whose centroid falls in it (each feature counts in one tile per zoom); the centroids are the
 /// stored, GiST-indexed <c>geom_3857_centroid</c> column (XD01-457), so an aggregate never reads a feature's geometry.
+/// Up to <see cref="CellRollupMaxZoom"/> an aggregate is read from the rollup instead (XD01-606): the tile's cells of
+/// <c>geo_entity_tile_cell</c> (level zoom + 6, kept by the <c>AddGeoEntityTileCells</c> migration's triggers) plus the
+/// pending changes of <c>geo_entity_tile_cell_change</c> not yet folded into them (<see cref="PostgresTileCellCompaction"/>),
+/// at most 4,096 cells per layer whatever the features under the tile; a scope-limited grant's features (no rollup keeps
+/// a scope) are counted from their <c>scopeId</c> rows. The counts are the live ones, the points their centroids' mean.
 /// Any other tier draws the features themselves, simplified first (Douglas–Peucker, <c>ST_Simplify</c> keeping collapsed
 /// geometries, one tile unit at the tile's zoom — <c>ST_AsMVTGeom</c> then snaps them to the tile grid and repairs an
 /// invalid polygon), each geometry computed once (XD01-457).</para>
@@ -66,6 +71,16 @@ public sealed class PostgresVectorTileSource : IVectorTileSource
     /// <summary>The cells per side of an aggregate layer's grid.</summary>
     public const int AggregateGridSize = 64;
 
+    /// <summary>
+    /// The highest zoom whose aggregates are read from the cell rollup (levels <see cref="AggregateGridLevels"/> to
+    /// <c>CellRollupMaxZoom + AggregateGridLevels</c>, as the <c>AddGeoEntityTileCells</c> migration keeps them); above it
+    /// a tile is small enough to count its features live.
+    /// </summary>
+    public const int CellRollupMaxZoom = 12;
+
+    /// <summary>How many levels an aggregate's cells are below its tile's zoom: <see cref="AggregateGridSize"/> = 2⁶.</summary>
+    public const int AggregateGridLevels = 6;
+
     /// <summary>The default <see cref="MaxFeaturesPerTile"/>.</summary>
     public const int DefaultMaxFeaturesPerTile = TileFeatureBudget.DefaultMaxFeaturesPerTile;
 
@@ -77,7 +92,8 @@ public sealed class PostgresVectorTileSource : IVectorTileSource
 
     private static readonly ILodPolicy VectorEverywhere = new LodPolicy(LodThresholds.VectorOnly);
 
-    private const string TileSql = """
+    /// <summary>The statement up to the aggregate tier's cells: the tile, hidden layers, rule keys and discrete features.</summary>
+    private const string TileSqlHead = """
         WITH tile AS (
             SELECT t.envelope, ST_XMin(t.envelope) AS xmin, ST_YMin(t.envelope) AS ymin,
                    ST_XMax(t.envelope) AS xmax, ST_YMax(t.envelope) AS ymax,
@@ -127,23 +143,11 @@ public sealed class PostgresVectorTileSource : IVectorTileSource
             CROSS JOIN tile
             LEFT JOIN rule_keys rk ON rk.layer = d.layer
         ),
-        aggregate_cells AS (
-            SELECT array_position(@layers, e."AssetTypeId") AS ord, e."AssetTypeId" AS layer, count(*)::int AS count,
-                   avg(ST_X(e.geom_3857_centroid)) AS x, avg(ST_Y(e.geom_3857_centroid)) AS y
-            FROM geo_entity e
-            CROSS JOIN tile
-            CROSS JOIN hidden
-            WHERE e."AssetTypeId" = ANY(@aggregate)
-              AND e."AssetTypeId" <> ALL(hidden.layers)
-              AND (e."OrganizationId" = ANY(@organizations) OR (e."OrganizationId" = ANY(@scopedOrganizations) AND EXISTS (
-                  SELECT 1 FROM geo_entity_attribute a
-                  JOIN unnest(@scopedOrganizations, @scopes) AS g(organization, scope) ON g.scope = a."Value"
-                  WHERE a."EntityId" = e."Id" AND a."Key" = 'scopeId' AND g.organization = e."OrganizationId")))
-              AND e.geom_3857_centroid && tile.envelope
-              AND ST_X(e.geom_3857_centroid) >= tile.xmin AND ST_X(e.geom_3857_centroid) < tile.xmax
-              AND ST_Y(e.geom_3857_centroid) >= tile.ymin AND ST_Y(e.geom_3857_centroid) < tile.ymax
-            GROUP BY e."AssetTypeId", floor((ST_X(e.geom_3857_centroid) - tile.xmin) / @cell), floor((ST_Y(e.geom_3857_centroid) - tile.ymin) / @cell)
-        ),
+
+        """;
+
+    /// <summary>The statement after the aggregate tier's cells: their points, each layer's MVT and the tile.</summary>
+    private const string TileSqlTail = """
         aggregate_features AS (
             SELECT a.ord, a.layer, a.layer AS "assetTypeId", a.count,
                    ST_AsMVTGeom(ST_SetSRID(ST_MakePoint(a.x, a.y), 3857), tile.envelope, @extent, @buffer, true) AS geom
@@ -165,6 +169,87 @@ public sealed class PostgresVectorTileSource : IVectorTileSource
         )
         SELECT string_agg(mvt, ''::bytea ORDER BY ord) FROM layers
         """;
+
+    /// <summary>The aggregate tier counted from <c>geo_entity</c>, above <see cref="CellRollupMaxZoom"/>.</summary>
+    private const string LiveAggregateCells = """
+        aggregate_cells AS (
+            SELECT array_position(@layers, e."AssetTypeId") AS ord, e."AssetTypeId" AS layer, count(*)::int AS count,
+                   avg(ST_X(e.geom_3857_centroid)) AS x, avg(ST_Y(e.geom_3857_centroid)) AS y
+            FROM geo_entity e
+            CROSS JOIN tile
+            CROSS JOIN hidden
+            WHERE e."AssetTypeId" = ANY(@aggregate)
+              AND e."AssetTypeId" <> ALL(hidden.layers)
+              AND (e."OrganizationId" = ANY(@organizations) OR (e."OrganizationId" = ANY(@scopedOrganizations) AND EXISTS (
+                  SELECT 1 FROM geo_entity_attribute a
+                  JOIN unnest(@scopedOrganizations, @scopes) AS g(organization, scope) ON g.scope = a."Value"
+                  WHERE a."EntityId" = e."Id" AND a."Key" = 'scopeId' AND g.organization = e."OrganizationId")))
+              AND e.geom_3857_centroid && tile.envelope
+              AND ST_X(e.geom_3857_centroid) >= tile.xmin AND ST_X(e.geom_3857_centroid) < tile.xmax
+              AND ST_Y(e.geom_3857_centroid) >= tile.ymin AND ST_Y(e.geom_3857_centroid) < tile.ymax
+            GROUP BY e."AssetTypeId", floor((ST_X(e.geom_3857_centroid) - tile.xmin) / @cell), floor((ST_Y(e.geom_3857_centroid) - tile.ymin) / @cell)
+        ),
+        """;
+
+    /// <summary>
+    /// The aggregate tier read from the cell rollup, up to <see cref="CellRollupMaxZoom"/>: the tile's folded cells and
+    /// its pending changes, each grouped into the zoom + 6 grid by <c>geo_entity_tile_cell_index</c>, then
+    /// <see cref="ScopedAggregateCells"/> when the read has a scope-limited grant, then <see cref="RollupAggregateCellsTail"/>.
+    /// </summary>
+    private const string RollupAggregateCells = """
+        aggregate_cells AS (
+            SELECT array_position(@layers, s.layer) AS ord, s.layer, sum(s.count)::int AS count,
+                   sum(s.sx) / sum(s.count) AS x, sum(s.sy) / sum(s.count) AS y
+            FROM (
+                SELECT c."AssetTypeId" AS layer, c."X" AS cx, c."Y" AS cy, c."Count" AS count, c."SumX" AS sx, c."SumY" AS sy
+                FROM geo_entity_tile_cell c
+                WHERE c."OrganizationId" = ANY(@organizations) AND c."AssetTypeId" = ANY(@aggregate)
+                  AND c."Level" = @level AND c."TileX" = @x AND c."TileY" = @southY
+                UNION ALL
+                SELECT d."AssetTypeId", geo_entity_tile_cell_index(d."X", @level), geo_entity_tile_cell_index(d."Y", @level),
+                       d."Count", d."X" * d."Count", d."Y" * d."Count"
+                FROM geo_entity_tile_cell_change d
+                CROSS JOIN tile
+                WHERE d."OrganizationId" = ANY(@organizations) AND d."AssetTypeId" = ANY(@aggregate)
+                  AND d."X" BETWEEN tile.xmin AND tile.xmax
+                  AND geo_entity_tile_cell_index(d."X", @z) = @x AND geo_entity_tile_cell_index(d."Y", @z) = @southY
+
+        """;
+
+    /// <summary>The end of <see cref="RollupAggregateCells"/>: the cells grouped per layer and cell.</summary>
+    private const string RollupAggregateCellsTail = """
+            ) AS s
+            CROSS JOIN hidden
+            WHERE s.layer <> ALL(hidden.layers)
+            GROUP BY s.layer, s.cx, s.cy
+            HAVING sum(s.count) > 0
+        ),
+        """;
+
+    /// <summary>
+    /// A scope-limited grant's features in the tile, for <see cref="RollupAggregateCells"/>: found from their indexed
+    /// <c>scopeId</c> rows (each (organization, scope) pair once; never an organization the read covers whole, whose
+    /// rows the cells already count) and placed in the same grid.
+    /// </summary>
+    private const string ScopedAggregateCells = """
+        UNION ALL
+                SELECT e."AssetTypeId", geo_entity_tile_cell_index(ST_X(e.geom_3857_centroid), @level),
+                       geo_entity_tile_cell_index(ST_Y(e.geom_3857_centroid), @level),
+                       1, ST_X(e.geom_3857_centroid), ST_Y(e.geom_3857_centroid)
+                FROM (SELECT DISTINCT g.organization, g.scope FROM unnest(@scopedOrganizations, @scopes) AS g(organization, scope)) AS g
+                JOIN geo_entity_attribute a ON a."Key" = 'scopeId' AND a."Value" = g.scope
+                JOIN geo_entity e ON e."Id" = a."EntityId" AND e."OrganizationId" = g.organization
+                WHERE e."OrganizationId" <> ALL(@organizations) AND e."AssetTypeId" = ANY(@aggregate)
+                  AND e.geom_3857_centroid IS NOT NULL AND NOT ST_IsEmpty(e.geom_3857_centroid)
+                  AND geo_entity_tile_cell_index(ST_X(e.geom_3857_centroid), @z) = @x
+                  AND geo_entity_tile_cell_index(ST_Y(e.geom_3857_centroid), @z) = @southY
+        """;
+
+    private const string LiveTileSql = TileSqlHead + LiveAggregateCells + TileSqlTail;
+
+    private const string RollupTileSql = TileSqlHead + RollupAggregateCells + RollupAggregateCellsTail + TileSqlTail;
+
+    private const string ScopedRollupTileSql = TileSqlHead + RollupAggregateCells + ScopedAggregateCells + RollupAggregateCellsTail + TileSqlTail;
 
     private readonly DbContextOptions<GeoAssetsDbContext> _dbOptions;
     private readonly ITenantContext _tenantContext;
@@ -246,8 +331,12 @@ public sealed class PostgresVectorTileSource : IVectorTileSource
             var transaction = await db.Database.BeginTransactionAsync(timeout.Token).ConfigureAwait(false);
             await using (transaction.ConfigureAwait(false))
             {
+                // Up to CellRollupMaxZoom the aggregates come from the cell rollup, with a scope-limited grant's features added.
+                var sql = address.Z > CellRollupMaxZoom ? LiveTileSql
+                    : scope.Scopes.Length > 0 ? ScopedRollupTileSql
+                    : RollupTileSql;
                 var command = new NpgsqlCommand(
-                    TileSql, (NpgsqlConnection)db.Database.GetDbConnection(), (NpgsqlTransaction)transaction.GetDbTransaction());
+                    sql, (NpgsqlConnection)db.Database.GetDbConnection(), (NpgsqlTransaction)transaction.GetDbTransaction());
                 await using (command.ConfigureAwait(false))
                 {
                     AddParameters(command, address, scope, layers, discrete, aggregate, properties);
@@ -269,6 +358,8 @@ public sealed class PostgresVectorTileSource : IVectorTileSource
         parameters.Add(new NpgsqlParameter("z", NpgsqlDbType.Integer) { Value = address.Z });
         parameters.Add(new NpgsqlParameter("x", NpgsqlDbType.Integer) { Value = address.X });
         parameters.Add(new NpgsqlParameter("y", NpgsqlDbType.Integer) { Value = address.Y });
+        parameters.Add(new NpgsqlParameter("level", NpgsqlDbType.Integer) { Value = address.Z + AggregateGridLevels });
+        parameters.Add(new NpgsqlParameter("southY", NpgsqlDbType.Integer) { Value = TileAddress.TilesPerAxis(address.Z) - 1 - address.Y });
         parameters.Add(new NpgsqlParameter("margin", NpgsqlDbType.Double) { Value = (double)Buffer / Extent });
         parameters.Add(new NpgsqlParameter("extent", NpgsqlDbType.Integer) { Value = Extent });
         parameters.Add(new NpgsqlParameter("buffer", NpgsqlDbType.Integer) { Value = Buffer });

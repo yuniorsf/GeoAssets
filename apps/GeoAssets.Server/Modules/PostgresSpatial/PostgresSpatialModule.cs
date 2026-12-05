@@ -53,8 +53,7 @@ public sealed class PostgresSpatialModule : IGeoAssetsModule, IModuleMiddleware
         // Attribute classification (XD01-502): class breaks and counts pushed down to PostGIS, scoped to the request's tenant.
         services.AddPostgresAttributeClassificationQuery(connectionString);
 
-        // Vector tiles (XD01-432): the PostGIS ST_AsMVT source behind IVectorTileSource, scoped to the request's tenant.
-        services.AddPostgresVectorTileSource(connectionString);
+        AddVectorTileSource(services, connectionString);
 
         // The tile endpoints' state (XD01-434): GeoAssets:Tiles settings and LOD policy, the server tile cache, the layer
         // versions, and the ITileInvalidation the PostGIS writers below report their committed writes' dirty tiles to.
@@ -84,6 +83,18 @@ public sealed class PostgresSpatialModule : IGeoAssetsModule, IModuleMiddleware
         // IFeatureBulkImporter: chunked bulk feature imports (binary COPY + upsert), reloading the organization catalog on
         // completion.
         services.AddPostgresFeatureBulkImporter(connectionString);
+    }
+
+    /// <summary>
+    /// Vector tiles (XD01-432): the PostGIS ST_AsMVT source behind <c>IVectorTileSource</c>, scoped to the request's tenant.
+    /// Its aggregates up to zoom 12 read a cell rollup that <c>geo_entity</c>'s triggers keep (XD01-606), whose pending
+    /// changes <see cref="TileCellCompactor"/> folds into its cells, one replica at a time.
+    /// </summary>
+    private static void AddVectorTileSource(IServiceCollection services, string connectionString)
+    {
+        services.AddPostgresVectorTileSource(connectionString);
+        services.AddPostgresTileCellCompaction(connectionString);
+        services.AddHostedService<TileCellCompactor>();
     }
 
     /// <summary>

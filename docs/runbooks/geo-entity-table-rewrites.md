@@ -1,8 +1,8 @@
 # Runbook: the `geo_entity` table-rewrite migrations (XD01-467)
 
 Two `GeoAssetsDbContext` migrations add a STORED generated geometry column to `geo_entity`. Adding one rewrites the
-whole table under an `ACCESS EXCLUSIVE` lock, so nothing reads or writes `geo_entity` until it commits. On a populated
-database, apply them by hand, in a maintenance window, **before** you roll the kernel image that carries them. Don't let
+whole table under an `ACCESS EXCLUSIVE` lock, so nothing reads or writes `geo_entity` until it commits. A third
+(XD01-606) backfills a rollup from all of `geo_entity` while its writes wait. On a populated database, apply them by hand, in a maintenance window, **before** you roll the kernel image that carries them. Don't let
 the kernel apply them at startup.
 
 | Migration | Ticket | What it does to `geo_entity` | Lock |
@@ -10,6 +10,7 @@ the kernel apply them at startup.
 | `20261126221155_AddGeoEntityGeom3857` | XD01-432 | Two rewrites in one transaction: `geom` becomes `geometry(Geometry,4326)` (`ALTER COLUMN … TYPE`), then the generated `geom_3857` is added. Then the GiST index `IX_geo_entity_geom_3857` is built. | `ACCESS EXCLUSIVE`, from the first statement to the commit |
 | `20261126234247_AddGeoEntityTopologyIndex` | XD01-449 | Builds the GIN index `IX_geo_entity_topology`. No rewrite. | `SHARE` while the index builds: writes wait, reads don't |
 | `20261127112047_AddGeoEntityGeom3857Centroid` | XD01-457 | One rewrite: the generated `geom_3857_centroid` is added. Then the GiST index `IX_geo_entity_geom_3857_centroid` is built. | `ACCESS EXCLUSIVE`, from the first statement to the commit |
+| `20261205135943_AddGeoEntityTileCells` | XD01-606 | No rewrite. Creates the aggregate tiles' cell rollup (`geo_entity_tile_cell`, `geo_entity_tile_cell_change`) and the triggers on `geo_entity` that keep it, then backfills it from `geo_entity`. | `SHARE ROW EXCLUSIVE` from its triggers to the commit: writes wait, reads don't |
 
 Every rewrite also rebuilds **every** index on `geo_entity`: 12 before XD01-432, 15 after XD01-457, including three
 trigram/jsonb GIN indexes. That rebuild is most of the cost, not the geometry expression. On 1 M rows, natively, a
@@ -19,6 +20,12 @@ bare `VACUUM FULL geo_entity` (a rewrite with no new column) takes 26.5 s, and e
 A database that is still empty when it is migrated pays nothing. A new silo is like that: `provision-database.sh` runs
 before the network import. The runbook is for a database that already holds features when one of these migrations
 reaches it, such as the shared kernel's database or a silo that was imported before XD01-457.
+
+The XD01-606 migration rewrites nothing, but its backfill reads all of `geo_entity` while the writes wait. On COELBA's
+4.96 M rows (emulated amd64) it took **1 min 40 s**: 75 s for level 18 from `geo_entity`, 24 s for the twelve coarser
+levels from it (`docs/perf/XD01-606-silo-low-zoom-tiles.md`). That is longer than the kernel's 30 s startup timeout, so
+it is listed in `table-rewrites.txt` and applied by hand like the others. Its window needs no extra disk for a copy of
+`geo_entity`, only the rollup itself (924 MB on COELBA) and its WAL.
 
 ## Why not at startup
 

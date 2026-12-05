@@ -131,7 +131,9 @@ Silicon (a z12 Salvador tile ≈ 1.0–1.3 s drawn warm in Postgres, 4–7 s col
 - The tile budget of `spatial-load-budgets.md` was set on a 24,900-feature grid; Salvador is ≈ 12× denser, and the
   silo's tile cache starts cold for a new caller scope. The `member` run is the number the gate rests on. After
   XD01-605 it no longer collapses and passes every budget but the tiles' p95, which a cold cache's tiles miss by 16 ms
-  on this host; that is XD01-606's, and staging (native Postgres) re-measures it.
+  on this host. XD01-606 (cell rollup for the low-zoom aggregates) left it at 66 ms: the profile's zooms 12–16 are
+  vector-tier tiles, which the rollup doesn't reach (`XD01-606-silo-low-zoom-tiles.md`). Staging (native Postgres)
+  re-measures it.
 - The `service` run passes because it never reaches the expensive path: 867 kB in all, against the member run's
   233 MB. It shows that the gateway, its token validation, its rate limiter and the silo's tile route add little; it
   says nothing about COELBA's data.

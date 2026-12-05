@@ -6,7 +6,9 @@
 # first. On an empty or new database (a new silo, before its import) it applies them like any other.
 #
 # A new migration that rewrites a populated table (a STORED generated column, ALTER COLUMN … TYPE, a volatile DEFAULT, …)
-# adds its line here in the same change, and its section to the runbook. The migration image's build fails when a line
+# adds its line here in the same change, and its section to the runbook. So does one that holds the table's writes for a
+# long backfill from it (XD01-606: AddGeoEntityTileCells creates triggers on geo_entity, then reads all of it). The migration image's build fails when a line
 # names no migration of this directory.
 20261126221155_AddGeoEntityGeom3857 geo_entity
 20261127112047_AddGeoEntityGeom3857Centroid geo_entity
+20261205135943_AddGeoEntityTileCells geo_entity
