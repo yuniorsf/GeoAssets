@@ -7,7 +7,7 @@ namespace GeoAssets.Workflow.Rest.Routing;
 /// <summary>
 /// <see cref="IWorkflowSourceAvailability"/> of the descriptor-routed client (XD01-578), and the one place its merged reads
 /// ask each root: <see cref="ReadEachAsync{T}"/> asks the roots in order and leaves out a root that fails — a host down or
-/// unreachable (the gateway's 502), its 401 or 5xx, an answer it cannot read — logging it at Warning and naming it
+/// unreachable (the gateway's 502), its 401, 403 or 5xx, an answer it cannot read — logging it at Warning and naming it
 /// (<see cref="IOrderApiRoutes.SourceNameOf"/>) in <see cref="Unavailable"/> until that kind's next merged read. Only when
 /// every root fails does the read fail, with the first root's failure, as before. A cancellation of the caller's token is
 /// never a root's failure: it propagates at once.
