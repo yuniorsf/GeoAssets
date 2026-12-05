@@ -132,7 +132,8 @@ After the write, the same tiles were drawn again from Postgres in under a second
 The tiles' p95 is the same as XD01-605's (66 ms), and their max fell from 1.62 s to 316 ms. The profile draws zooms
 12–16, where COELBA's dense types are vector features, not aggregates (`VectorFromZoom` 10–15), so the rollup doesn't
 reach them. **That p95 is not this ticket's low-zoom cost.** It is the discrete tiles' first draw on the emulated
-database. Gate 4 remains open on it, and staging (native Postgres) measures it again.
+database. Gate 4 remained open on it until XD01-607 cut those tiles' draw: tiles p95 24 ms
+([`XD01-607-gate4-vector-tile-p95.md`](XD01-607-gate4-vector-tile-p95.md)).
 
 ## What it costs
 
