@@ -135,9 +135,9 @@ public sealed class PostgresVectorTileSource : IVectorTileSource
         ),
         discrete_features AS MATERIALIZED (
             SELECT d.ord, d.layer, d."Id" AS id, d."Name" AS name, d.layer AS "assetTypeId", d."LayerId"::text AS "layerId",
-                   (SELECT jsonb_object_agg(kv.key, kv.value)
-                    FROM jsonb_each_text(d.custom_attributes) AS kv
-                    WHERE (kv.key = ANY(rk.keys) OR kv.key = ANY(@props)) AND kv.key <> ALL(@reserved)) AS attributes,
+                   (SELECT jsonb_object_agg(k.key, d.custom_attributes ->> k.key)
+                    FROM unnest(coalesce(rk.keys::text[], '{}') || @props) AS k(key)
+                    WHERE d.custom_attributes ? k.key AND k.key <> ALL(@reserved)) AS attributes,
                    ST_AsMVTGeom(ST_Simplify(d.geom_3857, @tolerance, true), tile.envelope, @extent, @buffer, true) AS geom
             FROM discrete d
             CROSS JOIN tile

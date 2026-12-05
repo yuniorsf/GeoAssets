@@ -72,7 +72,8 @@ fails on COELBA's own members' reads. Seven tickets block XD01-217: XD01-599, 60
   refused connections (`53300: sorry, too many clients already`, 1,419 times): its `max_connections` is the default 100
   while the silo's Npgsql pool may grow to 100, and member reads held connections for seconds. XD01-605: pools capped,
   the silo's Postgres tuned, the profile realigned to the map; re-run with 0 failed requests and every budget met but
-  the tiles' p95 (66 / 50 ms), left to XD01-606.
+  the tiles' p95 (66 / 50 ms), left to XD01-606 and met by XD01-607 (24 ms; every budget of the member profile met,
+  `docs/perf/XD01-607-gate4-vector-tile-p95.md`).
 - **F8 — Cold low-zoom silo tiles.** After phase 2's scope write advanced COELBA's tile version, the three users saw an
   empty map: the silo's tiles at zooms 7–12 took ≈ 30 s and were cancelled (499/500). Zooming to 18 drew at once.
   XD01-606: aggregates up to zoom 12 now come from a cell rollup; after a write, each zoom 6–12 viewport over Salvador
