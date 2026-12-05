@@ -49,7 +49,9 @@ services:
       # Telemetry export to the vendors of ../otel/.env stays off until you start the stack with
       # GEOASSETS_TELEMETRY_EXPORT=true (e.g. `GEOASSETS_TELEMETRY_EXPORT=true docker compose up -d`).
       Observability__ExportEnabled: ${GEOASSETS_TELEMETRY_EXPORT:-false}
-      ConnectionStrings__GeoAssets: Host=postgres;Port=5432;Database=geoassets;Username=postgres;Password=${POSTGRES_PASSWORD}
+      # XD01-605: every host on this Postgres caps its pool, so together they stay below its max_connections (100): see
+      # README.md "Database connections". Npgsql's default is 100 per host.
+      ConnectionStrings__GeoAssets: Host=postgres;Port=5432;Database=geoassets;Username=postgres;Password=${POSTGRES_PASSWORD};Maximum Pool Size=${KERNEL_DB_MAX_POOL_SIZE:-30}
       # XD01-551: the NeutralOperator vertical runs in deploy/neutral-operator's GeoAssets.NeutralOperator.Server (the gateway's
       # NEUTRAL_OPERATOR_DESTINATION below), so the kernel hosts no module beyond appsettings.json's 'postgres-spatial'. The
       # rollback mode (README.md "NeutralOperator: NeutralOperator.Server or the kernel") lists it again with
@@ -188,7 +190,7 @@ services:
       # The same OTLP target as the server service when .env sets one (e.g. the local Collector of deploy/otel).
       Observability__Otlp__Endpoint: ${Observability__Otlp__Endpoint:-https://otlp.nr-data.net:4317}
       Observability__Otlp__Protocol: ${Observability__Otlp__Protocol:-Grpc}
-      ConnectionStrings__IpBilling: Host=postgres;Port=5432;Database=geoassets_ipbilling;Username=postgres;Password=${POSTGRES_PASSWORD}
+      ConnectionStrings__IpBilling: Host=postgres;Port=5432;Database=geoassets_ipbilling;Username=postgres;Password=${POSTGRES_PASSWORD};Maximum Pool Size=${IPBILLING_DB_MAX_POOL_SIZE:-10}
       # The kernel's root URL on the project's network (the server service).
       GeoCoreServer__BaseUrl: http://server:8080
       # Bearer-token validation: the same CIAM tenant as the kernel, this host's own API registration as the audience

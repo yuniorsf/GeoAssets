@@ -23,7 +23,7 @@ network="${PERF_NETWORK:-geoassets_default}"
 env_args=()
 while IFS='=' read -r name _; do
   env_args+=(-e "$name")
-done < <(env | grep -E '^PERF_(DURATION|WARMUP|RATE_[A-Z]+|BUDGET_[A-Z0-9_]+|MAX_ERROR_RATE|GATEWAY_URL|SILO_DOMAIN|SILO_ORGANIZATION_ID)=' || true)
+done < <(env | grep -E '^PERF_(DURATION|WARMUP|RATE_[A-Z]+|BUDGET_[A-Z0-9_]+|MAX_ERROR_RATE|GATEWAY_URL|SILO_DOMAIN|SILO_ORGANIZATION_ID|MEMBER_EXTRA)=' || true)
 
 docker run --rm --network "$network" \
   -v "$repo_root/tests/perf:/scripts:ro" \

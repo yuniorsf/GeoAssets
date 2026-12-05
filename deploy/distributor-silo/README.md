@@ -152,6 +152,8 @@ SILO_POSTGRES_PORT=5440
 | Image | The deploy/server one, `postgis/postgis:16-3.5` (same digest) |
 | Volumes | `geoassets-silo-coelba_postgres-data`, `…_wal-archive` (every WAL segment, `archive_timeout` 60 s), `…_backups` (base backups and dumps) |
 | Settings | `wal_level=replica`, `archive_mode=on`, `archive_command` = copy into the WAL archive, `max_wal_size=4GB` |
+| Sizing (XD01-605) | `max_connections` 100, `shared_buffers` 1 GB, `effective_cache_size` 3 GB, `work_mem` 32 MB, `maintenance_work_mem` 256 MB, `random_page_cost` 1.1, `jit` off, `/dev/shm` 1 GB — overridable in the env file: `SILO_POSTGRES_MAX_CONNECTIONS`, `SILO_POSTGRES_SHARED_BUFFERS`, `SILO_POSTGRES_EFFECTIVE_CACHE_SIZE`, `SILO_POSTGRES_WORK_MEM`, `SILO_POSTGRES_SHM_SIZE` |
+| Silo's pool | `Maximum Pool Size` 30 (`SILO_DB_MAX_POOL_SIZE`), in either layout — see `deploy/server/README.md` "Database connections" |
 
 Every `$SILO` command is unchanged: Compose starts `silo-postgres` with the silo. `$SILO down` keeps the volumes;
 **`$SILO down -v` deletes the company's database, its WAL archive and its backups**.

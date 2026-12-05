@@ -10,8 +10,12 @@
 //            is the API read a vertical makes, GET /api/geoassets/organizations/{COELBA}/features/{id} (byid). Its tile
 //            requests still cross the gateway, the token validation, the tile route and the tile cache, so they are kept
 //            as the tile path's envelope (tiles_envelope), not as COELBA's tile budget.
-//   member   a COELBA member's token (the map's own reads): bounds, tiles, wfs and byid (GET /api/geoassets/features/{id})
-//            on COELBA's features — the gate's real tile and API numbers.
+//   member   a COELBA member's token, making the map's own reads of the silo (XD01-605: what the rehearsal's browsers sent
+//            it, MapLibre mode): tiles, style (its style.json), metadata (asset-types, layers, layer-rules,
+//            features/write-access, read when the entry connects) and byid (GET /api/geoassets/features/{id}, a click):
+//            the gate's real tile and API numbers. The map never reads a silo's features/bounds or WFS (a silo is drawn
+//            from tiles only), so those two classes run only when PERF_MEMBER_EXTRA names them (bounds,wfs): they are
+//            measured and held to their budgets then, but the pilot's gate does not include them.
 // Every request goes to the gateway: the silo's tiles under /silos/coelba.local/tiles/… (from its style.json), the API
 // and WFS with X-Tenant-Domain: coelba.local.
 import http from 'k6/http';
@@ -42,20 +46,29 @@ function envNumber(name, fallback) {
 }
 
 // Requests per second in the measured window — the spatial-load profile's rates (one map session's peak, ×3–5).
+const MEMBER_EXTRA = (__ENV.PERF_MEMBER_EXTRA || '').split(',').map(c => c.trim()).filter(c => c !== '');
+for (const cls of MEMBER_EXTRA) {
+  if (cls !== 'bounds' && cls !== 'wfs') fail(`PERF_MEMBER_EXTRA lists bounds and/or wfs (got '${cls}')`);
+}
+
 const RATES = CALLER === 'service'
   ? { byid: envNumber('PERF_RATE_BYID', 5), tiles_envelope: envNumber('PERF_RATE_TILES', 30) }
-  : {
-    // bounds + byid share the caller's api bucket (10/s refill): 8/s keeps one session inside it.
+  : Object.assign({
+    // The API classes share the caller's api bucket (10/s refill): 5/s keeps one caller inside it.
     byid: envNumber('PERF_RATE_BYID', 3),
-    bounds: envNumber('PERF_RATE_BOUNDS', 5),
+    metadata: envNumber('PERF_RATE_METADATA', 1),
+    style: envNumber('PERF_RATE_STYLE', 1),
     tiles: envNumber('PERF_RATE_TILES', 30),
-    wfs: envNumber('PERF_RATE_WFS', 3),
-  };
+  },
+  MEMBER_EXTRA.includes('bounds') ? { bounds: envNumber('PERF_RATE_BOUNDS', 5) } : {},
+  MEMBER_EXTRA.includes('wfs') ? { wfs: envNumber('PERF_RATE_WFS', 3) } : {});
 
-// docs/perf/spatial-load-budgets.md: bounds and wfs 75/250 ms, tiles 50/200 ms (p95/p99). A read by id has no budget of
-// its own there; it is held to the bounds budget, the tighter of the API ones.
+// docs/perf/spatial-load-budgets.md: bounds and wfs 75/250 ms, tiles 50/200 ms (p95/p99). A read by id, the style and
+// the metadata reads have no budget of their own there; they are held to the bounds budget, the tighter of the API ones.
 const BUDGETS = {
   byid: { p95: envNumber('PERF_BUDGET_BYID_P95_MS', 75), p99: envNumber('PERF_BUDGET_BYID_P99_MS', 250) },
+  metadata: { p95: envNumber('PERF_BUDGET_METADATA_P95_MS', 75), p99: envNumber('PERF_BUDGET_METADATA_P99_MS', 250) },
+  style: { p95: envNumber('PERF_BUDGET_STYLE_P95_MS', 75), p99: envNumber('PERF_BUDGET_STYLE_P99_MS', 250) },
   bounds: { p95: envNumber('PERF_BUDGET_BOUNDS_P95_MS', 75), p99: envNumber('PERF_BUDGET_BOUNDS_P99_MS', 250) },
   tiles: { p95: envNumber('PERF_BUDGET_TILES_P95_MS', 50), p99: envNumber('PERF_BUDGET_TILES_P99_MS', 200) },
   tiles_envelope: { p95: envNumber('PERF_BUDGET_TILES_P95_MS', 50), p99: envNumber('PERF_BUDGET_TILES_P99_MS', 200) },
@@ -206,6 +219,22 @@ export function byid() {
     'byid: 200': r => r.status === 200,
     'byid: the pole': r => r.status === 200 && r.json('id') === id,
   });
+}
+
+export function style() {
+  const path = `/silos/${SILO_DOMAIN}/tiles/style.json`;
+  const res = http.get(`${GATEWAY_URL}${path}`, { headers: headers(), tags: { name: 'coelba style.json' } });
+  check(res, { 'style: 200': r => r.status === 200 && r.json('version') === 8 });
+}
+
+// What the map's silo entry reads when it connects (RestAssetProvider, XD01-484/494), one of them per iteration.
+const METADATA_PATHS = ['asset-types', 'layers', 'layer-rules', 'features/write-access'];
+
+export function metadata() {
+  const random = iterationRandom();
+  const path = `/api/geoassets/${METADATA_PATHS[Math.floor(random() * METADATA_PATHS.length)]}`;
+  const res = http.get(`${GATEWAY_URL}${path}`, { headers: headers(SILO), tags: { name: 'coelba entry metadata' } });
+  check(res, { 'metadata: 200': r => r.status === 200 });
 }
 
 export function bounds() {

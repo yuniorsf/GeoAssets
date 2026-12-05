@@ -219,6 +219,30 @@ Nothing is served until a file is configured: mount it read-only into the `serve
 `/tiles/**` route and tile rate limit). They are deployment-wide: every caller with `features:read`, of any organization,
 reads all of them, so never configure one organization's data here.
 
+## Database connections (XD01-605)
+
+Every host caps its Npgsql pool with `Maximum Pool Size` in its connection string. Without a cap Npgsql opens up to 100
+per host, so under load one host can take every connection a Postgres server has. That happened in the pilot
+rehearsal: the COELBA silo got `53300 sorry, too many clients already` on its own Postgres, and every read failed or
+waited (XD01-558, gate 4). The pools sharing one server must stay below its `max_connections`, minus a reserve for
+`psql`, migrations, backups and the Collector's checks.
+
+| Host (Compose file) | On | Variable | Default |
+|---|---|---|---|
+| kernel (`deploy/server`) | this stack's Postgres | `KERNEL_DB_MAX_POOL_SIZE` | 30 |
+| IpBilling.Server (`deploy/server`) | this stack's Postgres | `IPBILLING_DB_MAX_POOL_SIZE` | 10 |
+| NeutralOperator.Server (`deploy/neutral-operator`) | this stack's Postgres | `NEUTRAL_OPERATOR_DB_MAX_POOL_SIZE` | 15 |
+| a silo, shared layout (`deploy/distributor-silo`) | this stack's Postgres | `SILO_DB_MAX_POOL_SIZE` | 30 |
+| a silo, own layout (`own-postgres`) | its own Postgres (`SILO_POSTGRES_MAX_CONNECTIONS`, 100) | `SILO_DB_MAX_POOL_SIZE` | 30 |
+
+Each kernel replica adds two unpooled listening connections (below). This stack's Postgres keeps its default
+`max_connections` (100): the kernel, IpBilling, NeutralOperator and one shared-layout silo take at most 85. A second
+shared-layout silo needs smaller pools or a larger `max_connections`. A request that finds its pool full waits for a
+connection (Npgsql's `Timeout`, 15 s) instead of failing the server for everyone.
+
+In Kubernetes and Azure the connection strings come from Key Vault. The Terraform's `postgres` module writes
+`Maximum Pool Size` into them (`max_pool_size`, default 30); `deploy/terraform/azure/README.md` has the budget per SKU.
+
 ## Several kernel replicas (XD01-458, XD01-508)
 
 Any number of `server` replicas may run over the one GeoAssets database (behind the gateway's `Destinations:GeoAssets`);

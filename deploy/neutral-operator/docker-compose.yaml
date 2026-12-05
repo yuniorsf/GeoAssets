@@ -45,7 +45,9 @@ services:
       # Telemetry export to the vendors of ../otel/.env stays off until you start the stack with
       # GEOASSETS_TELEMETRY_EXPORT=true (e.g. `GEOASSETS_TELEMETRY_EXPORT=true docker compose up -d`).
       Observability__ExportEnabled: ${GEOASSETS_TELEMETRY_EXPORT:-false}
-      ConnectionStrings__NeutralOperator: Host=${POSTGRES_HOST:-postgres};Port=5432;Database=geoassets_neutral_operator;Username=postgres;Password=${POSTGRES_PASSWORD}
+      # XD01-605: capped, so it fits deploy/server's Postgres budget with the other hosts (deploy/server/README.md
+      # "Database connections").
+      ConnectionStrings__NeutralOperator: Host=${POSTGRES_HOST:-postgres};Port=5432;Database=geoassets_neutral_operator;Username=postgres;Password=${POSTGRES_PASSWORD};Maximum Pool Size=${NEUTRAL_OPERATOR_DB_MAX_POOL_SIZE:-15}
       # The kernel's root URL on the shared network (the deploy/server "server" service).
       GeoCoreServer__BaseUrl: ${GEOCORE_SERVER_BASE_URL:-http://server:8080}
       # The gateway's root on the same network (XD01-520): orders on a distributor silo's features reserve and release on that
