@@ -10,8 +10,8 @@ using Xunit;
 namespace GeoAssets.Workflow.Rest.Tests.Routing;
 
 /// <summary>
-/// XD01-578: a root that fails — its host down behind the gateway (502), refusing the caller's token (401) or not reachable
-/// at all — degrades only its own part of a merged read: the order types and the service-order lists keep the healthy
+/// XD01-578: a root that fails — its host down behind the gateway (502), refusing the caller's token (401), refusing the
+/// caller (403, XD01-602: IpBilling.Server to an ISP user) or not reachable at all — degrades only its own part of a merged read: the order types and the service-order lists keep the healthy
 /// roots' answers, kernel first, and name the failing source; only when every root fails does the read fail.
 /// </summary>
 public sealed class DescriptorRoutedPartialMergeTests
@@ -20,7 +20,7 @@ public sealed class DescriptorRoutedPartialMergeTests
     private const string VerticalSource = GatewayDouble.VerticalPath;
 
     /// <summary>How a failing root fails, as the theories name it: its gateway status, or 0 for a refused connection.</summary>
-    private const int BadGateway = 502, Unauthorized = 401, ConnectionRefused = 0;
+    private const int BadGateway = 502, Unauthorized = 401, Forbidden = 403, ConnectionRefused = 0;
 
     private static GatewayDouble TwoRoots() => new GatewayDouble()
         .Serves(GatewayDouble.KernelPath, GatewayDouble.Order("k1"), GatewayDouble.Order("k2"))
@@ -38,6 +38,7 @@ public sealed class DescriptorRoutedPartialMergeTests
     [Theory]
     [InlineData(BadGateway)]
     [InlineData(Unauthorized)]
+    [InlineData(Forbidden)]
     [InlineData(ConnectionRefused)]
     public async Task GetAllAsync_WhenTheVerticalFails_ListsTheKernelsOrders_AndNamesTheVertical(int failure)
     {
@@ -56,6 +57,7 @@ public sealed class DescriptorRoutedPartialMergeTests
     [Theory]
     [InlineData(BadGateway)]
     [InlineData(Unauthorized)]
+    [InlineData(Forbidden)]
     [InlineData(ConnectionRefused)]
     public async Task GetAllAsync_WhenTheKernelFails_ListsTheVerticalsOrders_AndNamesTheKernel(int failure)
     {
@@ -106,6 +108,17 @@ public sealed class DescriptorRoutedPartialMergeTests
         var act = () => clients.Orders.GetAllAsync();
 
         (await act.Should().ThrowAsync<HttpRequestException>()).Which.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        clients.Availability.Unavailable.Select(s => s.Name).Should().Equal(UnavailableWorkflowSource.KernelName, VerticalSource);
+    }
+
+    [Fact]
+    public async Task GetAllAsync_WhenEveryRootAnswers403_Fails_WithTheKernels403_AndNamesBoth()
+    {
+        var clients = Clients(TwoRoots().Fails(GatewayDouble.KernelPath, HttpStatusCode.Forbidden).Fails(GatewayDouble.VerticalPath, HttpStatusCode.Forbidden));
+
+        var act = () => clients.Orders.GetAllAsync();
+
+        (await act.Should().ThrowAsync<HttpRequestException>()).Which.StatusCode.Should().Be(HttpStatusCode.Forbidden);
         clients.Availability.Unavailable.Select(s => s.Name).Should().Equal(UnavailableWorkflowSource.KernelName, VerticalSource);
     }
 
@@ -170,6 +183,7 @@ public sealed class DescriptorRoutedPartialMergeTests
     [Theory]
     [InlineData(BadGateway)]
     [InlineData(Unauthorized)]
+    [InlineData(Forbidden)]
     [InlineData(ConnectionRefused)]
     public async Task OrderTypes_WhenTheVerticalFails_AreTheKernels_AndNameTheVertical(int failure)
     {
@@ -185,6 +199,7 @@ public sealed class DescriptorRoutedPartialMergeTests
     [Theory]
     [InlineData(BadGateway)]
     [InlineData(Unauthorized)]
+    [InlineData(Forbidden)]
     [InlineData(ConnectionRefused)]
     public async Task OrderTypes_WhenTheKernelFails_AreTheVerticals_AndNameTheKernel(int failure)
     {
@@ -205,6 +220,19 @@ public sealed class DescriptorRoutedPartialMergeTests
 
         await act.Should().ThrowAsync<HttpRequestException>();
         clients.Availability.Unavailable.Should().HaveCount(2).And.OnlyContain(s => s.Read == WorkflowSourceRead.OrderTypes);
+    }
+
+    [Fact]
+    public async Task OrderTypes_WhenEveryRootAnswers403_Fail_AndNameBoth()
+    {
+        var clients = Clients(TwoRoots().Fails(GatewayDouble.KernelPath, HttpStatusCode.Forbidden).Fails(GatewayDouble.VerticalPath, HttpStatusCode.Forbidden));
+
+        var act = () => clients.OrderTypeRepository.GetAllAsync();
+
+        (await act.Should().ThrowAsync<HttpRequestException>()).Which.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        clients.Availability.Unavailable.Should().Equal(
+            new UnavailableWorkflowSource(UnavailableWorkflowSource.KernelName, WorkflowSourceRead.OrderTypes),
+            new UnavailableWorkflowSource(VerticalSource, WorkflowSourceRead.OrderTypes));
     }
 
     [Fact]
