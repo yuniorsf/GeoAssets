@@ -176,6 +176,39 @@ public sealed class PostgresVectorTileSourceGrantTests(PostgresContainerFixture 
             .Should().Be(expected, "A's two features, the shared one and what the grant on B adds (all four, or its s1 one) — never C's");
     }
 
+    [Theory]
+    [InlineData("unscoped", 7)]
+    [InlineData("scoped", 4)]
+    [InlineData("scoped-twice", 4)]
+    [InlineData("scoped-then-whole", 7)]
+    [InlineData("two-organizations", 5)]
+    public async Task AtACellRollupZoom_AnAggregateLayer_CountsWhatTheGrantsAdd_EachFeatureOnce(string grants, long expected)
+    {
+        // XD01-606: up to CellRollupMaxZoom the cells come from the rollup, and a scoped grant's features from their scopeId
+        // rows — a pair listed twice, or an organization also granted whole, never counts a feature twice.
+        await using var world = await GrantReadWorld.SeedAsync(fixture);
+        var policy = new LodPolicy(
+            LodThresholds.VectorOnly,
+            new Dictionary<string, LodThresholds>(StringComparer.Ordinal) { [world.Poles] = new(GrantReadWorld.Zoom + 1, GrantReadWorld.Zoom + 1) });
+        FeatureReadGrant[] read = grants switch
+        {
+            "unscoped" => [Unscoped(world.OrgB)],
+            "scoped" => [Scoped(world.OrgB, "s1")],
+            "scoped-twice" => [Scoped(world.OrgB, "s1"), Scoped(world.OrgB, "s1")],
+            "scoped-then-whole" => [Scoped(world.OrgB, "s1"), Unscoped(world.OrgB)],
+            _ => [Scoped(world.OrgC, "s1"), Scoped(world.OrgB, "s2")],
+        };
+        var shift = GrantReadWorld.Zoom - PostgresVectorTileSource.CellRollupMaxZoom;
+        var parent = new TileAddress(PostgresVectorTileSource.CellRollupMaxZoom, world.Tile.X >> shift, world.Tile.Y >> shift);
+
+        var payload = await NewSut(world.OrgA, new FixedReadGrants(read), policy)
+            .GetVectorTileAsync(new TileRequest(new TileLayerSet("test", [world.Poles]), parent), CancellationToken.None);
+
+        MvtTile.Decode(payload.Content)[world.Poles].Features
+            .Sum(f => Convert.ToInt64(f.Properties["count"], System.Globalization.CultureInfo.InvariantCulture))
+            .Should().Be(expected, "A's two features, the shared one and what the grants add — never C's unless granted");
+    }
+
     // ── Registration ──────────────────────────────────────────────────────────
 
     [Fact]
