@@ -1,9 +1,9 @@
 # The hosts read a plain Npgsql connection string (ConnectionStrings__*), so the server keeps password authentication.
 # The password is never in Terraform state: an ephemeral value, sent write-only to the server and to each connection
-# string secret, and only when the version below changes. The version follows administrator_password_version *and* the
-# set of databases, so adding a database rotates the password and rewrites every connection string of this server in
-# the same apply (a secret written alone would carry a password the server never received). Rotation: bump
-# administrator_password_version (README, "Rotation").
+# string secret, and only when the version below changes. The version follows administrator_password_version, the
+# set of databases *and* max_pool_size, so adding a database or resizing the pools rotates the password and rewrites
+# every connection string of this server in the same apply (a secret written alone would carry a password the server
+# never received). Rotation: bump administrator_password_version (README, "Rotation").
 ephemeral "random_password" "administrator" {
   length      = 40
   special     = false
@@ -13,7 +13,7 @@ ephemeral "random_password" "administrator" {
 }
 
 locals {
-  password_version = parseint(substr(sha256("${var.administrator_password_version}|${join(",", sort(keys(var.databases)))}"), 0, 12), 16)
+  password_version = parseint(substr(sha256("${var.administrator_password_version}|${join(",", sort(keys(var.databases)))}|${var.max_pool_size}"), 0, 12), 16)
 }
 
 resource "azurerm_postgresql_flexible_server" "this" {
@@ -94,6 +94,15 @@ resource "azurerm_postgresql_flexible_server_configuration" "connection_throttle
   depends_on = [azurerm_postgresql_flexible_server_configuration.log_checkpoints]
 }
 
+# XD01-605: the hosts' reads are short; compiling a 10,000-row read cost about 1 s of its 3.3 s in the pilot rehearsal.
+resource "azurerm_postgresql_flexible_server_configuration" "jit" {
+  name      = "jit"
+  server_id = azurerm_postgresql_flexible_server.this.id
+  value     = "off"
+
+  depends_on = [azurerm_postgresql_flexible_server_configuration.connection_throttle]
+}
+
 resource "azurerm_postgresql_flexible_server_database" "this" {
   for_each = var.databases
 
@@ -102,7 +111,7 @@ resource "azurerm_postgresql_flexible_server_database" "this" {
   charset   = "UTF8"
   collation = "en_US.utf8"
 
-  depends_on = [azurerm_postgresql_flexible_server_configuration.connection_throttle]
+  depends_on = [azurerm_postgresql_flexible_server_configuration.jit]
 
   lifecycle {
     prevent_destroy = true
@@ -115,6 +124,6 @@ resource "azurerm_key_vault_secret" "connection_string" {
   name             = each.value
   key_vault_id     = var.key_vault_id
   content_type     = "npgsql-connection-string"
-  value_wo         = "Host=${azurerm_postgresql_flexible_server.this.fqdn};Port=5432;Database=${azurerm_postgresql_flexible_server_database.this[each.key].name};Username=${var.administrator_login};Password=${ephemeral.random_password.administrator.result};SSL Mode=VerifyFull"
+  value_wo         = "Host=${azurerm_postgresql_flexible_server.this.fqdn};Port=5432;Database=${azurerm_postgresql_flexible_server_database.this[each.key].name};Username=${var.administrator_login};Password=${ephemeral.random_password.administrator.result};SSL Mode=VerifyFull;Maximum Pool Size=${var.max_pool_size}"
   value_wo_version = local.password_version
 }

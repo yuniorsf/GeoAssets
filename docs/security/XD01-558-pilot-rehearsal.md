@@ -70,7 +70,9 @@ fails on COELBA's own members' reads. Seven tickets block XD01-217: XD01-599, 60
   sample is `1` and `increase(…[15m])` stays `0`. The same blind spot is in two other saga alerts. XD01-604.
 - **F7 — COELBA's member reads collapse under the pilot's load (gate 4).** See the perf record. The silo's own Postgres
   refused connections (`53300: sorry, too many clients already`, 1,419 times): its `max_connections` is the default 100
-  while the silo's Npgsql pool may grow to 100, and member reads held connections for seconds. XD01-605.
+  while the silo's Npgsql pool may grow to 100, and member reads held connections for seconds. XD01-605: pools capped,
+  the silo's Postgres tuned, the profile realigned to the map; re-run with 0 failed requests and every budget met but
+  the tiles' p95 (66 / 50 ms), left to XD01-606.
 - **F8 — Cold low-zoom silo tiles.** After phase 2's scope write advanced COELBA's tile version, the three users saw an
   empty map: the silo's tiles at zooms 7–12 took ≈ 30 s and were cancelled (499/500). Zooming to 18 drew at once.
   XD01-606.

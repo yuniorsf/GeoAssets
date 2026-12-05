@@ -99,6 +99,17 @@ variable "databases" {
   }
 }
 
+variable "max_pool_size" {
+  description = "Maximum Pool Size of every connection string: the connections one replica of a host opens at most. Replicas x this, summed over the hosts sharing the server, must stay below the SKU's max_connections (README, \"Database connections\")."
+  type        = number
+  default     = 30
+
+  validation {
+    condition     = var.max_pool_size >= 1 && var.max_pool_size <= 200 && floor(var.max_pool_size) == var.max_pool_size
+    error_message = "max_pool_size must be a whole number from 1 to 200."
+  }
+}
+
 variable "key_vault_id" {
   description = "Vault receiving the connection string secrets."
   type        = string

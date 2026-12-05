@@ -88,6 +88,26 @@ NeutralOperator.Server `…__Consumers__OccupancyApplySagaApplied__SubscriptionN
 `…__Consumers__OccupancyApplySagaRejected__SubscriptionName=neutral-operator-rejected`; a silo `silo-<company>-ledger` and
 `silo-<company>-apply` (`deploy/distributor-silo/broker.env.example`).
 
+### Database connections (XD01-605)
+
+The `postgres` module writes `Maximum Pool Size=<max_pool_size>` (default 30) into every connection string. It also sets
+`jit=off` on every server. Changing `max_pool_size` rotates the server's password and rewrites its connection strings
+in the same apply, as adding a database does.
+
+Each replica of a host opens at most `max_pool_size` connections. A kernel replica also holds two unpooled `LISTEN`
+connections. The sum over everything sharing a server must stay below its `max_connections`, minus Azure's reserved
+connections and room for migrations and operators:
+
+| Server | Hosts (Helm `replicaCount`) | Peak with the defaults |
+|---|---|---:|
+| shared | kernel (2) and NeutralOperator.Server (2), plus each migration Job while it runs | 2 × (30 + 2) + 2 × 30 = 124 |
+| silo (one per company) | the silo kernel (2) | 2 × (30 + 2) = 64 |
+
+Azure sets `max_connections` from the SKU's memory: read the SKU's default in Azure's limits page for flexible
+servers before raising `max_pool_size`, a `replicaCount` or the number of hosts on a server. Every SKU in these roots
+allows more than the peaks above. Without a cap, one silo under load took every connection its Postgres had in the
+pilot rehearsal (XD01-558, gate 4: `53300 sorry, too many clients already`).
+
 Each host's broker connection string is a SAS rule scoped to the topic (send + listen, never manage), not the
 namespace's root key. It carries `EntityPath=geoassets.workflow`, which the Service Bus SDK accepts because it is the
 topic name the hosts pass. See "The broker is not a tenant boundary" for what that key can still do.
