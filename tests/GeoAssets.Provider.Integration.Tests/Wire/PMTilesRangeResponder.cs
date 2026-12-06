@@ -13,14 +13,15 @@ namespace GeoAssets.Provider.Integration.Tests.Wire;
 /// <summary>
 /// A WireMock server answering HTTP Range requests for one archive (XD01-549): a <c>GET</c> of <see cref="ArchivePath"/>
 /// with <c>Range: bytes=a-b</c> is a <c>206</c> with that slice (clamped to the archive's end, as RFC 9110 says), its
-/// <c>Content-Range</c>, <see cref="ETag"/> and <see cref="LastModified"/> — unless <see cref="Fault"/> injects one. Every
+/// <c>Content-Range</c>, <see cref="ETag"/> and <see cref="LastModified"/> (a range starting past the end is a <c>416</c>) —
+/// unless <see cref="Fault"/> injects one. Every
 /// request's <c>Range</c> (or none), <c>Accept-Encoding</c> and <c>Authorization</c> is kept in <see cref="Requests"/>.
 /// </summary>
 internal sealed class PMTilesRangeResponder : IDisposable
 {
     public const string ArchivePath = "/packs/poles.pmtiles";
 
-    private readonly byte[] _archive;
+    private volatile byte[] _archive;
     private readonly WireMockServer _server = WireMockServer.Start();
     private readonly ConcurrentQueue<RangeRequest> _requests = new();
 
@@ -33,6 +34,13 @@ internal sealed class PMTilesRangeResponder : IDisposable
 
     /// <summary>The archive's URL on the loopback server.</summary>
     public Uri Url => new(_server.Url + ArchivePath);
+
+    /// <summary>The archive's bytes; replacing them (with a new <see cref="ETag"/>) is the archive replaced on the server (XD01-588).</summary>
+    public byte[] Archive
+    {
+        get => _archive;
+        set => _archive = value;
+    }
 
     /// <summary>The fault every later answer injects.</summary>
     public RangeFault Fault { get; set; }
@@ -52,15 +60,16 @@ internal sealed class PMTilesRangeResponder : IDisposable
 
     private async Task<IResponseMessage> RespondAsync(IRequestMessage request)
     {
+        var archive = _archive;
         var rangeHeader = Header(request, "Range");
         _requests.Enqueue(new RangeRequest(rangeHeader, Header(request, "Accept-Encoding"), Header(request, "Authorization")));
 
         switch (Fault)
         {
             case RangeFault.IgnoreRange:
-                return Answer(200, _archive);
+                return Answer(200, archive);
             case RangeFault.NotSatisfiable:
-                return Answer(416, [], ("Content-Range", string.Create(CultureInfo.InvariantCulture, $"bytes */{_archive.Length}")));
+                return Answer(416, [], ("Content-Range", string.Create(CultureInfo.InvariantCulture, $"bytes */{archive.Length}")));
             case RangeFault.Slow:
                 await Task.Delay(WireStubs.SlowDelay);
                 break;
@@ -72,14 +81,17 @@ internal sealed class PMTilesRangeResponder : IDisposable
             return Answer(400, []);
         }
 
-        var to = Math.Min(requestedTo, _archive.Length - 1);
-        var slice = _archive.AsSpan((int)from, (int)(to - from + 1)).ToArray();
-        var contentRange = string.Create(CultureInfo.InvariantCulture, $"bytes {from}-{to}/{_archive.Length}");
+        if (from >= archive.Length)
+            return Answer(416, [], ("Content-Range", string.Create(CultureInfo.InvariantCulture, $"bytes */{archive.Length}")));
+
+        var to = Math.Min(requestedTo, archive.Length - 1);
+        var slice = archive.AsSpan((int)from, (int)(to - from + 1)).ToArray();
+        var contentRange = string.Create(CultureInfo.InvariantCulture, $"bytes {from}-{to}/{archive.Length}");
         return Fault switch
         {
             RangeFault.Truncated => Answer(206, slice[..(slice.Length / 2)], ("Content-Range", contentRange)),
             RangeFault.WrongContentRange => Answer(206, slice,
-                ("Content-Range", string.Create(CultureInfo.InvariantCulture, $"bytes {from + 1}-{to + 1}/{_archive.Length + 1}"))),
+                ("Content-Range", string.Create(CultureInfo.InvariantCulture, $"bytes {from + 1}-{to + 1}/{archive.Length + 1}"))),
             _ => Answer(206, slice, ("Content-Range", contentRange)),
         };
     }

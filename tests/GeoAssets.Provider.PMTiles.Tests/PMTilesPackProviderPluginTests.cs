@@ -49,6 +49,7 @@ public sealed class PMTilesPackProviderPluginTests : IDisposable
         pack.Type.Should().Be(ProviderFieldType.BinaryFile);
         pack.GetAcceptedExtensions().Should().Equal(".pmtiles");
         pack.PathOnly.Should().BeTrue("a multi-gigabyte pack is never read into memory by the form");
+        pack.AcceptsUrl.Should().BeTrue("a remote pack's https:// URL is typed in the form (XD01-588)");
         pack.Required.Should().BeTrue();
         pack.IsProvidedIn(Picked("/data/a.pmtiles")).Should().BeTrue();
     }

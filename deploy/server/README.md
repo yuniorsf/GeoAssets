@@ -226,7 +226,9 @@ The kernel image carries the GDAL plugin (`plugins/providers/GeoAssets.Provider.
 about 150 MB of native GDAL for the image's RID; build with `--build-arg INCLUDE_GDAL_PLUGIN=false` to leave it out).
 Nothing is served until a file is configured: mount it read-only into the `server` service and name it under an id
 (a tile key segment), e.g. `GeoAssets__Gdal__PMTiles__basemap__Path=/data/basemap.pmtiles` and
-`GeoAssets__Gdal__Cog__ortho__Path=/data/ortho.tif` (a missing file fails the startup). Each is served at
+`GeoAssets__Gdal__Cog__ortho__Path=/data/ortho.tif` (a missing file fails the startup). A PMTiles `Path` may instead
+be an archive's `https://` URL (XD01-588), read in place over HTTP Range requests with no credentials; its `{v}` follows
+the archive's `ETag`/`Last-Modified`/length, re-read when a read finds it replaced. Each is served at
 `/tiles/sources/{id}/{v}/{z}/{x}/{y}.mvt|.png` and listed in `/tiles/style.json` (`features:read`, through the gateway's
 `/tiles/**` route and tile rate limit). They are deployment-wide: every caller with `features:read`, of any organization,
 reads all of them, so never configure one organization's data here.

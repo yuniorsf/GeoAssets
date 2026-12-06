@@ -50,6 +50,9 @@
     <Compile Include="..\fixtures\providers\ProviderFixtureDataset.cs" Link="Fixtures\ProviderFixtureDataset.cs" />
     <None Include="..\fixtures\providers\**\*" Exclude="..\fixtures\providers\**\*.cs;..\fixtures\providers\README.md" LinkBase="fixtures\providers" CopyToOutputDirectory="PreserveNewest" />
     <Compile Include="..\GeoAssets.Provider.PMTiles.Tests\RecordingTileCache.cs" Link="PMTiles\RecordingTileCache.cs" />
+    <!-- XD01-588: a second, different archive for the keyed source's "archive replaced" case. -->
+    <Compile Include="..\GeoAssets.Provider.PMTiles.Tests\PMTilesTestArchive.cs" Link="PMTiles\PMTilesTestArchive.cs" />
+    <Compile Include="..\GeoAssets.Provider.PMTiles.Tests\TestVectorTile.cs" Link="PMTiles\TestVectorTile.cs" />
   </ItemGroup>
 
 </Project>

@@ -263,6 +263,39 @@ public sealed class PMTilesVectorTileSourceTests : IDisposable
     }
 
     [Fact]
+    public void TheRemoteVersion_ChangesWithTheArchivesETagLastModifiedOrLength()
+    {
+        var modified = new DateTimeOffset(2026, 12, 3, 12, 0, 0, TimeSpan.Zero);
+        var version = PMTilesVectorTileSource.RemoteVersion("\"v1\"", modified, 1000);
+
+        version.Should().MatchRegex("^[0-9a-f]{16}$");
+        PMTilesVectorTileSource.RemoteVersion("\"v1\"", modified, 1000).Should().Be(version);
+        PMTilesVectorTileSource.RemoteVersion("\"v2\"", modified, 1000).Should().NotBe(version);
+        PMTilesVectorTileSource.RemoteVersion("\"v1\"", modified.AddSeconds(1), 1000).Should().NotBe(version);
+        PMTilesVectorTileSource.RemoteVersion("\"v1\"", modified, 1001).Should().NotBe(version);
+        PMTilesVectorTileSource.RemoteVersion(null, null, 1000).Should().NotBe(version, "a server that names no version still versions the archive by its length");
+    }
+
+    [Theory]
+    [InlineData("http://tiles.example/poles.pmtiles")]
+    [InlineData("https://user:secret@tiles.example/poles.pmtiles")]
+    public void ARemoteSource_RefusesAUrlAnArchiveIsNotReadFrom(string url)
+    {
+        var create = () => new PMTilesVectorTileSource(new Uri(url));
+
+        create.Should().Throw<ArgumentException>();
+    }
+
+    [Fact]
+    public void ARemoteSource_IsNamedByItsUrl()
+    {
+        using var source = new PMTilesVectorTileSource(new Uri("https://tiles.example/poles.pmtiles?sig=abc"));
+
+        source.IsRemote.Should().BeTrue();
+        source.Path.Should().Be("https://tiles.example/poles.pmtiles?sig=abc");
+    }
+
+    [Fact]
     public async Task Describe_LeavesOutLayersATileRequestCannotCarry_ClampsTheZooms_AndDropsBoundsThatAreNoExtent()
     {
         var path = new PMTilesTestArchive

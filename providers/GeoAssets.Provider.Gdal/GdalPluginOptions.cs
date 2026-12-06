@@ -1,4 +1,5 @@
 using GeoAssets.Core.Rendering;
+using GeoAssets.Provider.PMTiles.Remote;
 using Microsoft.Extensions.Configuration;
 
 namespace GeoAssets.Provider.Gdal;
@@ -11,7 +12,9 @@ namespace GeoAssets.Provider.Gdal;
 ///   "Cog":     { "&lt;id&gt;": { "Path": "/data/orthophoto.tif" } } } }
 /// </code>
 /// Each entry becomes a keyed <see cref="IVectorTileSource"/> / <see cref="IRasterTileSource"/> under its id. Nothing
-/// configured registers no tile source.
+/// configured registers no tile source. Since XD01-588 a PMTiles <c>Path</c> may be a remote archive's URL, read in place
+/// over HTTP Range requests: <c>https://</c> (<c>http://</c> on a loopback host only) without credentials, the rules of
+/// <see cref="PMTilesRemoteLocation"/>.
 /// </summary>
 public sealed class GdalPluginOptions
 {
@@ -31,7 +34,7 @@ public sealed class GdalPluginOptions
     public IReadOnlyList<GdalTileSourceOptions> CogRasters { get; }
 
     /// <summary>Reads and validates the module's section of <paramref name="configuration"/> (fail fast, ADR-002 D7).</summary>
-    /// <exception cref="InvalidOperationException">An id breaks <see cref="TileKeySegment"/>, a path is blank, or a local file doesn't exist.</exception>
+    /// <exception cref="InvalidOperationException">An id breaks <see cref="TileKeySegment"/>, a path is blank, a local file doesn't exist, or a PMTiles URL is not one an archive may be read from.</exception>
     public static GdalPluginOptions Read(IConfiguration configuration)
     {
         ArgumentNullException.ThrowIfNull(configuration);
@@ -55,7 +58,13 @@ public sealed class GdalPluginOptions
             if (string.IsNullOrWhiteSpace(path))
                 throw new InvalidOperationException($"'{where}:Path' is required.");
 
-            if (!(allowGdalPaths && path.StartsWith("/vsi", StringComparison.Ordinal)))
+            if (!allowGdalPaths && PMTilesRemoteLocation.IsRemote(path))
+            {
+                if (!PMTilesRemoteLocation.TryGet(path, out var url, out var problem))
+                    throw new InvalidOperationException($"'{where}:Path': {problem}");
+                path = url.OriginalString;
+            }
+            else if (!(allowGdalPaths && path.StartsWith("/vsi", StringComparison.Ordinal)))
             {
                 path = System.IO.Path.GetFullPath(path, AppContext.BaseDirectory);
                 if (!File.Exists(path))

@@ -63,6 +63,9 @@ public sealed class PMTilesArchive : IDisposable
     /// <summary>The archive's length in bytes.</summary>
     internal long Length => _source.Length;
 
+    /// <summary>A remote archive's <c>ETag</c>, <c>Last-Modified</c> and length as it was opened (XD01-588); <see langword="null"/> for a local file.</summary>
+    internal PMTilesRemoteIdentity? RemoteIdentity => (_source as PMTilesHttpByteSource)?.Identity;
+
     /// <summary>Opens the archive at <paramref name="path"/>, reading its header, root directory and metadata.</summary>
     /// <exception cref="FileNotFoundException">There is no file at <paramref name="path"/>.</exception>
     /// <exception cref="PMTilesFormatException">The file is not a readable PMTiles v3 archive.</exception>

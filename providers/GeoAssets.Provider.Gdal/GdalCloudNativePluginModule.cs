@@ -3,6 +3,7 @@ using GeoAssets.Core.Rendering;
 using GeoAssets.Core.VectorFiles;
 using GeoAssets.Provider.Gdal.Cog;
 using GeoAssets.Provider.PMTiles;
+using GeoAssets.Provider.PMTiles.Remote;
 using GeoAssets.Provider.Gdal.VectorFiles;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -16,7 +17,8 @@ namespace GeoAssets.Provider.Gdal;
 /// sources, all shared contracts of <c>GeoAssets.Core</c>:
 /// <list type="bullet">
 /// <item>everywhere: a keyed <see cref="IVectorTileSource"/> (<see cref="PMTilesVectorTileSource"/>, pure .NET) per
-/// configured PMTiles archive;</item>
+/// configured PMTiles archive — a file, or since XD01-588 a remote archive's URL, read in place through the host's
+/// <see cref="PMTilesRemoteOptions"/> if it registers one, else the shared anonymous client (never a token-carrying one);</item>
 /// <item>where the native GDAL runtime exists (<see cref="GdalNativeRuntime.IsSupportedPlatform"/> — macOS and Linux,
 /// x64/arm64): <see cref="IFileGeodatabaseExportService"/>, <see cref="IVectorFileReader"/> and
 /// <see cref="IVectorFileWriter"/> (FlatGeobuf, GeoParquet; the writer since XD01-466),
@@ -53,7 +55,12 @@ public sealed class GdalCloudNativePluginModule : IProviderPluginModule
 
         var options = GdalPluginOptions.Read(configuration);
         foreach (var archive in options.PMTilesArchives)
-            services.AddKeyedSingleton<IVectorTileSource>(archive.Id, (_, _) => new PMTilesVectorTileSource(archive.Path));
+        {
+            services.AddKeyedSingleton<IVectorTileSource>(archive.Id, (provider, _) =>
+                PMTilesRemoteLocation.TryGet(archive.Path, out var url, out string _)
+                    ? new PMTilesVectorTileSource(url, provider.GetService<PMTilesRemoteOptions>())
+                    : new PMTilesVectorTileSource(archive.Path));
+        }
 
         if (!_nativeRuntimeAvailable)
         {

@@ -1,4 +1,5 @@
 @using GeoAssets.Core.Models
+@using GeoAssets.Shared.Services
 @inherits GeoAssets.Shared.Components.Localization.LocalizedComponentBase
 @inject IServiceProvider Services
 
@@ -58,6 +59,19 @@
             @if (!string.IsNullOrEmpty(Config.Get(f.Key + "_name")))
             {
                 <span class="pcf-file-name">@Config.Get(f.Key + "_name")</span>
+            }
+            @if (AcceptsUrl(f))
+            {
+                var problem = UrlProblemKey(f);
+                <input type="url"
+                       class="form-control pcf-url @(problem is null ? "" : "is-invalid")"
+                       placeholder="@L[ProviderConnectMessages.UrlPlaceholderKey]"
+                       value="@UrlText(f)"
+                       @onchange="e => SetUrl(f, e)" />
+                @if (problem is not null)
+                {
+                    <div class="invalid-feedback d-block pcf-url-error">@L[problem]</div>
+                }
             }
         }
         else if (f.Type == ProviderFieldType.Number)
