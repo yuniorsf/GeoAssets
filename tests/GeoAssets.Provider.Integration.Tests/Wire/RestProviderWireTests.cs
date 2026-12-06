@@ -346,6 +346,78 @@ public sealed class RestProviderWireTests : IAsyncDisposable
         raw.Should().Contain("[{\"id\":\"p1\"}]");
     }
 
+    /// <summary>
+    /// A raw viewport page cut off mid-document yet still ending in <c>]</c>, framed by the server as complete — what a
+    /// connection-close-delimited answer or a proxy re-framing a cut upstream body hands on — and the other malformed
+    /// bodies whose first and last characters are <c>[</c> and <c>]</c>: refused as the translated invalid response
+    /// (XD01-587), never handed to the map's script, which would fail outside the map's per-entry catch.
+    /// </summary>
+    [Theory]
+    [InlineData("cut after a feature's coordinates")]
+    [InlineData("cut after a nested array")]
+    [InlineData("an extra closing bracket")]
+    [InlineData("a trailing comma")]
+    [InlineData("content after the array")]
+    public async Task ARawViewportPage_CutOffOrMalformed_ButEndingInABracket_IsRefusedAsAnInvalidResponse(string kind)
+    {
+        var whole = JsonSerializer.Serialize(new[] { RestWireServer.Pole("p1", "Pole 1"), RestWireServer.Pole("p2", "Pole 2") },
+            Core.Services.GeoJsonSerializer.Options);
+        var body = kind switch
+        {
+            "cut after a feature's coordinates" => whole[..(whole.IndexOf(']', StringComparison.Ordinal) + 1)],
+            "cut after a nested array" => "[[-38.5,-12.97],[-38.6,-12.98]",
+            "an extra closing bracket" => whole + "]",
+            "a trailing comma" => "[{\"id\":\"p1\"},]",
+            _ => "[{\"id\":\"p1\"}] [{\"id\":\"p2\"}]",
+        };
+        body.Should().StartWith("[").And.EndWith("]", "what XD01-547's first/last character check let through");
+        _wire.On(RestWireServer.Get("/features/bounds"), WireStubs.RawJson(body));
+        using var provider = await _host.ConnectRestAsync(_wire.ApiBase);
+
+        var read = async () =>
+        {
+            await foreach (var _ in provider.GetInBoundsRawJsonChunksAsync(new ViewportQuery(new BoundingBox(-39, -13, -38, -12), 14)))
+            {
+            }
+        };
+
+        var thrown = (await read.Should().ThrowAsync<InvalidOperationException>()).Which;
+        AssertTranslated(thrown, "Could not load the features in view from the GeoAssets server at " + _wire.ApiBase,
+            "invalid response", typeof(InvalidDataException), null, WireFault.MalformedBody);
+        thrown.InnerException!.Message.Should().StartWith("Not the JSON array of features expected");
+    }
+
+    /// <summary>A page whose declared charset is not UTF-8 is decoded with it, as before (XD01-587 reads the bytes to
+    /// check them).</summary>
+    [Fact]
+    public async Task ARawViewportPage_InADeclaredCharset_IsDecodedWithIt()
+    {
+        var latin1 = System.Text.Encoding.Latin1.GetBytes("[{\"id\":\"p1\",\"properties\":{\"name\":\"Poste São João\"}}]");
+        _wire.On(RestWireServer.Get("/features/bounds"), WireMock.ResponseBuilders.Response.Create()
+            .WithStatusCode(200).WithHeader("Content-Type", "application/json; charset=ISO-8859-1").WithBody(latin1));
+        using var provider = await _host.ConnectRestAsync(_wire.ApiBase);
+
+        var raw = await provider.GetInBoundsRawJsonAsync(-39, -13, -38, -12);
+
+        raw.Should().Be("[{\"id\":\"p1\",\"properties\":{\"name\":\"Poste São João\"}}]");
+    }
+
+    /// <summary>A page in a charset the client doesn't know is an invalid response (XD01-587), not the decoder's raw
+    /// exception escaping the translation.</summary>
+    [Fact]
+    public async Task ARawViewportPage_InAnUnknownCharset_IsRefusedAsAnInvalidResponse()
+    {
+        _wire.On(RestWireServer.Get("/features/bounds"), WireMock.ResponseBuilders.Response.Create()
+            .WithStatusCode(200).WithHeader("Content-Type", "application/json; charset=x-no-such-charset").WithBody("[]"));
+        using var provider = await _host.ConnectRestAsync(_wire.ApiBase);
+
+        var read = () => provider.GetInBoundsRawJsonAsync(-39, -13, -38, -12);
+
+        var thrown = (await read.Should().ThrowAsync<InvalidOperationException>()).Which;
+        thrown.Message.Should().Contain(": invalid response");
+        thrown.InnerException!.Message.Should().Be("An unknown character set (x-no-such-charset), not the JSON array of features expected.");
+    }
+
     private static void AssertTranslated(InvalidOperationException thrown, string subject, string kind, Type inner, HttpStatusCode? status, WireFault fault)
     {
         thrown.Should().BeOfType<InvalidOperationException>();
