@@ -94,6 +94,8 @@ Why the order and not the target:
 
 Validation: on creation, the order's `OrganizationId` must be the source's owning organization when the source is a silo (D4). A silo order owned by another organization is refused, `403 orders.source-not-owned`.
 
+*Decided (XD01-599, 2026-12-05):* an ISP never originates an order on a silo's features, and this check stays. The silo's owner (the distributor) creates the pole-work order, names the ISP as an occupant and approves the write-back. The ISP files an attachment request (`isp-tenant-attachment-request`, under its own organization) and accepts the occupant notice. The pilot's gate 1 is worded on that flow (XD01-558, XD01-217).
+
 ### D2 — The ledger of a feature is its source's ledger
 
 `ITargetLedgerClient` gains the source: `TargetLedgerReserveCommand` and the release, commit and usages calls carry `SourceTenantDomain`. `RestTargetLedgerClient` sends `X-Tenant-Domain` for a silo.
