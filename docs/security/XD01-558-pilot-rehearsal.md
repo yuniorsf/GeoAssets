@@ -25,7 +25,7 @@ fails on COELBA's own members' reads. Seven tickets block XD01-217: XD01-599, 60
 
 | # | Finding | Ticket | Blocks XD01-217 |
 |---|---|---|---|
-| F1 | An ISP cannot create an order on COELBA's poles | XD01-599 (decision) | — (a product decision first) |
+| F1 | An ISP cannot create an order on COELBA's poles | XD01-599 (Done: by design) | no |
 | F2 | No built-in role creates or approves pole work without `features:edit` | XD01-600 | yes |
 | F3 | Row-level security hides shared rows and grant reads under a non-owner role | XD01-601 | yes |
 | F4 | NeutralOperator.Server mirrors no organization grants: COELBA can't see or approve an ISP's attachment request | XD01-603 | yes |
@@ -40,8 +40,9 @@ fails on COELBA's own members' reads. Seven tickets block XD01-217: XD01-599, 60
   organization. A shared-use pole-work order is also created only by `Supervisor` or `Administrator`. So the pole-work
   order is always COELBA's. What an ISP does create is an **attachment request** (`isp-tenant-attachment-request`, role
   `IspTenant`, under the ISP's organization, naming one pole); what it receives is the pole-work order's **occupant
-  notice**, which it accepts. Gate 1 was run in that shape (§1). Whether an ISP should be able to originate a silo order
-  is a product decision: XD01-599.
+  notice**, which it accepts. Gate 1 was run in that shape (§1). XD01-599 (2026-12-05) decided that this is the
+  intended design: an ISP never originates a silo order (ADR-003 D1). Gate 1 reads "each ISP's attachment request, and
+  COELBA's pole-work order with that ISP as occupant, through approval and write-back".
 - **F2 — No built-in role creates or approves pole work without `features:edit`.** Creating a pole-work order needs the
   home role `Supervisor` or `Administrator` (its creation policies); approving it needs one of them too
   (`RoleBasedActionRule`). Both roles grant `features:edit` in the identity seed, and the seed adds a missing permission
