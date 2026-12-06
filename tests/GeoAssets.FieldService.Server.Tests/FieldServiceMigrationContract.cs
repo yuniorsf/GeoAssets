@@ -32,6 +32,7 @@ namespace GeoAssets.Workflow.Persistence.Contracts;
 internal static class FieldServiceMigrationContract
 {
     public const string BaselineName = "AdoptFieldServiceTables";
+    public const string OrderOrganizationInsertMigrationName = "AdmitOrderOrganizationPostingsUnderRowLevelSecurity";
     public const string FieldServiceModelMigrationName = "RemoveFieldServiceTablesFromKernelModel";
     public const string ServerDropMigrationName = "DropFieldServiceTablesFromKernel";
     public const string OccupancyMigrationName = "RemoveOccupancyFromKernelModel";
@@ -43,6 +44,12 @@ internal static class FieldServiceMigrationContract
     public const string Manholes = "field_manhole_audits";
     public const string FieldServiceSchema = "field_service";
     public const string PolicyName = "tenant_isolation_policy";
+
+    /// <summary>The postings' INSERT-only policy of XD01-610: the order's organization posts to another contractor.</summary>
+    public const string OrderOrganizationInsertPolicyName = "order_organization_insert_policy";
+
+    /// <summary>The chain's migrations in order, by name.</summary>
+    public static readonly string[] ChainNames = [BaselineName, OrderOrganizationInsertMigrationName];
 
     /// <summary>The tables in the order the baseline's loops handle them: the last one is the one a stray copy must trip over.</summary>
     public static readonly string[] Tables = [Ledger, Catalog, Postings, Paving, Manholes];
@@ -99,7 +106,7 @@ internal static class FieldServiceMigrationContract
         foreach (var table in Tables)
         {
             var expected = IsUnsecuredPostings(table, postingsHadPolicy) ? WithoutSecurity(before[table]) : before[table];
-            var actual = IsUnsecuredPostings(table, postingsHadPolicy) ? WithoutSecurity(after[table]) : after[table];
+            var actual = IsUnsecuredPostings(table, postingsHadPolicy) ? WithoutSecurity(after[table]) : WithoutOrderOrganizationInsertPolicy(after[table]);
             actual.Should().Be(expected, $"{table} moved with every row, index, constraint, flag and policy");
         }
 
@@ -112,13 +119,15 @@ internal static class FieldServiceMigrationContract
         }
 
         after[Postings].Should().Contain($"policy {PolicyName}|PERMISSIVE|ALL|(\"ContractorOrganizationId\" = ");
+        after[Postings].Should().Contain($"policy {OrderOrganizationInsertPolicyName}|PERMISSIVE|INSERT|-|")
+            .And.Contain("us_posting_order_of_current_organization(\"ServiceOrderId\")", "XD01-610 adds the order organization's INSERT");
         (await QueryAsync(db, ForeignKeysSql(Postings))).Should().Equal(
             """FK_field_contractor_us_postings_ServiceOrders_ServiceOrderId FOREIGN KEY ("ServiceOrderId") REFERENCES "ServiceOrders"("Id") ON DELETE RESTRICT""");
         (await QueryAsync(db, ForeignKeysSql(Paving))).Should().Equal(
             """FK_field_icerp_paving_measurements_ServiceOrders_Child FOREIGN KEY ("ChildServiceOrderId") REFERENCES "ServiceOrders"("Id") ON DELETE RESTRICT""",
             """FK_field_icerp_paving_measurements_ServiceOrders_Parent FOREIGN KEY ("ParentServiceOrderId") REFERENCES "ServiceOrders"("Id") ON DELETE RESTRICT""");
-        (await QueryAsync(db, """SELECT "MigrationId"::text AS "Value" FROM field_service."__EFMigrationsHistory_field_service" """))
-            .Should().ContainSingle().Which.Should().EndWith("_" + BaselineName);
+        (await QueryAsync(db, """SELECT "MigrationId"::text AS "Value" FROM field_service."__EFMigrationsHistory_field_service" ORDER BY "MigrationId" """))
+            .Select(MigrationName).Should().Equal(ChainNames);
         (await fieldService.Database.GetPendingMigrationsAsync()).Should().BeEmpty();
         fieldService.Database.HasPendingModelChanges().Should().BeFalse("the shipped snapshot is the model");
 
@@ -133,7 +142,7 @@ internal static class FieldServiceMigrationContract
 
     // ── Baseline: idempotency and guards ──────────────────────────────────────
 
-    /// <summary>Running the baseline again (its history row deleted) is a no-op: same counts, checksums, content, policies.</summary>
+    /// <summary>Running the chain again (its history rows deleted) is a no-op: same counts, checksums, content, policies.</summary>
     public static async Task AssertReapplyingTheBaselineIsANoOpAsync(Func<Task<ServiceOrderDbContext>> newEmptyDatabase)
     {
         ArgumentNullException.ThrowIfNull(newEmptyDatabase);
@@ -145,11 +154,11 @@ internal static class FieldServiceMigrationContract
         var applied = await SnapshotAsync(db, FieldServiceSchema);
 
         await ExecuteAsync(db, """DELETE FROM field_service."__EFMigrationsHistory_field_service" """);
-        (await fieldService.Database.GetPendingMigrationsAsync()).Should().ContainSingle();
+        (await fieldService.Database.GetPendingMigrationsAsync()).Select(MigrationName).Should().Equal(ChainNames);
         await fieldService.Database.MigrateAsync();
 
         (await SnapshotAsync(db, FieldServiceSchema)).Should().BeEquivalentTo(applied);
-        (await QueryAsync(db, """SELECT count(*)::text AS "Value" FROM field_service."__EFMigrationsHistory_field_service" """)).Should().Equal("1");
+        (await QueryAsync(db, """SELECT count(*)::text AS "Value" FROM field_service."__EFMigrationsHistory_field_service" """)).Should().Equal(ChainNames.Length.ToString(System.Globalization.CultureInfo.InvariantCulture));
         foreach (var table in Tables)
             (await ExistsAsync(db, "public", table)).Should().BeFalse();
     }
@@ -316,10 +325,13 @@ internal static class FieldServiceMigrationContract
         var down = () => fieldService.GetService<IMigrator>().MigrateAsync(Migration.InitialDatabase);
 
         (await down.Should().ThrowAsync<PostgresException>()).Which.MessageText.Should().Contain("exists in both public and field_service").And.Contain(Manholes);
-        (await SnapshotAsync(db, FieldServiceSchema)).Should().BeEquivalentTo(moved, "the whole step rolled back, data included");
+        // Each migration's Down is a step of its own: the later one's went through, the baseline's rolled back whole.
+        (await SnapshotAsync(db, FieldServiceSchema)).Should().BeEquivalentTo(
+            moved.ToDictionary(table => table.Key, table => WithoutOrderOrganizationInsertPolicy(table.Value), StringComparer.Ordinal),
+            "the baseline's whole step rolled back, data included");
         foreach (var table in Tables.Take(4))
             (await ExistsAsync(db, "public", table)).Should().BeFalse($"{table} did not move");
-        (await fieldService.Database.GetAppliedMigrationsAsync()).Should().ContainSingle();
+        (await fieldService.Database.GetAppliedMigrationsAsync()).Select(MigrationName).Should().Equal(BaselineName);
 
         await ExecuteAsync(db, $"DROP TABLE public.{Manholes}");
         await fieldService.GetService<IMigrator>().MigrateAsync(Migration.InitialDatabase);
@@ -330,7 +342,9 @@ internal static class FieldServiceMigrationContract
 
     /// <summary>
     /// As a non-owner role on the moved tables: the owning organization sees its rows, another sees none, and a write under
-    /// another organization's name is rejected by the policy's WITH CHECK — the postings by <c>"ContractorOrganizationId"</c>.
+    /// another organization's name is rejected by the policy's WITH CHECK — the postings by <c>"ContractorOrganizationId"</c>, except
+    /// that the organization of the order a posting references may write it under its contractor's name (XD01-610), and still
+    /// reads none of that contractor's postings.
     /// </summary>
     public static async Task AssertRowLevelSecurityHoldsOnTheMovedTablesAsync(Func<Task<ServiceOrderDbContext>> newEmptyDatabase)
     {
@@ -367,11 +381,19 @@ internal static class FieldServiceMigrationContract
         // ... but none under org Y's name.
         var ledgerUnderOthersName = async () => await ExecuteAsync(scoped, InsertLedgerSql, ("id", Guid.NewGuid()), ("org", OrgY), ("order", "ord-1"));
         var catalogUnderOthersName = async () => await ExecuteAsync(scoped, InsertCatalogSql, ("id", Guid.NewGuid()), ("org", OrgY), ("code", "ITEM-FORGED"));
-        var postingUnderOthersName = async () => await ExecuteAsync(scoped, InsertPostingSql, ("id", Guid.NewGuid()), ("order", "ord-2"), ("org", OrgY));
+        var postingUnderOthersName = async () => await ExecuteAsync(scoped, InsertPostingSql, ("id", Guid.NewGuid()), ("order", "ord-3"), ("org", OrgY));
         var pavingUnderOthersName = async () => await ExecuteAsync(scoped, InsertPavingSql, ("id", Guid.NewGuid()), ("parent", "ord-1"), ("child", "ord-2"), ("org", OrgY));
         var manholeUnderOthersName = async () => await ExecuteAsync(scoped, InsertManholeSql, ("id", Guid.NewGuid()), ("conduit", "c-forged"), ("org", OrgY));
         foreach (var rejected in new[] { ledgerUnderOthersName, catalogUnderOthersName, postingUnderOthersName, pavingUnderOthersName, manholeUnderOthersName })
             (await rejected.Should().ThrowAsync<PostgresException>()).Which.SqlState.Should().Be(PostgresErrorCodes.InsufficientPrivilege);
+
+        // ... except a posting of its own order to its contractor (XD01-610), which it then cannot read.
+        var postedToContractor = Guid.NewGuid();
+        await ExecuteAsync(scoped, InsertPostingSql, ("id", postedToContractor), ("order", "ord-2"), ("org", OrgY));
+        (await ReadIdsAsync(scoped, Postings)).Should().HaveCount(3, "its two and the one it posted for itself").And.NotContain(postedToContractor.ToString());
+        await SetOrganizationAsync(scoped, OrgY);
+        (await ReadIdsAsync(scoped, Postings)).Should().HaveCount(2).And.Contain(postedToContractor.ToString(), "the contractor reads what was posted to it");
+        await SetOrganizationAsync(scoped, OrgX);
 
         foreach (var table in Tables)
         {
@@ -379,9 +401,9 @@ internal static class FieldServiceMigrationContract
             (await ExecuteAsync(scoped, $"""UPDATE field_service.{Quote(table)} SET "{OwnerColumn(table)}" = "{OwnerColumn(table)}" WHERE "{OwnerColumn(table)}" = '{OrgY}'""")).Should().Be(0);
         }
 
-        // The owner's view: only X's two new rows were added.
+        // The owner's view: only X's two new rows and the posting of X's order to Y were added.
         (await QueryAsync(db, CountSql(FieldServiceSchema, Ledger))).Should().Equal("4");
-        (await QueryAsync(db, CountSql(FieldServiceSchema, Postings))).Should().Equal("4");
+        (await QueryAsync(db, CountSql(FieldServiceSchema, Postings))).Should().Equal("5");
         foreach (var table in new[] { Catalog, Paving, Manholes })
             (await QueryAsync(db, CountSql(FieldServiceSchema, table))).Should().Equal(string.Equals(table, Paving, StringComparison.Ordinal) ? "2" : "3");
     }
@@ -559,7 +581,7 @@ internal static class FieldServiceMigrationContract
                 "security " + string.Join(';', await QueryAsync(db, RowSecuritySql(schema, table))),
             };
             parts.AddRange((await QueryAsync(db, $"""
-                SELECT (policyname || '|' || permissive || '|' || cmd || '|' || qual || '|' || coalesce(with_check, '-'))::text AS "Value"
+                SELECT (policyname || '|' || permissive || '|' || cmd || '|' || coalesce(qual, '-') || '|' || coalesce(with_check, '-'))::text AS "Value"
                 FROM pg_policies WHERE schemaname = '{schema}' AND tablename = '{table}' ORDER BY policyname COLLATE "C"
                 """)).Select(p => "policy " + p));
             parts.AddRange((await QueryAsync(db, $"""
@@ -611,6 +633,23 @@ internal static class FieldServiceMigrationContract
 
     public static string IndexNamesSql(string schema, string table) =>
         $"""SELECT indexname::text AS "Value" FROM pg_indexes WHERE schemaname = '{schema}' AND tablename = '{table}' ORDER BY indexname COLLATE "C" """;
+
+    /// <summary>The snapshot of one table without XD01-610's INSERT policy, which the baseline alone does not create.</summary>
+    public static string WithoutOrderOrganizationInsertPolicy(string snapshot)
+    {
+        ArgumentNullException.ThrowIfNull(snapshot);
+
+        return string.Join('\n', snapshot.Split('\n').Where(line =>
+            !line.StartsWith($"policy {OrderOrganizationInsertPolicyName}|", StringComparison.Ordinal)));
+    }
+
+    /// <summary>A migration id without its timestamp.</summary>
+    public static string MigrationName(string migrationId)
+    {
+        ArgumentNullException.ThrowIfNull(migrationId);
+
+        return migrationId[(migrationId.IndexOf('_', StringComparison.Ordinal) + 1)..];
+    }
 
     /// <summary>The Server history never gave the postings row-level security; the baseline does, so their security lines legitimately differ.</summary>
     private static bool IsUnsecuredPostings(string table, bool postingsHadPolicy) =>
