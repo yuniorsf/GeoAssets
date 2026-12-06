@@ -46,6 +46,13 @@ x-kernel-env: &kernel-env
   WorkflowKafkaConsumer__BootstrapServers: redpanda:9092
   WorkflowKafkaConsumer__TopicName: geoassets.workflow
 
+x-image-labels: &image-labels
+  # XD01-591: every image this file builds is tagged geoassets-test/<name>:${GEOASSETS_TEST_IMAGE_TAG:-local} and labelled
+  # with the commit and the checkout it was built from. scripts/test-e2e.sh sets all three (the tag defaults to one per
+  # checkout, so two worktrees never overwrite each other's images); plain `docker compose` builds :local, labels empty.
+  org.opencontainers.image.revision: ${GEOASSETS_TEST_IMAGE_REVISION:-}
+  org.geoassets.test.checkout: ${GEOASSETS_TEST_CHECKOUT:-}
+
 x-host-healthcheck: &host-healthcheck
   # GET /healthz over bash's /dev/tcp: the runtime images have no curl or wget.
   test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080 && printf 'GET /healthz HTTP/1.0\\r\\nHost: localhost\\r\\n\\r\\n' >&3 && head -n1 <&3 | grep -q ' 200 '"]
@@ -57,10 +64,11 @@ x-host-healthcheck: &host-healthcheck
 services:
   # ── Bootstrap (one-shot) ────────────────────────────────────────────────────────────────────────────────────────────
   pki:
-    image: geoassets-test/tools:local
+    image: geoassets-test/tools:${GEOASSETS_TEST_IMAGE_TAG:-local}
     build:
       context: ..
       dockerfile: deploy/test/tools.Dockerfile
+      labels: *image-labels
     user: "0"
     entrypoint: ["bash", "/opt/geoassets-test/pki/generate.sh"]
     volumes:
@@ -89,7 +97,7 @@ services:
       retries: 90
 
   migrate:
-    image: geoassets-test/tools:local
+    image: geoassets-test/tools:${GEOASSETS_TEST_IMAGE_TAG:-local}
     pull_policy: never
     entrypoint: ["bash", "/opt/geoassets-test/db/bootstrap.sh", "migrate"]
     environment: &pg-client
@@ -104,7 +112,7 @@ services:
     restart: "no"
 
   seed:
-    image: geoassets-test/tools:local
+    image: geoassets-test/tools:${GEOASSETS_TEST_IMAGE_TAG:-local}
     pull_policy: never
     entrypoint: ["bash", "/opt/geoassets-test/db/bootstrap.sh", "seed"]
     environment: *pg-client
@@ -197,13 +205,14 @@ services:
   # ── The shared kernel and the two distributor silos (deploy/distributor-silo, one image) ───────────────────────────
   server:
     <<: *dotnet-host
-    image: geoassets-test/server:local
+    image: geoassets-test/server:${GEOASSETS_TEST_IMAGE_TAG:-local}
     build:
       context: ..
       dockerfile: apps/GeoAssets.Server/Dockerfile
       # No GDAL drop-in (about 150 MB): the stack configures no PMTiles/COG source.
       args:
         INCLUDE_GDAL_PLUGIN: "false"
+      labels: *image-labels
     environment:
       <<: *kernel-env
       Observability__ServiceName: geoassets-server
@@ -221,7 +230,7 @@ services:
 
   server-cemar:
     <<: *dotnet-host
-    image: geoassets-test/server:local
+    image: geoassets-test/server:${GEOASSETS_TEST_IMAGE_TAG:-local}
     pull_policy: never
     environment:
       <<: *kernel-env
@@ -238,7 +247,7 @@ services:
 
   server-coelba:
     <<: *dotnet-host
-    image: geoassets-test/server:local
+    image: geoassets-test/server:${GEOASSETS_TEST_IMAGE_TAG:-local}
     pull_policy: never
     environment:
       <<: *kernel-env
@@ -256,10 +265,11 @@ services:
   # ── Vertical hosts ──────────────────────────────────────────────────────────────────────────────────────────────────
   neutral-operator:
     <<: *dotnet-host
-    image: geoassets-test/neutral-operator:local
+    image: geoassets-test/neutral-operator:${GEOASSETS_TEST_IMAGE_TAG:-local}
     build:
       context: ..
       dockerfile: apps/GeoAssets.NeutralOperator.Server/Dockerfile
+      labels: *image-labels
     environment:
       ASPNETCORE_ENVIRONMENT: Production
       SSL_CERT_FILE: /pki/ca-bundle.crt
@@ -312,10 +322,11 @@ services:
 
   fieldservice:
     <<: *dotnet-host
-    image: geoassets-test/fieldservice:local
+    image: geoassets-test/fieldservice:${GEOASSETS_TEST_IMAGE_TAG:-local}
     build:
       context: ..
       dockerfile: apps/GeoAssets.FieldService.Server/Dockerfile
+      labels: *image-labels
     environment:
       ASPNETCORE_ENVIRONMENT: Production
       SSL_CERT_FILE: /pki/ca-bundle.crt
@@ -347,10 +358,11 @@ services:
 
   # ── The one origin of the browser and the test runner ──────────────────────────────────────────────────────────────
   gateway:
-    image: geoassets-test/gateway:local
+    image: geoassets-test/gateway:${GEOASSETS_TEST_IMAGE_TAG:-local}
     build:
       context: ..
       dockerfile: apps/GeoAssets.Gateway/Dockerfile
+      labels: *image-labels
     restart: "no"
     volumes:
       - pki:/pki:ro
@@ -399,10 +411,11 @@ services:
     healthcheck: *host-healthcheck
 
   web:
-    image: geoassets-test/web:local
+    image: geoassets-test/web:${GEOASSETS_TEST_IMAGE_TAG:-local}
     build:
       context: ..
       dockerfile: apps/GeoAssets.Web/Dockerfile
+      labels: *image-labels
     restart: "no"
     environment:
       GEOASSETS_GATEWAY_URL: http://localhost:18090
