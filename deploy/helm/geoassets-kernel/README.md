@@ -89,9 +89,12 @@ The chart never renders a Secret. `secret.name` names an existing one with these
 - **Locally:** `deploy/helm/kind/up.sh` creates `kernel-secrets` and `silo-coelba-secrets` with generated passwords.
 - **Migrations:** the Jobs read `migrations.secretKey` of the same Secret (blank = `connectionString`): in production a
   key of its own whose role owns the tables (DDL), so the hosts' role need not.
-- **Database role (production):** the connection string's user is a role of the silo's own server that is neither a
-  superuser nor the tables' owner and has `NOBYPASSRLS` — the tables' row-level security policies don't apply to a
-  superuser or an owner (`deploy/server/README.md`). The owner (the migrations' role) grants it, per database:
+- **Database role (the pilot, XD01-608):** the hosts connect as the tables' owner — the migrations' role, the same key
+  as `migrations.secretKey` — because under row-level security PostGIS's `&&` (not `LEAKPROOF`) can't use the GiST
+  index (a z14 tile: 79 ms as owner, 0.3–3 s as a non-owner). Before go-live, the owner must not itself be subject to row-level security: `geo_entity` is `FORCE ROW LEVEL SECURITY`, so an owner that is neither a superuser nor `BYPASSRLS` (likely Azure Flexible Server's administrator: check `SELECT rolbypassrls FROM pg_roles WHERE rolname = current_user`) is filtered like any role and loses the GiST index too — then, before the hosts start, `ALTER TABLE geo_entity NO FORCE ROW LEVEL SECURITY` as the owner (row-level security stays enabled for every other role).
+- **Database role (later, a non-owner switch):** the connection string's user is a role of the silo's own server that is
+  neither a superuser nor the tables' owner and has `NOBYPASSRLS` — the tables' row-level security policies don't apply
+  to a superuser or an owner (`deploy/server/README.md`). The owner (the migrations' role) grants it, per database:
   `GRANT USAGE ON SCHEMA public`, `GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public`,
   `GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public`, and the same two through
   `ALTER DEFAULT PRIVILEGES FOR ROLE <owner> IN SCHEMA public` for the tables later migrations add; never `CREATE` (the
