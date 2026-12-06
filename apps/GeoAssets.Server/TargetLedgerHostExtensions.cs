@@ -26,7 +26,9 @@ public static class TargetLedgerHostExtensions
     /// The consumer runs only when <see cref="WorkflowMessagingHostExtensions.OutboxTransportKey"/> names a broker and that
     /// broker's consumer section names the topic to read (<c>WorkflowKafkaConsumer:TopicName</c>, or
     /// <c>WorkflowServiceBusConsumer:TopicName</c> and <c>:SubscriptionName</c>) — a host configured for publishing only
-    /// keeps booting as before. Without it, remote orders' targets are released only through the release route.
+    /// keeps booting as before. Without it, remote orders' targets are released only through the release route. On Kafka's
+    /// shared topic it handles only <c>OrderStateChangedV1</c> — its payload's message type, the Kafka consumer's default
+    /// filter (XD01-611) — and skips every other message; a Service Bus subscription admits only that type itself.
     /// </summary>
     public static IServiceCollection AddServerTargetLedger(this IServiceCollection services, IConfiguration configuration)
     {

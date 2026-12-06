@@ -11,6 +11,9 @@ using GeoAssets.Workflow.Orders;
 using GeoAssets.Workflow.Persistence;
 using GeoAssets.Workflow.Targets;
 using GeoAssets.Core.Messaging;
+using GeoAssets.Core.Messaging.Events;
+using GeoAssets.Infrastructure.Observability;
+using GeoAssets.Workflow.Messaging.Protobuf;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -88,6 +91,31 @@ public sealed class TargetLedgerHostWiringTests
         services.Should().ContainSingle(d => d.ServiceType == typeof(IHostedService)
             && d.ImplementationType == typeof(KafkaIntegrationEventConsumer<OrderStateChangedEvent>));
         services.Should().NotContain(d => d.ImplementationType == typeof(ServiceBusIntegrationEventConsumer<OrderStateChangedEvent>));
+    }
+
+    [Fact]
+    public async Task AddServerTargetLedger_KafkaConsumer_HandlesOnlyOrderStateChangedV1_AndSkipsEveryOtherTypeOnTheSharedTopic()
+    {
+        var services = Register(
+            (WorkflowMessagingHostExtensions.OutboxTransportKey, "Kafka"), (KafkaConsumerOptions.SectionName + ":TopicName", "geoassets.workflow"));
+        services.AddLogging();
+        services.AddSingleton(new GeoAssetsActivitySource("1.0.0"));
+        services.AddSingleton<IIntegrationMessageSerializer, ProtobufIntegrationMessageSerializer>();
+        await using var provider = services.BuildServiceProvider();
+
+        var consumer = provider.GetServices<IHostedService>().OfType<KafkaIntegrationEventConsumer<OrderStateChangedEvent>>().Single();
+
+        consumer.MessageTypes.Should().Equal(IntegrationEventTypes.OrderStateChangedV1);
+        foreach (var other in new[]
+                 {
+                     IntegrationEventTypes.AssetMutationBatchRequestedV1, IntegrationEventTypes.AssetMutationBatchAppliedV1,
+                     IntegrationEventTypes.AssetMutationBatchRejectedV1, IntegrationEventTypes.TargetsReleasedV1,
+                 })
+        {
+            (await consumer.ProcessEnvelopeAsync(new IntegrationEnvelope(
+                Guid.NewGuid(), other, IntegrationEventTypes.CurrentSchemaVersion, "order-1", "application/x-protobuf", new byte[] { 0x0a, 0x01, 0x41 },
+                DateTimeOffset.UnixEpoch, "kernel", "tests"))).Should().BeFalse($"'{other}' is skipped before it is decoded as an order state change");
+        }
     }
 
     [Fact]
