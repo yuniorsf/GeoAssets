@@ -1,4 +1,4 @@
-namespace GeoAssets.FieldService.Server;
+namespace GeoAssets.Workflow.Hosting;
 
 /// <summary>
 /// Where one kernel identity sync feed stands (XD01-560): its last request's <paramref name="LastOutcome"/> at

@@ -74,6 +74,13 @@ var connectionString = builder.Configuration.GetConnectionString(NeutralOperator
 builder.Services.AddOrderTypeRegistry();
 builder.Services.AddNeutralOperatorServerWorkflowPersistence(connectionString);
 
+// ── Other organizations' orders (XD01-603): the organization-grant and scoped-role mirrors this store's row-level security
+// admits them by, polled from the kernel's /api/identity/…/sync feeds as GeoAssets.ServiceCaller (OrganizationGrantSync:*;
+// CoreApiBaseUrl defaults to the kernel root's /api/identity; a kernel that keeps refusing them makes /readyz 503), and the
+// grant-aware read path, so GET service-orders also lists the orders the caller's grants reach (XD01-408). ─────────────
+builder.Services.AddKernelIdentitySync(builder.Configuration, kernelBaseAddress);
+builder.Services.AddCrossOrganizationServiceOrderReader();
+
 // ── The generic engine the module runs on: rules (the one service-order authorization point), their ASP.NET Core
 // requirements, action-handler validation, the workflow outbox. ────────────────────────────────────────────────────
 builder.Services.AddServiceOrderRules();
@@ -129,7 +136,8 @@ app.UseKernelCallerOrganization();
 app.UseGeoAssetsModules();
 app.UseGeoAssetsObservability();
 
-// Readiness: Healthy only once the kernel knows this vertical (every check tagged "ready"); 503 otherwise.
+// Readiness: Healthy only once the kernel knows this vertical and accepts its identity sync (every check tagged "ready");
+// 503 otherwise.
 app.MapVerticalReadiness();
 
 // The chassis' generic service-order, order-type, target and selection routes under /api/workflow — the same routes the

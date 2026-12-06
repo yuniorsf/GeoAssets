@@ -1,6 +1,7 @@
 using System.Net;
 using FluentAssertions;
 using GeoAssets.Identity.Authorization;
+using GeoAssets.Workflow.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;

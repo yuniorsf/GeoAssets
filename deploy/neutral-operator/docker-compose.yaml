@@ -65,6 +65,11 @@ services:
       ServiceAuth__ClientId: ${SERVICE_AUTH_CLIENT_ID:-}
       ServiceAuth__ClientSecret: ${SERVICE_AUTH_CLIENT_SECRET:-}
       ServiceAuth__Scope: ${SERVICE_AUTH_SCOPE:-api://geoassets-server/.default}
+      # XD01-603: the kernel identity sync — the organization-grant and scoped-role mirrors this host's row-level security
+      # admits other organizations' orders by — reads the kernel's /api/identity/…/sync feeds as the service caller above;
+      # empty = GeoCoreServer__BaseUrl + /api/identity. Refused persistently (no credentials), it also keeps /readyz 503
+      # (README "Other organizations' orders").
+      OrganizationGrantSync__CoreApiBaseUrl: ${IDENTITY_SYNC_BASE_URL:-}
       # XD01-551: the workflow broker, deploy/broker's Service Bus Emulator (start it first, or run the whole stack from
       # deploy/docker-compose.yaml). Approvals stage their asset mutation batch on it for the kernel or the order's silo, and
       # the saga reads their answers on the subscriptions of deploy/broker/Config.json. None: no broker — approvals stay

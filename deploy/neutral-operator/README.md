@@ -146,12 +146,34 @@ ServiceOrders__SiloSources__1__OrganizationId=9f9861c9-2d99-4a7c-9cfa-c56ee64ea4
   (`docs/perf/gateway-rate-limits.md`, "Machine-to-machine calls through the gateway").
 - Kernel-hosted NeutralOperator (the rollback mode) takes no silo orders: `422 orders.source-unsupported`.
 
+## Other organizations' orders (XD01-603)
+
+An order of one organization reached by another through a kernel `OrganizationGrant` on service orders — an ISP's
+attachment request the distributor views and approves — is read by id with the caller's grants as the kernel answers them,
+and **listed** on `GET /api/workflow/service-orders` too (the chassis' grant-aware read, `AddCrossOrganizationServiceOrderReader`).
+This database's row-level security admits such a row only through its local grant mirror: the chassis' kernel identity
+sync (`AddKernelIdentitySync`) polls the kernel's `/api/identity/organization-grants/sync` and
+`/api/identity/scoped-role-assignments/sync` as `GeoAssets.ServiceCaller` ([credentials](#service-caller-credentials-xd01-299-xd01-551))
+into `OrganizationGrantMirror` and `ScopedRoleAssignmentMirror` (tables of the `InitialNeutralOperatorIsolation` and
+`AddCrossOrganizationSyncMirrors` migrations). Settings, section `OrganizationGrantSync`:
+
+| Setting | Default | |
+|---|---|---|
+| `CoreApiBaseUrl` (`IDENTITY_SYNC_BASE_URL` in `.env`) | `GeoCoreServer__BaseUrl` + `/api/identity` | the kernel's identity API |
+| `PollInterval` | `00:00:15` | the bound on how long a revoked grant still opens rows here |
+| `BatchSize`, `EnableSyncWorker` | `500`, `true` | |
+
+Each poll is counted on `geoassets.fieldservice.kernel_identity_sync` (tags `feed`, `outcome`; the name predates the
+chassis). A kernel outage is only logged and retried; three authentication failures in a row on a feed (401, 403, or no
+token) log a warning and make `/readyz` 503 until the kernel accepts the feed again.
+
 ## Health and readiness
 
 - `GET /healthz` — liveness. **200** as long as the process runs; its body reports `degraded` while the bootstrap
   registration with the kernel is pending or failing (the `vertical-registration` check), `healthy` once it succeeded.
   A kernel outage therefore never restarts this container. The compose healthcheck probes it.
-- `GET /readyz` — readiness. **503** until the kernel knows this vertical's order types and permissions, 200 after.
+- `GET /readyz` — readiness. **503** until the kernel knows this vertical's order types and permissions, 200 after — and
+  503 again while the kernel keeps refusing the identity sync's feeds (the `kernel-identity-sync` check, XD01-603).
 
 The registration retries with exponential backoff and jitter (1 s doubling to 60 s, `VerticalRegistration` section),
 keeps retrying until it succeeds, then republishes every 5 minutes (the kernel's descriptor registry is in memory, so a

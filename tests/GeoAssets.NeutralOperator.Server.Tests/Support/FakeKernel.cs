@@ -5,6 +5,7 @@ using System.Text;
 using System.Text.Json;
 using GeoAssets.Core.Models;
 using GeoAssets.Core.Services;
+using GeoAssets.Identity.Authorization.Models;
 using GeoAssets.Identity.Authorization.Services;
 using GeoAssets.Workflow.Targets;
 using GeoAssets.Workflow.TestKit;
@@ -15,8 +16,9 @@ namespace GeoAssets.NeutralOperator.Server.Tests.Support;
 /// The kernel as the NeutralOperator host sees it, in process: an <see cref="HttpMessageHandler"/> that answers the caller's
 /// identity routes (<c>/api/identity/me</c>, <c>/api/identity/me/cross-org-entitlements</c>, <c>/api/identity/organization-grants/me</c>), the global target ledger
 /// (<c>/api/targets/ledger/{vertical}/{order}/reserve|release|commit|usages</c>), the asset types of each source
-/// (<c>/api/geoassets/asset-types</c>, the kernel's or — with <c>X-Tenant-Domain</c> — a silo's, XD01-566) and the bootstrap
-/// registration PUTs, and keeps
+/// (<c>/api/geoassets/asset-types</c>, the kernel's or — with <c>X-Tenant-Domain</c> — a silo's, XD01-566), the bootstrap
+/// registration PUTs and the identity sync feeds (<c>/api/identity/organization-grants|scoped-role-assignments/sync</c>,
+/// XD01-603), and keeps
 /// every request it received. A reservation takes the feature ids named in the selection's <c>featureIds</c> parameter, so a
 /// test decides what a "strategy" selects. Thread-safe: the host calls it from request threads and from its registration loop.
 /// </summary>
@@ -67,6 +69,15 @@ internal sealed class FakeKernel(IReadOnlyDictionary<string, TestIdentity> ident
     /// <summary>What <c>GET /api/geoassets/asset-types</c> does.</summary>
     public KernelFault AssetTypesFault { get; set; }
 
+    /// <summary>What <c>GET /api/identity/organization-grants/sync</c> answers, the entries after the request's <c>after</c> (XD01-603).</summary>
+    public ConcurrentQueue<OrganizationGrantSyncEntry> GrantSyncFeed { get; } = new();
+
+    /// <summary>What <c>GET /api/identity/scoped-role-assignments/sync</c> answers, the entries after the request's <c>after</c>.</summary>
+    public ConcurrentQueue<ScopedRoleAssignmentSyncEntry> ScopedRoleSyncFeed { get; } = new();
+
+    /// <summary>Makes both identity sync feeds answer 401 while true: the kernel refusing this host's service-caller token.</summary>
+    public bool IdentitySyncRefused { get; set; }
+
     /// <summary>The asset type of every target a reservation adds; the TestKit's <c>"pole"</c> unless a test says otherwise.</summary>
     public string TargetAssetTypeId { get; set; } = "pole";
 
@@ -106,6 +117,10 @@ internal sealed class FakeKernel(IReadOnlyDictionary<string, TestIdentity> ident
             return CrossOrgEntitlements(request);
         if (request.Method == HttpMethod.Get && string.Equals(request.Path, "/api/identity/organization-grants/me", StringComparison.Ordinal)) return Json(HttpStatusCode.OK, "[]");
         if (request.Method == HttpMethod.Get && string.Equals(request.Path, "/api/identity/policies", StringComparison.Ordinal)) return Json(HttpStatusCode.OK, "[]");
+        if (request.Method == HttpMethod.Get && string.Equals(request.Path, "/api/identity/organization-grants/sync", StringComparison.Ordinal))
+            return IdentitySync(request, GrantSyncFeed, e => e.SequenceNumber);
+        if (request.Method == HttpMethod.Get && string.Equals(request.Path, "/api/identity/scoped-role-assignments/sync", StringComparison.Ordinal))
+            return IdentitySync(request, ScopedRoleSyncFeed, e => e.SequenceNumber);
         if (request.Method == HttpMethod.Put && segments is ["api", "registry", "verticals", _, "order-types"]) return Registration();
         if (request.Method == HttpMethod.Put && segments is ["api", "identity", "verticals", _, "permissions"]) return Registration();
         if (request.Method == HttpMethod.Get && string.Equals(request.Path, "/api/geoassets/asset-types", StringComparison.Ordinal))
@@ -171,6 +186,17 @@ internal sealed class FakeKernel(IReadOnlyDictionary<string, TestIdentity> ident
 
         var source = request.Headers.GetValueOrDefault(Core.Providers.TenantDomain.Header) ?? string.Empty;
         return Json(HttpStatusCode.OK, JsonSerializer.Serialize(AssetTypes.GetValueOrDefault(source) ?? [], _opts));
+    }
+
+    private HttpResponseMessage IdentitySync<T>(RecordedRequest request, IEnumerable<T> feed, Func<T, long> sequenceOf)
+    {
+        if (IdentitySyncRefused || !string.Equals(request.Authorization, $"Bearer {FakeServiceAuthTokenProvider.Token}", StringComparison.Ordinal))
+            return new HttpResponseMessage(HttpStatusCode.Unauthorized);
+
+        var query = System.Web.HttpUtility.ParseQueryString(request.Query);
+        var after = long.Parse(query["after"] ?? "0", CultureInfo.InvariantCulture);
+        var take = int.Parse(query["take"] ?? "500", CultureInfo.InvariantCulture);
+        return Json(HttpStatusCode.OK, JsonSerializer.Serialize(feed.Where(e => sequenceOf(e) > after).OrderBy(sequenceOf).Take(take).ToList(), _web));
     }
 
     private HttpResponseMessage Registration() =>

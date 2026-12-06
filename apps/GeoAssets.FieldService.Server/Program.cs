@@ -230,18 +230,15 @@ builder.Services.AddKernelIdentity(KernelRootAddress.FromGeoCoreBaseUrl(coreServ
 // /api/identity/organization-grants/sync; OrganizationGrantSyncWorker applies each batch into
 // this host's now-isolated database. Bound from config, not left at code defaults, since
 // PollInterval is a real security-relevant staleness bound (see OrganizationGrantSyncOptions). Both feed clients call the
-// kernel as GeoAssets.ServiceCaller (ServiceAuth's token, XD01-560); a kernel that keeps refusing them makes /readyz 503. ──
-builder.Services.AddKernelIdentitySyncClients();
-builder.Services.AddOrganizationGrantSync();
-builder.Services.Configure<OrganizationGrantSyncOptions>(
-    builder.Configuration.GetSection(OrganizationGrantSyncOptions.SectionName));
+// kernel as GeoAssets.ServiceCaller (ServiceAuth's token, XD01-560); a kernel that keeps refusing them makes /readyz 503.
+// The scoped role assignment sync (XD01-328) — the roles users hold on other organizations, polled from Core's
+// /api/identity/scoped-role-assignments/sync into ScopedRoleAssignmentMirror — runs on the same OrganizationGrantSync
+// options (one PollInterval, one staleness bound for both mirrors). The chassis' kernel identity sync (XD01-603). ──────
+builder.Services.AddKernelIdentitySync(builder.Configuration);
 
-// ── Scoped role assignment sync and cross-organization sync access (XD01-328) — the roles users hold on other
-// organizations, polled from Core's /api/identity/scoped-role-assignments/sync into ScopedRoleAssignmentMirror on the same
-// OrganizationGrantSync options (one PollInterval, one staleness bound for both mirrors). The mobile sync routes decide
-// another organization's order with ServiceOrderRules over a principal built from the token and both mirrors, and read
-// such orders through EFServiceOrderRepository's explicit grant-aware path — the tenant filter and RLS stay on. ──────────
-builder.Services.AddScopedRoleAssignmentSync();
+// ── Cross-organization sync access (XD01-328) — the mobile sync routes decide another organization's order with
+// ServiceOrderRules over a principal built from the token and both mirrors, and read such orders through
+// EFServiceOrderRepository's explicit grant-aware path — the tenant filter and RLS stay on. ─────────────────────────────
 builder.Services.AddServiceOrderRules();
 builder.Services.AddFieldServiceCrossOrganizationAccess();
 

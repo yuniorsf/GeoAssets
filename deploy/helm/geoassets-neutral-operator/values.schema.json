@@ -191,6 +191,18 @@
         }
       }
     },
+    "identitySync": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "coreApiBaseUrl": {
+          "type": "string"
+        },
+        "pollInterval": {
+          "type": "string"
+        }
+      }
+    },
     "azureAdCiam": {
       "type": "object",
       "additionalProperties": false,

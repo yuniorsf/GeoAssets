@@ -98,6 +98,14 @@ spec:
             - name: AzureAdCiam__LastKnownGoodLifetime
               value: {{ . | quote }}
             {{- end }}
+            {{- with .Values.identitySync.coreApiBaseUrl }}
+            - name: OrganizationGrantSync__CoreApiBaseUrl
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .Values.identitySync.pollInterval }}
+            - name: OrganizationGrantSync__PollInterval
+              value: {{ . | quote }}
+            {{- end }}
             {{- with .Values.saga.applyTimeout }}
             - name: Saga__ApplyTimeout
               value: {{ . | quote }}
