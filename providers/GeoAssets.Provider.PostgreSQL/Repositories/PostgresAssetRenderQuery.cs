@@ -7,7 +7,9 @@ using GeoAssets.Core.Services;
 using GeoAssets.Persistence.Postgres.Interceptors;
 using GeoAssets.Provider.PostgreSQL.Data;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using NetTopologySuite.Geometries;
+using Npgsql;
 
 namespace GeoAssets.Provider.PostgreSQL.Repositories;
 
@@ -78,6 +80,7 @@ public sealed class PostgresAssetRenderQuery : IAssetRenderQuery
         if (ct.IsCancellationRequested) return [];
 
         var rows = await ReadAsync(
+            scope,
             async (db, token) =>
             {
                 var hidden = await ZoomRangeQueries.HiddenAssetTypeIdsAsync(db, options.Zoom, token).ConfigureAwait(false);
@@ -106,6 +109,7 @@ public sealed class PostgresAssetRenderQuery : IAssetRenderQuery
         if (ct.IsCancellationRequested) return [];
 
         return await ReadAsync(
+            scope,
             async (db, token) => (IReadOnlyList<FeatureInfo>)await Visible(db, scope)
                 .AsNoTracking()
                 .Where(e => e.Geom != null && e.Geom.Intersects(envelope))
@@ -116,16 +120,20 @@ public sealed class PostgresAssetRenderQuery : IAssetRenderQuery
                 .ConfigureAwait(false)).ConfigureAwait(false);
     }
 
-    private async Task<T> ReadAsync<T>(Func<GeoAssetsDbContext, CancellationToken, Task<T>> read)
+    private async Task<T> ReadAsync<T>(FeatureReadScope scope, Func<GeoAssetsDbContext, CancellationToken, Task<T>> read)
     {
         using var timeout = new CancellationTokenSource(QueryTimeout, _timeProvider);
         var db = new GeoAssetsDbContext(_dbOptions, _tenantContext);
         await using (db.ConfigureAwait(false))
         {
-            // The transaction exists for TenantTransactionInterceptor's transaction-local stamp; this is a single read.
+            // The transaction exists for the transaction-local stamps (TenantTransactionInterceptor's, the scope's grants);
+            // this is a single read.
             var transaction = await db.Database.BeginTransactionAsync(timeout.Token).ConfigureAwait(false);
             await using (transaction.ConfigureAwait(false))
             {
+                await scope.StampAsync(
+                    (NpgsqlConnection)db.Database.GetDbConnection(), (NpgsqlTransaction)transaction.GetDbTransaction(), timeout.Token)
+                    .ConfigureAwait(false);
                 var result = await read(db, timeout.Token).ConfigureAwait(false);
                 await transaction.CommitAsync(timeout.Token).ConfigureAwait(false);
                 return result;

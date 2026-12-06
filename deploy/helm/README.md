@@ -69,8 +69,8 @@ images (`migrations.image.tag` defaults to `image.tag`).
 | Each silo's own (`geoassets_<company>`) | `silo-<company>` | the same four, the same order (`deploy/distributor-silo/provision-database.sh`'s) |
 | NeutralOperator.Server's (`geoassets_neutral_operator`) | `neutral-operator` | `neutral-operator-service-orders` (its `ServiceOrderDbContext`), then `neutral-operator` (`NeutralOperatorDbContext` — its baseline refuses to run before the first) |
 
-The kernel migrates `GeoAssetsDbContext` at startup as well (`PostgresProviderFactory`, unchanged): after the Job it
-finds nothing pending. The other kernel chains and NeutralOperator.Server's were applied by hand until now
+The kernel migrates `GeoAssetsDbContext` at startup as well (`PostgresProviderFactory`), only when a migration is
+pending: after the Job nothing is, so the hosts' role needs no DDL privilege (XD01-601). The other kernel chains and NeutralOperator.Server's were applied by hand until now
 (`deploy/neutral-operator/README.md` "First-run database setup" stays the Compose procedure).
 
 - **Connection string** from the release's Secret: `secret.name`, key `migrations.secretKey` (blank = the hosts' own

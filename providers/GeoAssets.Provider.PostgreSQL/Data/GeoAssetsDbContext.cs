@@ -1,7 +1,9 @@
 using GeoAssets.Core.Interfaces;
 using GeoAssets.Core.Services;
+using GeoAssets.Persistence.Postgres.Interceptors;
 using GeoAssets.Provider.PostgreSQL.Entities;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
 
 namespace GeoAssets.Provider.PostgreSQL.Data;
 
@@ -41,6 +43,24 @@ public class GeoAssetsDbContext(
     public DbSet<AppliedMutationBatchRow> AppliedMutationBatches => Set<AppliedMutationBatchRow>();
     public DbSet<TileGenerationRow> TileGenerations => Set<TileGenerationRow>();
     public DbSet<TileVersionStateRow> TileVersionState => Set<TileVersionStateRow>();
+
+    /// <summary>
+    /// Stamps every connection this context opens and every transaction it begins with its tenant's organization
+    /// (<see cref="TenantSessionInterceptor"/>, <see cref="TenantTransactionInterceptor"/>; <see cref="Guid.Empty"/> without
+    /// one: the shared catalog's session), which the tables' row-level security policies read once the host connects as a
+    /// role that neither owns them nor bypasses them (XD01-601). Options that already carry one of them keep theirs.
+    /// </summary>
+    protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
+    {
+        ArgumentNullException.ThrowIfNull(optionsBuilder);
+        base.OnConfiguring(optionsBuilder);
+
+        var interceptors = optionsBuilder.Options.FindExtension<CoreOptionsExtension>()?.Interceptors ?? [];
+        if (!interceptors.OfType<TenantSessionInterceptor>().Any())
+            optionsBuilder.AddInterceptors(new TenantSessionInterceptor(_tenantContext));
+        if (!interceptors.OfType<TenantTransactionInterceptor>().Any())
+            optionsBuilder.AddInterceptors(new TenantTransactionInterceptor(_tenantContext));
+    }
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

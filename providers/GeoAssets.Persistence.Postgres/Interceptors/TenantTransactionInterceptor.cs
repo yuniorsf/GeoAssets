@@ -40,4 +40,19 @@ public sealed class TenantTransactionInterceptor(ITenantContext tenantContext) :
         return await base.TransactionStartedAsync(connection, eventData, result, cancellationToken)
             .ConfigureAwait(false);
     }
+
+    /// <summary>A synchronously begun transaction (a synchronous <c>SaveChanges</c>) is stamped the same way.</summary>
+    public override DbTransaction TransactionStarted(DbConnection connection, TransactionEndEventData eventData, DbTransaction result)
+    {
+        if (connection is NpgsqlConnection npgsqlConnection)
+        {
+            using var command = npgsqlConnection.CreateCommand();
+            command.CommandText = SetOrganizationIdSql;
+            command.Transaction = result as NpgsqlTransaction;
+            command.Parameters.Add(new NpgsqlParameter("orgId", tenantContext.CurrentOrganizationId.ToString()));
+            command.ExecuteNonQuery();
+        }
+
+        return base.TransactionStarted(connection, eventData, result);
+    }
 }

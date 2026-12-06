@@ -128,8 +128,12 @@ topology index takes longer than the 2 s above. That index doesn't lock reads.
 ## Procedure
 
 Run these steps once per database: the shared kernel's `geoassets`, then each silo's `geoassets_<company>`. The
-example connection is the local `deploy/server` Postgres on `localhost:5433`. Use the table owner or a superuser
-(`postgres`). `geo_entity` has `FORCE ROW LEVEL SECURITY`, so a non-superuser role counts zero rows.
+example connection is the local `deploy/server` Postgres on `localhost:5433`. Use a superuser (`postgres`) or a role
+with `BYPASSRLS`: `geo_entity` has `FORCE ROW LEVEL SECURITY`, so any other role — its owner included — counts zero
+rows, and a migration reading it (the `AddGeoEntityTileCells` backfill) reads none. Check with
+`SELECT rolsuper OR rolbypassrls FROM pg_roles WHERE rolname = current_user`; on a managed server whose administrator
+has neither, the owner runs `ALTER TABLE geo_entity NO FORCE ROW LEVEL SECURITY` before step 4 and
+`ALTER TABLE geo_entity FORCE ROW LEVEL SECURITY` after step 5, inside the window (XD01-601).
 
 ```bash
 export CONNECTION="Host=localhost;Port=5433;Database=geoassets_coelba;Username=postgres;Password=<POSTGRES_PASSWORD>"

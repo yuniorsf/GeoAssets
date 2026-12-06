@@ -167,7 +167,8 @@ public sealed class GeoEntityAttributeAppRoleTests(PostgresContainerFixture fixt
         await using var db = new GeoAssetsDbContext(fixture.CreateOptions());
         var migrator = db.GetService<IMigrator>();
 
-        (await StateAsync(db)).Should().Be((true, true, 1));
+        // At the head of the chain the one policy is four, one per command (XD01-601).
+        (await StateAsync(db)).Should().Be((true, true, 4));
 
         try
         {
@@ -183,7 +184,7 @@ public sealed class GeoEntityAttributeAppRoleTests(PostgresContainerFixture fixt
             await migrator.MigrateAsync();
         }
 
-        (await StateAsync(db)).Should().Be((true, true, 1));
+        (await StateAsync(db)).Should().Be((true, true, 4));
     }
 
     private static async Task<(bool CanSelect, bool RowSecurity, int Policies)> StateAsync(GeoAssetsDbContext db)

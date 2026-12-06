@@ -94,6 +94,11 @@ The `postgres` module writes `Maximum Pool Size=<max_pool_size>` (default 30) in
 `jit=off` on every server. Changing `max_pool_size` rotates the server's password and rewrites its connection strings
 in the same apply, as adding a database does.
 
+Those connection strings are the server administrator's, the role that runs the migrations and so owns the tables —
+which row-level security doesn't restrict. Use them as the migration Jobs' key (`migrations.secretKey`); the hosts'
+`connectionString` is a role this code doesn't create: `NOSUPERUSER NOBYPASSRLS`, created and granted by the
+administrator as `deploy/helm/geoassets-kernel/README.md` "Secrets" says (XD01-601).
+
 Each replica of a host opens at most `max_pool_size` connections. A kernel replica also holds two unpooled `LISTEN`
 connections. The sum over everything sharing a server must stay below its `max_connections`, minus Azure's reserved
 connections and room for migrations and operators:

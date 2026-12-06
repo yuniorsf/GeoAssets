@@ -174,6 +174,17 @@ internal static class ServerHostFixture
         }
     }
 
+    /// <summary>
+    /// A database of its own with the production chains the host needs, living as long as the test process (XD01-601: a host
+    /// that connects as another role than the owner the chains were applied as). Its owner's connection string.
+    /// </summary>
+    public static async Task<string> CreateKernelDatabaseAsync(string prefix) =>
+        (await ProcessDatabases.CreateAsync(prefix, KernelSchema).ConfigureAwait(false)).ConnectionString;
+
+    /// <summary>A host factory, not started, on <paramref name="connectionString"/> with exactly <paramref name="modules"/> listed. The caller disposes it.</summary>
+    public static WebApplicationFactory<HttpTenantContext> UnstartedFactoryOn(string connectionString, params string[] modules) =>
+        CreateFactory(connectionString, modules);
+
     private static async Task<string> GetConnectionStringAsync() =>
         _connectionString ??= await StartDatabaseAsync().ConfigureAwait(false);
 

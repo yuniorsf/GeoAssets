@@ -91,7 +91,16 @@ The chart never renders a Secret. `secret.name` names an existing one with these
   key of its own whose role owns the tables (DDL), so the hosts' role need not.
 - **Database role (production):** the connection string's user is a role of the silo's own server that is neither a
   superuser nor the tables' owner and has `NOBYPASSRLS` — the tables' row-level security policies don't apply to a
-  superuser or an owner (`deploy/server/README.md`). The kind test uses `postgres` for brevity.
+  superuser or an owner (`deploy/server/README.md`). The owner (the migrations' role) grants it, per database:
+  `GRANT USAGE ON SCHEMA public`, `GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public`,
+  `GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public`, and the same two through
+  `ALTER DEFAULT PRIVILEGES FOR ROLE <owner> IN SCHEMA public` for the tables later migrations add; never `CREATE` (the
+  database's default `TEMPORARY` stays: the bulk importer stages in a temporary table). Under it the policies serve the
+  shared features and a silo's grant reads (XD01-601): every `GeoAssetsDbContext` stamps the session's organization,
+  a granted read also `app.read_grant_*`, and the kernel migrates at startup only when a migration is pending. Before
+  the hosts switch roles, see the go-live checklist's row 0.3 (`docs/runbooks/pilot-go-live-checklist.md`): spatial
+  reads lose their GiST index under row-level security, and two workflow paths still need the owner. The kind test uses
+  `postgres` for brevity.
 - **Rotation:** the hosts read these values as environment variables at start, so a rotated Secret takes effect only
   after a restart: `kubectl rollout restart deployment/<release>`, or a reloader (e.g. Stakater Reloader's
   `reloader.stakater.com/auto: "true"` in `podAnnotations`). The chart doesn't own the Secret, so it can't put a checksum

@@ -1,5 +1,7 @@
 using System.Globalization;
 using GeoAssets.Core.Models;
+using Npgsql;
+using NpgsqlTypes;
 
 namespace GeoAssets.Provider.PostgreSQL.Repositories;
 
@@ -12,6 +14,11 @@ namespace GeoAssets.Provider.PostgreSQL.Repositories;
 /// </summary>
 internal sealed class FeatureReadScope
 {
+    private const string StampSql = """
+        SELECT set_config('app.read_grant_organizations', @organizations::text, true),
+               set_config('app.read_grant_scopes', @scopes::text, true)
+        """;
+
     private FeatureReadScope(Guid[] organizations, Guid[] scopedOrganizations, string[] scopes)
     {
         Organizations = organizations;
@@ -66,6 +73,28 @@ internal sealed class FeatureReadScope
 
         var widened = organizations.Count > (organizationId == Guid.Empty ? 1 : 2) || scopes.Count > 0;
         return new FeatureReadScope([.. organizations], [.. scopedOrganizations], [.. scopes]) { IsWidened = widened };
+    }
+
+    /// <summary>
+    /// For a widened scope, sets what it adds, transaction-local, for the row-level security policies (XD01-601):
+    /// <c>app.read_grant_organizations</c> = <see cref="Organizations"/> and <c>app.read_grant_scopes</c> =
+    /// <see cref="ScopedKeys"/> — what <c>geo_entity</c>'s and the tile rollup's read policies admit beyond the session's
+    /// organization and the shared rows. Nothing for a scope that is not widened: the policies' defaults already cover it.
+    /// Transaction-local, so a pooled connection never carries one request's grants into another.
+    /// </summary>
+    public async Task StampAsync(NpgsqlConnection connection, NpgsqlTransaction transaction, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+        ArgumentNullException.ThrowIfNull(transaction);
+        if (!IsWidened) return;
+
+        var command = new NpgsqlCommand(StampSql, connection, transaction);
+        await using (command.ConfigureAwait(false))
+        {
+            command.Parameters.Add(new NpgsqlParameter("organizations", NpgsqlDbType.Array | NpgsqlDbType.Uuid) { Value = Organizations });
+            command.Parameters.Add(new NpgsqlParameter("scopes", NpgsqlDbType.Array | NpgsqlDbType.Text) { Value = ScopedKeys });
+            await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+        }
     }
 
     private static string Key(Guid organizationId, string scope) =>

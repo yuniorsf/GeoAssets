@@ -43,34 +43,7 @@ internal static class SiloWritesHost
 
             _ = await ServerHostFixture.GetServicesAsync();
             var baseFactory = await ServerHostFixture.CreateUnstartedFactoryAsync("postgres-spatial");
-            _factory = baseFactory.WithWebHostBuilder(host =>
-            {
-                host.UseSetting(SiloTenancy.Key, SiloOrganizationId.ToString("D"));
-                host.UseSetting(CallerMembershipOrganizationExtensions.EnabledKey, "true");
-                host.ConfigureTestServices(services =>
-                {
-                    services.AddScoped<IGeoAuthorizationService, SiloAuthorizationService>();
-                    services.AddScoped<IOrganizationGrantRepository, SiloGrantRepository>();
-                    services.AddScoped<ICurrentUserAccessor>(sp => new ClaimsPrincipalCurrentUserAccessor(
-                        () => sp.GetRequiredService<IHttpContextAccessor>().HttpContext?.User,
-                        new ClaimMapping
-                        {
-                            ObjectIdClaimTypes = ClaimMapping.EntraDefault.ObjectIdClaimTypes,
-                            EmailClaimTypes = ClaimMapping.EntraDefault.EmailClaimTypes,
-                            DisplayNameClaimTypes = ClaimMapping.EntraDefault.DisplayNameClaimTypes,
-                            RoleClaimTypes = ClaimMapping.EntraDefault.RoleClaimTypes,
-                            OrganizationIdClaimTypes = [MembershipAuthenticationHandler.OrganizationClaim],
-                        }));
-                    services.AddAuthentication(options =>
-                        {
-                            options.DefaultScheme = MembershipAuthenticationHandler.SchemeName;
-                            options.DefaultAuthenticateScheme = MembershipAuthenticationHandler.SchemeName;
-                            options.DefaultChallengeScheme = MembershipAuthenticationHandler.SchemeName;
-                            options.DefaultForbidScheme = MembershipAuthenticationHandler.SchemeName;
-                        })
-                        .AddScheme<AuthenticationSchemeOptions, MembershipAuthenticationHandler>(MembershipAuthenticationHandler.SchemeName, _ => { });
-                });
-            });
+            _factory = baseFactory.WithWebHostBuilder(ConfigureSilo);
 
             var connectionString = _factory.Services.GetRequiredService<IConfiguration>()["ConnectionStrings:GeoAssets"]!;
             _context = new MembershipOrganizationHostContext(_factory.CreateClient(), connectionString);
@@ -80,6 +53,40 @@ internal static class SiloWritesHost
         {
             StartLock.Release();
         }
+    }
+
+    /// <summary>
+    /// Configures a kernel host as this silo: <see cref="SiloTenancy.Key"/>, the membership organization, the test callers'
+    /// authorization state and grants, and their sign-in.
+    /// </summary>
+    public static void ConfigureSilo(IWebHostBuilder host)
+    {
+        ArgumentNullException.ThrowIfNull(host);
+        host.UseSetting(SiloTenancy.Key, SiloOrganizationId.ToString("D"));
+        host.UseSetting(CallerMembershipOrganizationExtensions.EnabledKey, "true");
+        host.ConfigureTestServices(services =>
+        {
+            services.AddScoped<IGeoAuthorizationService, SiloAuthorizationService>();
+            services.AddScoped<IOrganizationGrantRepository, SiloGrantRepository>();
+            services.AddScoped<ICurrentUserAccessor>(sp => new ClaimsPrincipalCurrentUserAccessor(
+                () => sp.GetRequiredService<IHttpContextAccessor>().HttpContext?.User,
+                new ClaimMapping
+                {
+                    ObjectIdClaimTypes = ClaimMapping.EntraDefault.ObjectIdClaimTypes,
+                    EmailClaimTypes = ClaimMapping.EntraDefault.EmailClaimTypes,
+                    DisplayNameClaimTypes = ClaimMapping.EntraDefault.DisplayNameClaimTypes,
+                    RoleClaimTypes = ClaimMapping.EntraDefault.RoleClaimTypes,
+                    OrganizationIdClaimTypes = [MembershipAuthenticationHandler.OrganizationClaim],
+                }));
+            services.AddAuthentication(options =>
+                {
+                    options.DefaultScheme = MembershipAuthenticationHandler.SchemeName;
+                    options.DefaultAuthenticateScheme = MembershipAuthenticationHandler.SchemeName;
+                    options.DefaultChallengeScheme = MembershipAuthenticationHandler.SchemeName;
+                    options.DefaultForbidScheme = MembershipAuthenticationHandler.SchemeName;
+                })
+                .AddScheme<AuthenticationSchemeOptions, MembershipAuthenticationHandler>(MembershipAuthenticationHandler.SchemeName, _ => { });
+        });
     }
 
     /// <summary>Whether the started host registered the silo tenancy (the wiring of <c>Program.cs</c>).</summary>
