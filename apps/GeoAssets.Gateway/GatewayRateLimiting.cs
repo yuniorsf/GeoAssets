@@ -22,8 +22,10 @@ namespace GeoAssets.Gateway;
 /// resolved by <see cref="GatewayRateLimitPartitioning"/> ahead of the limiter, whose synchronous partitioner reads it). The
 /// policy is part of the partition key and each policy has its own <see cref="RateLimitBucketOptions"/>
 /// (<c>RateLimiting:Api</c>, <c>RateLimiting:Tiles</c>), so a caller exhausting its tile bucket keeps its API bucket and
-/// vice versa, and one caller's bucket is never another's. A single selecting limiter rather than
-/// <see cref="PartitionedRateLimiter.CreateChained{TResource}"/>: chaining makes every request acquire from every limiter
+/// vice versa, and one caller's bucket is never another's. A trusted internal service — a validated token holding the
+/// <c>GeoAssets.ServiceCaller</c> app role — is limited by <c>RateLimiting:Service</c> on every path instead (XD01-584,
+/// <see cref="GatewayRateLimitPolicies.Of"/>), one bucket per calling app, apart from every user's. A single selecting
+/// limiter rather than <see cref="PartitionedRateLimiter.CreateChained{TResource}"/>: chaining makes every request acquire from every limiter
 /// (a tile request would also spend API tokens), the opposite of two disjoint budgets; and rather than YARP per-route
 /// policies, which would change the route table and run after routing — the global limiter rejects before routing,
 /// unmatched paths included. <c>/healthz</c> is never limited.
@@ -53,6 +55,12 @@ internal static class GatewayRateLimiting
     /// </summary>
     public static readonly RateLimitBucketOptions DefaultTiles = new(TokenLimit: 1000, TokensPerPeriod: 100, ReplenishmentPeriodSeconds: 1);
 
+    /// <summary>
+    /// <c>RateLimiting:Service</c> when not configured (XD01-584) — per calling app, every path: a 2000-request burst (a busy
+    /// hour's whole silo traffic of a vertical host at once), refilled at 50 requests/s. See <c>docs/perf/gateway-rate-limits.md</c>.
+    /// </summary>
+    public static readonly RateLimitBucketOptions DefaultService = new(TokenLimit: 2000, TokensPerPeriod: 50, ReplenishmentPeriodSeconds: 1);
+
     private const string HealthPath = "/healthz";
     private const string ProblemContentType = "application/problem+json";
 
@@ -66,6 +74,8 @@ internal static class GatewayRateLimiting
         // ReplenishmentPeriodSeconds} when a deployment still sets them, so its existing override keeps working.
         var api = RateLimitBucketOptions.Read(section, RateLimitBucketOptions.Read(section.GetSection("Api"), DefaultApi));
         var tiles = RateLimitBucketOptions.Read(section.GetSection("Tiles"), DefaultTiles);
+        var service = RateLimitBucketOptions.Read(section.GetSection("Service"), DefaultService);
+        var buckets = new Buckets(api, tiles, service);
 
         // Entra CIAM emits no organization claim (ClaimMapping.EntraDefault leaves OrganizationIdClaimTypes empty): until an
         // operator configures one, the key falls back to the token's subject, then to the client address. Only
@@ -84,7 +94,7 @@ internal static class GatewayRateLimiting
         services.AddRateLimiter(options =>
         {
             options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
-            options.OnRejected = (context, ct) => RejectAsync(context, api, tiles, ct);
+            options.OnRejected = (context, ct) => RejectAsync(context, buckets, ct);
 
             options.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(httpContext =>
             {
@@ -93,13 +103,13 @@ internal static class GatewayRateLimiting
                 if (httpContext.Request.Path.StartsWithSegments(HealthPath, StringComparison.OrdinalIgnoreCase))
                     return RateLimitPartition.GetNoLimiter(HealthPath);
 
-                var policy = GatewayRateLimitPolicies.Classify(httpContext.Request.Path);
-                var bucket = BucketOf(policy, api, tiles);
                 // The caller GatewayRateLimitPartitioning resolved (validated token claims, or the client address); without
-                // that middleware in the pipeline, the decode-only key, so the partitioner never depends on it to work.
-                var caller = httpContext.Items.TryGetValue(GatewayRateLimitPartitioning.CallerItemKey, out var item) && item is PartitionCaller resolved
-                    ? resolved.Key
-                    : RateLimitPartitionKeyResolver.Resolve(httpContext.Request, claimMapping);
+                // that middleware in the pipeline, the decode-only key — never a service, so never the Service policy — so the
+                // partitioner never depends on it to work.
+                var resolved = ResolvedCaller(httpContext);
+                var policy = GatewayRateLimitPolicies.Of(httpContext.Request.Path, resolved);
+                var bucket = buckets.Of(policy);
+                var caller = resolved?.Key ?? RateLimitPartitionKeyResolver.Resolve(httpContext.Request, claimMapping);
                 var partitionKey = policy.ToName() + "|" + caller;
                 return RateLimitPartition.GetTokenBucketLimiter(partitionKey, _ => bucket.ToLimiterOptions());
             });
@@ -140,17 +150,17 @@ internal static class GatewayRateLimiting
             sp.GetRequiredService<ILogger<GatewayTokenValidator>>()));
     }
 
-    private static RateLimitBucketOptions BucketOf(GatewayRateLimitPolicy policy, RateLimitBucketOptions api, RateLimitBucketOptions tiles) =>
-        policy == GatewayRateLimitPolicy.Tiles ? tiles : api;
+    /// <summary>The <see cref="PartitionCaller"/> <see cref="GatewayRateLimitPartitioning"/> left on <paramref name="httpContext"/>, if any.</summary>
+    private static PartitionCaller? ResolvedCaller(HttpContext httpContext) =>
+        httpContext.Items.TryGetValue(GatewayRateLimitPartitioning.CallerItemKey, out var item) ? item as PartitionCaller : null;
 
-    private static async ValueTask RejectAsync(
-        OnRejectedContext context, RateLimitBucketOptions api, RateLimitBucketOptions tiles, CancellationToken cancellationToken)
+    private static async ValueTask RejectAsync(OnRejectedContext context, Buckets buckets, CancellationToken cancellationToken)
     {
         var httpContext = context.HttpContext;
-        var policy = GatewayRateLimitPolicies.Classify(httpContext.Request.Path);
+        var policy = GatewayRateLimitPolicies.Of(httpContext.Request.Path, ResolvedCaller(httpContext));
         var retryAfter = context.Lease.TryGetMetadata(MetadataName.RetryAfter, out var estimate)
             ? estimate
-            : BucketOf(policy, api, tiles).ReplenishmentPeriod;
+            : buckets.Of(policy).ReplenishmentPeriod;
         var retryAfterSeconds = Math.Max(1L, (long)Math.Ceiling(retryAfter.TotalSeconds));
 
         httpContext.RequestServices.GetRequiredService<GatewayRateLimitMetrics>().RecordRejected(policy);
@@ -169,5 +179,16 @@ internal static class GatewayRateLimiting
         problem.Extensions["policy"] = policy.ToName();
 
         await response.WriteAsJsonAsync(problem, (JsonSerializerOptions?)null, ProblemContentType, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Each policy's bucket.</summary>
+    private sealed record Buckets(RateLimitBucketOptions Api, RateLimitBucketOptions Tiles, RateLimitBucketOptions Service)
+    {
+        public RateLimitBucketOptions Of(GatewayRateLimitPolicy policy) => policy switch
+        {
+            GatewayRateLimitPolicy.Tiles => Tiles,
+            GatewayRateLimitPolicy.Service => Service,
+            _ => Api,
+        };
     }
 }

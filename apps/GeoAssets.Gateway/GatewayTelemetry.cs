@@ -9,7 +9,7 @@ internal static class GatewayTelemetry
     /// <summary>The gateway's own meter (XD01-393), exported by the shared pipeline's OTLP metrics exporter.</summary>
     public const string MeterName = "GeoAssets.Gateway";
 
-    /// <summary>Requests answered 429 by the rate limiter (tag <see cref="PolicyTag"/>: <c>api</c>|<c>tiles</c>; never a partition key).</summary>
+    /// <summary>Requests answered 429 by the rate limiter (tag <see cref="PolicyTag"/>: <c>api</c>|<c>tiles</c>|<c>service</c>; never a partition key).</summary>
     public const string RateLimitedCounterName = "geoassets.gateway.rate_limited";
 
     /// <summary>
@@ -21,7 +21,7 @@ internal static class GatewayTelemetry
     /// <summary>The rate-limit policy tag of <see cref="RateLimitedCounterName"/> and <see cref="RateLimitPartitionCounterName"/>.</summary>
     public const string PolicyTag = "policy";
 
-    /// <summary>What chose the bucket, a tag of <see cref="RateLimitPartitionCounterName"/>: <c>org</c>|<c>sub</c>|<c>ip</c>|<c>unresolved</c>.</summary>
+    /// <summary>What chose the bucket, a tag of <see cref="RateLimitPartitionCounterName"/>: <c>org</c>|<c>sub</c>|<c>app</c>|<c>ip</c>|<c>unresolved</c>.</summary>
     public const string SourceTag = "source";
 
     /// <summary>The token's validation outcome, a tag of <see cref="RateLimitPartitionCounterName"/>: <c>absent</c>|<c>valid</c>|<c>invalid</c>|<c>unavailable</c>|<c>unvalidated</c>.</summary>

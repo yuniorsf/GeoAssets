@@ -1,3 +1,4 @@
+using GeoAssets.Identity.Authentication;
 using GeoAssets.Identity.Authorization.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.Extensions.Logging;
@@ -44,7 +45,7 @@ public sealed partial class GeoAuthorizationHandler(
     /// its access token as a <c>roles</c> claim that ASP.NET Core's JWT bearer handler maps to
     /// <see cref="System.Security.Claims.ClaimTypes.Role"/> by default.
     /// </summary>
-    public const string ServiceCallerAppRole = "GeoAssets.ServiceCaller";
+    public const string ServiceCallerAppRole = GeoAppRoles.ServiceCaller;
 
     protected override async Task HandleRequirementAsync(
         AuthorizationHandlerContext context, GeoPolicyRequirement requirement)

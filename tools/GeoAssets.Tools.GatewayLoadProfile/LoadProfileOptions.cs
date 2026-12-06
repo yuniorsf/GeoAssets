@@ -28,6 +28,8 @@ internal sealed record LoadProfileOptions(
         Model options (defaults = the documented model):
           --viewport <w>x<h> (1580x1020)  --tile-size 256  --wms-layers 2  --actions-per-minute 30  --zoom-share 0.5
           --pan-reveal 0.5  --zoom-burst-steps 5  --vector-entries 2  --photos 100  --requests-per-photo 2  --upload-extra 20
+          --silo-orders-per-hour 200  --selections-per-order 3  --targets-per-order 2000  --usages-page-size 1000  --silos 64
+          --busiest-minutes 10
         Replay options:
           --scenario map|upload|all (all)  --duration-seconds 60 (map session length)  --concurrency 6 (browser connections)
           --upload-concurrency 4  --upload-path <path> (/api/field-service/isp/pole-audit/load-profile/evidence)
@@ -65,7 +67,13 @@ internal sealed record LoadProfileOptions(
                 Int(values, "--vector-entries", defaults.VectorEntries),
                 Int(values, "--photos", defaults.Photos),
                 Int(values, "--requests-per-photo", defaults.RequestsPerPhoto),
-                Int(values, "--upload-extra", defaults.UploadExtraRequests));
+                Int(values, "--upload-extra", defaults.UploadExtraRequests),
+                Int(values, "--silo-orders-per-hour", defaults.SiloOrdersPerBusyHour),
+                Int(values, "--selections-per-order", defaults.SelectionsPerOrder),
+                Int(values, "--targets-per-order", defaults.TargetsPerOrder),
+                Int(values, "--usages-page-size", defaults.UsagesPageSize),
+                Int(values, "--silos", defaults.Silos),
+                Double(values, "--busiest-minutes", defaults.BusiestMinutes));
 
             Uri? baseUrl = null;
             if (values.Remove("--base-url", out var baseUrlValue) && !Uri.TryCreate(baseUrlValue, UriKind.Absolute, out baseUrl))

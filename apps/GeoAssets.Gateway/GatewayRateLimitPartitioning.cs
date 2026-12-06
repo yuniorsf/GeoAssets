@@ -39,7 +39,7 @@ internal static partial class GatewayRateLimitPartitioning
                     .ConfigureAwait(false);
                 var caller = RateLimitPartitionKeyResolver.Resolve(validation, claimMapping, context.Connection.RemoteIpAddress);
                 context.Items[CallerItemKey] = caller;
-                metrics.RecordPartition(GatewayRateLimitPolicies.Classify(context.Request.Path), caller);
+                metrics.RecordPartition(GatewayRateLimitPolicies.Of(context.Request.Path, caller), caller);
             }
 
             await next(context).ConfigureAwait(false);

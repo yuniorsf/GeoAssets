@@ -9,15 +9,18 @@ is where the default bucket sizes in `apps/GeoAssets.Gateway/appsettings.json` c
 |---|---|---|---|
 | `tiles` | `/wms`, `/wfs` (the kernel's OGC endpoints; the in-app map fetches its WMS tiles with the user's bearer token since XD01-96, so they key by subject like API calls), `/tiles/**` (the MapLibre style and tiles, XD01-434) and `/silos/**` (a silo's tiles, XD01-483) — `GatewayRateLimitPolicies.TilePaths` | `RateLimiting:Tiles:{TokenLimit,TokensPerPeriod,ReplenishmentPeriodSeconds}` | 1000 burst, refilled 100/s |
 | `api` | everything else except `/healthz` | `RateLimiting:Api:{…}` (the pre-XD01-393 flat `RateLimiting:{TokenLimit,TokensPerPeriod,ReplenishmentPeriodSeconds}` override it when set) | 500 burst, refilled 10/s |
+| `service` | **every** path except `/healthz`, for a trusted internal service: a token that *validates* and holds the `GeoAssets.ServiceCaller` app role (XD01-584, below) | `RateLimiting:Service:{…}` | 2000 burst, refilled 50/s |
 
 Each policy has its own bucket **per caller**, so exhausting the tile bucket never rejects an API call, and one caller
 never spends another's tokens. The caller (partition key) is, first match wins:
 
-1. `org:<id>` — the bearer token's `RateLimiting:OrganizationIdClaimType` claim (unset by default: Entra CIAM emits no
+1. `app:<id>` — a validated `GeoAssets.ServiceCaller` token's calling app, `azp` then `appid`, `oid`, `sub`; its
+   requests are limited by `service` instead of their path's policy (see *Machine-to-machine calls through the gateway* below).
+2. `org:<id>` — the bearer token's `RateLimiting:OrganizationIdClaimType` claim (unset by default: Entra CIAM emits no
    organization claim). **Once set, the API bucket is shared by the whole organization — scale it by the organization's
    concurrent active users.**
-2. `sub:<id>` — the token's subject, `oid` then `sub`.
-3. `ip:<address>` — the client IP (IPv4-mapped IPv6 as IPv4, IPv6 canonical, no scope id). Tile requests carry no
+3. `sub:<id>` — the token's subject, `oid` then `sub`.
+4. `ip:<address>` — the client IP (IPv4-mapped IPv6 as IPv4, IPv6 canonical, no scope id). Tile requests carry no
    token, so tiles are always per IP.
 
 Claim values over 128 characters are keyed by their SHA-256.
@@ -35,13 +38,14 @@ The gateway still authorizes nothing and **never rejects a request because of it
 | The bearer token | Validation outcome | Bucket |
 |---|---|---|
 | none, or not a JWT | `absent` | `ip:` |
+| validates, with the `GeoAssets.ServiceCaller` role | `valid` | `app:` (policy `service`) |
 | validates | `valid` | `org:` → `sub:` → `ip:` |
 | bad signature or unknown key, wrong issuer, expired / not yet valid, no audience, malformed | `invalid` | `ip:` |
 | signing keys unobtainable (metadata unreachable, or backing off after a failure) | `unavailable` | `ip:` |
-| `AzureAdCiam` not configured: decoded only, as before XD01-398 | `unvalidated` | `org:` → `sub:` → `ip:` |
+| `AzureAdCiam` not configured: decoded only, as before XD01-398 (a role claim is ignored) | `unvalidated` | `org:` → `sub:` → `ip:` |
 
 Every request except `/healthz` increments `geoassets.gateway.rate_limit_partition` (meter `GeoAssets.Gateway`), tagged
-`policy=api|tiles`, `source=org|sub|ip|unresolved` and `validation=absent|valid|invalid|unavailable|unvalidated` — never
+`policy=api|tiles|service`, `source=org|sub|app|ip|unresolved` and `validation=absent|valid|invalid|unavailable|unvalidated` — never
 the key. A rising `validation=invalid` share is forged or stale tokens; any `unavailable` means the tenant's metadata
 can't be reached. With `AzureAdCiam` not configured the gateway logs one **warning at startup** ("rate limits key on
 unvalidated token claims…"): a forged token can then name another caller's bucket, as before XD01-398.
@@ -64,7 +68,7 @@ therefore see the real client behind a trusted proxy, and never an address the c
 
 **A rejected request** gets `429` at once (no queue), `Retry-After: <seconds>` (the bucket's own estimate, at least 1),
 and an `application/problem+json` body: `{"title":"Too many requests","status":429,"detail":"…","code":"rate-limit.exceeded","policy":"tiles"}`.
-Each rejection increments the counter `geoassets.gateway.rate_limited` (meter `GeoAssets.Gateway`), tagged `policy=api|tiles`.
+Each rejection increments the counter `geoassets.gateway.rate_limited` (meter `GeoAssets.Gateway`), tagged `policy=api|tiles|service`.
 The partition key is never a tag, to keep cardinality bounded.
 
 ## The model
@@ -97,6 +101,8 @@ These are the parameters of `tools/GeoAssets.Tools.GatewayLoadProfile`'s `LoadPr
 | `Tiles:TokensPerPeriod` / `ReplenishmentPeriodSeconds` | 100 / 1 | 30 tile req/s × 3, rounded up to 50: three users behind one address exploring at peak, or about ten at a typical third of that pace |
 | `Api:TokenLimit` | 500 | (220-request sync + 10-request map burst) × 2, rounded up to 100 |
 | `Api:TokensPerPeriod` / `ReplenishmentPeriodSeconds` | 10 / 1 | 1 map API req/s × 10: a user's own map traffic never comes close, and an upload backlog beyond the burst still drains at about 9 req/s |
+| `Service:TokenLimit` | 2000 | a vertical host's whole busy hour of silo calls at once (1,800, below) plus a start on 64 silos (192), rounded up to 500 |
+| `Service:TokensPerPeriod` / `ReplenishmentPeriodSeconds` | 50 / 1 | the busy hour crowded into 10 minutes plus the registrations' refresh (3.4 req/s) × 10, rounded up to 25 |
 
 A 1 s replenishment period refills smoothly, and `Retry-After` comes out as 1 s rather than the old 10 s steps. The
 previous single shared bucket (100 tokens per 10 s, shared by everyone without an organization claim, which meant
@@ -107,21 +113,45 @@ its concurrent users); a NAT with many more than about 10 active map users behin
 photo backlogs (raise `Api:TokenLimit` to about 2 × the backlog's request count). Watch `geoassets.gateway.rate_limited`
 by `policy`: a steady non-zero `tiles` rate during office hours means a shared address is too busy for its bucket.
 
-### Machine-to-machine calls through the gateway (XD01-520)
+### Machine-to-machine calls through the gateway (XD01-520, XD01-584)
 
-NeutralOperator.Server reaches a distributor silo's target ledger and registry through the gateway (ADR-003 D2), as its
-`GeoAssets.ServiceCaller` service principal: every one of those calls lands in **one** `sub:` bucket of the `api` policy,
-whichever user's order it serves. Per order on a silo: a preview and a reservation per selection gesture (1 request
-each), one `usages` read per 1,000 targets mirrored, one release when it closes; plus 2 requests per silo every
-`VerticalRegistration:RefreshInterval` (5 min) for the registration. A busy hour of 200 silo orders with 3 selections
-and 2,000 targets each is about 200 × (2 × 3 + 2 + 1) = 1,800 requests, 0.5 req/s on average, well inside the default
-10 req/s refill; the 500-token burst covers about 50 simultaneous selections. Calls to the kernel's own ledger
+NeutralOperator.Server reaches a distributor silo's target ledger, registry and asset-type catalog through the gateway
+(ADR-003 D2, XD01-566), as its `GeoAssets.ServiceCaller` service principal, with `X-Tenant-Domain`. Its token carries no
+organization, so until XD01-584 every one of those calls landed in **one** `sub:` bucket of the `api` policy, whichever
+user's order and whichever silo it served: back-to-back `scripts/test-e2e.sh --suite orders` runs got `429`, and in
+production one organization's burst of orders would have throttled every other organization's silo orders.
+
+**Decision (XD01-584).** A token that **validates** (signature, issuer, lifetime — the `valid` outcome above) and holds
+the `GeoAssets.ServiceCaller` app role in its `roles` claim (`GeoAppRoles.ServiceCaller`, the role the hosts authorize a
+service by) is limited by the `service` policy, on whichever route it takes (api and tile paths alike), in one bucket
+per calling app keyed `app:` by its `azp` (v2.0 tokens; `appid` for v1.0, then `oid`, `sub` for an issuer naming no
+client). The client id is the app itself: the same for all its replicas and credentials and for whichever API it asked
+a token for, while two apps (NeutralOperator.Server, a future host) never share a bucket. Its traffic neither spends nor
+waits on any user's `api`/`tiles` bucket, nor on its client address's. A forged, expired or otherwise invalid token
+claiming the role keys by the client address in its path's policy, like any invalid token; with `AzureAdCiam` not
+configured a decoded-only role claim is ignored (the token keys by its subject in its path's policy, as before) — a
+role anyone can write into an unsigned token must not buy an escape from the limits. Rejected alternatives: keying by
+the acting organization (a header the caller chooses, so spoofable) and letting hosts reach the silos without the
+gateway (ADR-003 D2 routes them through it).
+
+**The model** (`LoadProfileModel`'s service figures). Per order on a silo: a preview and a reservation per selection
+gesture (3 selections → 6 requests), one `usages` read per 1,000 targets mirrored (2,000 targets → 2), one release when
+it closes: **9 requests**. A busy hour of 200 silo orders is **1,800 requests**. A start of the host registers with every
+silo of `ServiceOrders:SiloSources` (2 requests each) and reads each silo's asset-type catalog once (its cache,
+`GeoCoreServer:AssetTypeCache`, holds at most 64 sources): 64 × 3 = **192 requests**. Registration refreshes add
+2 requests per silo every `VerticalRegistration:RefreshInterval` (5 min). Calls to the kernel's own ledger
 (`GeoCoreServer:BaseUrl`) don't go through the gateway and aren't counted.
 
-**When to raise it:** a `geoassets.gateway.rate_limited` count with `policy=api` that coincides with NeutralOperator.Server's
-`503`/`429` ledger answers. Raise `Api:TokensPerPeriod` for every caller, or (once the gateway supports per-subject
-overrides) for the service principal's subject alone. A 429 surfaces to the user as an unavailable ledger: nothing was
-reserved, retry.
+- `TokenLimit` 2000 = (1,800 + 192) rounded up to 500: the whole busy hour arriving at once (a restart's backlog, a
+  broker redelivery) plus a start is still admitted.
+- `TokensPerPeriod` 50/s = (1,800 / 600 s + 64 × 2 / 300 s = 3.4 req/s) × 10, rounded up to 25: ten times today's order
+  volume, crowded into a shift's first 10 minutes, still drains without a 429; a runaway retry loop is still held to
+  50 req/s across every silo.
+
+**When to raise it:** a `geoassets.gateway.rate_limited` count with `policy=service` that coincides with
+NeutralOperator.Server's `503`/`429` ledger answers — size `RateLimiting:Service` with `--silo-orders-per-hour`,
+`--targets-per-order`, `--silos` of the `model` command below. A 429 surfaces to the user as an unavailable ledger:
+nothing was reserved, retry.
 
 ## Verified against the running stack (XD01-534)
 

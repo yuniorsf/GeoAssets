@@ -60,7 +60,7 @@ spec:
             {{- end }}
             {{- end }}
             {{- with (include "geoassets-gateway.corsEnv" . | trim) }}{{ . | nindent 12 }}{{ end }}
-            {{- range $policy := list "api" "tiles" }}
+            {{- range $policy := list "api" "tiles" "service" }}
             {{- $limits := index $.Values.rateLimiting $policy }}
             {{- range $key, $setting := dict "TokenLimit" $limits.tokenLimit "TokensPerPeriod" $limits.tokensPerPeriod "ReplenishmentPeriodSeconds" $limits.replenishmentPeriodSeconds }}
             {{- if ne (toString $setting) "" }}
