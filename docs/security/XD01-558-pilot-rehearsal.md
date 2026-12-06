@@ -27,7 +27,7 @@ fails on COELBA's own members' reads. Seven tickets block XD01-217: XD01-599, 60
 |---|---|---|---|
 | F1 | An ISP cannot create an order on COELBA's poles | XD01-599 (Done: by design) | no |
 | F2 | No built-in role creates or approves pole work without `features:edit` | XD01-600 (Done: `OrderSupervisor`) | no |
-| F3 | Row-level security hides shared rows and grant reads under a non-owner role | XD01-601 (fixed locally); XD01-609 (done); XD01-608 before the hosts switch roles | yes |
+| F3 | Row-level security hides shared rows and grant reads under a non-owner role | XD01-601 (fixed locally); XD01-609, XD01-610 (done); XD01-608 before the hosts switch roles | yes |
 | F4 | NeutralOperator.Server mirrors no organization grants: COELBA can't see or approve an ISP's attachment request | XD01-603 | yes |
 | F5 | An ISP's order list failed on a stale Web image | XD01-602 (Done: tests only) | no |
 | F6 | Counter-based alerts miss the first occurrence | XD01-604 | yes |

@@ -744,12 +744,12 @@ public sealed class CrossTenantRowLevelSecurityTests : IClassFixture<SharedDatab
     }
 
     [Fact]
-    public async Task ContractorUsPostings_InsertUnderAnotherTenant_ViolatesRowSecurityPolicy()
+    public async Task ContractorUsPostings_InsertUnderAnotherTenant_ForAnotherTenantsOrder_ViolatesRowSecurityPolicy()
     {
         await using (var owner = await SecurityTestContainerFixture.OpenOwnerConnectionAsync())
         {
             await TruncatePostingsAsync(owner);
-            await SeedServiceOrderAsync(owner, "posting-order-c", TenantA);
+            await SeedServiceOrderAsync(owner, "posting-order-c", TenantB);
         }
 
         await using var connection = await SecurityTestContainerFixture.OpenScopedRoleConnectionAsync();
@@ -759,6 +759,35 @@ public sealed class CrossTenantRowLevelSecurityTests : IClassFixture<SharedDatab
 
         await act.Should().ThrowAsync<PostgresException>()
             .Where(e => e.SqlState == "42501");
+    }
+
+    /// <summary>
+    /// XD01-610: the organization of the order a posting references writes it under its contractor's name (the inspection
+    /// commit posts to the order's contractor), and reads none of the contractor's postings — that one included.
+    /// </summary>
+    [Fact]
+    public async Task ContractorUsPostings_InsertUnderAnotherTenant_ForTheSessionsOwnOrder_IsAdmitted_ButStaysUnreadable()
+    {
+        var posted = Guid.NewGuid();
+        await using (var owner = await SecurityTestContainerFixture.OpenOwnerConnectionAsync())
+        {
+            await TruncatePostingsAsync(owner);
+            await SeedServiceOrderAsync(owner, "posting-order-e", TenantA);
+        }
+
+        await using var connection = await SecurityTestContainerFixture.OpenScopedRoleConnectionAsync();
+        await SecurityTestContainerFixture.SetSessionOrganizationAsync(connection, TenantA);
+
+        await InsertPostingAsync(connection, posted, "posting-order-e", TenantB);
+
+        await using var select = connection.CreateCommand();
+        select.CommandText = "SELECT count(*) FROM field_service.field_contractor_us_postings";
+        ((long)(await select.ExecuteScalarAsync())!).Should().Be(0, "the order's organization reads none of its contractor's postings");
+
+        await SecurityTestContainerFixture.SetSessionOrganizationAsync(connection, TenantB);
+        await using var selectAsContractor = connection.CreateCommand();
+        selectAsContractor.CommandText = "SELECT \"Id\" FROM field_service.field_contractor_us_postings";
+        ((Guid)(await selectAsContractor.ExecuteScalarAsync())!).Should().Be(posted, "the contractor reads what was posted to it");
     }
 
     [Fact]
