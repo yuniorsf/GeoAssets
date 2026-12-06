@@ -14,7 +14,9 @@ namespace GeoAssets.Web.Services;
 /// on to the page it signed in for without reloading — so it kept only the defaults for its whole life, and the create form
 /// offered no order type for a map selection (XD01-516). <see cref="LoadOnSignIn"/>, called by <c>App</c> with the
 /// <see cref="AuthenticationStateProvider"/> its components see, loads them as soon as the user is signed in: at once
-/// when already, else on the next authenticated <see cref="AuthenticationStateProvider.AuthenticationStateChanged"/>.</para>
+/// when already, else on the next authenticated <see cref="AuthenticationStateProvider.AuthenticationStateChanged"/>. A
+/// change that finds a load already running joins it, and loads again if that one ends for want of a token — it may have
+/// asked for the token before the change brought it (XD01-590).</para>
 /// <para>Any other failure — a vertical's host down or unreachable, its 401 or 5xx, an invalid answer — never stops the
 /// client (XD01-568): it is logged as a warning, the built-in defaults stay, <see cref="Status"/> becomes
 /// <see cref="OrderTypeCatalogStatus.Unavailable"/> (the service-order UI's notice), and the load is retried in the
@@ -42,10 +44,13 @@ internal sealed partial class OrderTypeCatalogLoader(
     /// <summary>The longest wait between two background retries.</summary>
     internal static readonly TimeSpan MaxRetryDelay = TimeSpan.FromMinutes(5);
 
+    private static readonly Task<bool> NothingToLoad = Task.FromResult(false);
+
     private readonly CancellationTokenSource _lifetime = new();
     private readonly Lock _sync = new();
     private AuthenticationStateProvider? _authentication;
-    private Task? _load;
+    /// <summary>The last load; its result is whether it ended for want of a token.</summary>
+    private Task<bool>? _load;
     private bool _retryScheduled;
     private int _failures;
     private bool _disposed;
@@ -86,18 +91,7 @@ internal sealed partial class OrderTypeCatalogLoader(
     /// <see cref="OperationCanceledException"/>, when <paramref name="ct"/> is cancelled — which stops the wait, not the
     /// load, so another caller still gets its outcome.
     /// </summary>
-    public Task LoadAsync(CancellationToken ct = default)
-    {
-        Task load;
-        lock (_sync)
-        {
-            if (_disposed || IsLoaded) return Task.CompletedTask;
-            if (_load is null || _load.IsCompleted) _load = LoadOnceAsync(_lifetime.Token);
-            load = _load;
-        }
-
-        return load.WaitAsync(ct);
-    }
+    public Task LoadAsync(CancellationToken ct = default) => StartOrJoinLoad(out _).WaitAsync(ct);
 
     public Task EnsureLoadedAsync(CancellationToken ct) => LoadAsync(ct);
 
@@ -137,8 +131,30 @@ internal sealed partial class OrderTypeCatalogLoader(
         return delay < MaxRetryDelay ? delay : MaxRetryDelay;
     }
 
-    /// <summary>One load, shared by every caller while it runs; never faults (cancelled only when disposed).</summary>
-    private async Task LoadOnceAsync(CancellationToken ct)
+    /// <summary>
+    /// The load in progress, or a new one; a completed one once loaded or disposed. <paramref name="joined"/> tells
+    /// whether it was already running.
+    /// </summary>
+    private Task<bool> StartOrJoinLoad(out bool joined)
+    {
+        lock (_sync)
+        {
+            joined = false;
+            if (_disposed || IsLoaded) return NothingToLoad;
+            if (_load is { IsCompleted: false } running)
+            {
+                joined = true;
+                return running;
+            }
+
+            _load = LoadOnceAsync(_lifetime.Token);
+            return _load;
+        }
+    }
+
+    /// <summary>One load, shared by every caller while it runs; never faults (cancelled only when disposed). Answers
+    /// whether it ended for want of a token.</summary>
+    private async Task<bool> LoadOnceAsync(CancellationToken ct)
     {
         // Run the load after LoadAsync has published it, so its outcome (StatusChanged) is never raised under the lock.
         await Task.Yield();
@@ -149,11 +165,11 @@ internal sealed partial class OrderTypeCatalogLoader(
         catch (AccessTokenNotAvailableException)
         {
             LogNotSignedIn(logger);
-            return;
+            return true;
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
-            return;
+            return false;
         }
         catch (Exception ex)
         {
@@ -161,7 +177,7 @@ internal sealed partial class OrderTypeCatalogLoader(
             ScheduleRetry(RetryDelay(failures));
             LogUnavailable(logger, failures, RetryDelay(failures), ex);
             SetStatus(OrderTypeCatalogStatus.Unavailable, []);
-            return;
+            return false;
         }
 
         var missing = MissingSources();
@@ -171,12 +187,13 @@ internal sealed partial class OrderTypeCatalogLoader(
             ScheduleRetry(RetryDelay(failures));
             LogPartlyLoaded(logger, string.Join(", ", missing), failures, RetryDelay(failures));
             SetStatus(OrderTypeCatalogStatus.Unavailable, missing);
-            return;
+            return false;
         }
 
         Volatile.Write(ref _failures, 0);
         StopWatching();
         SetStatus(OrderTypeCatalogStatus.Loaded, []);
+        return false;
     }
 
     /// <summary>The sources the last merged read of the order types left out (none without an availability).</summary>
@@ -236,7 +253,10 @@ internal sealed partial class OrderTypeCatalogLoader(
             var current = await state.ConfigureAwait(false);
             if (IsLoaded || current.User.Identity?.IsAuthenticated != true) return;
 
-            await LoadAsync().ConfigureAwait(false);
+            // A load already running may have asked for the token before this change brought it: when it ends for want
+            // of one, load again rather than lose the change (XD01-590).
+            if (await StartOrJoinLoad(out var joined).ConfigureAwait(false) && joined)
+                await LoadAsync().ConfigureAwait(false);
         }
         catch (Exception ex)
         {
