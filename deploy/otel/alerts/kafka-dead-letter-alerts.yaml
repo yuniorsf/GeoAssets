@@ -1,0 +1,67 @@
+# XD01-585 — alert rules of the Kafka consumers' dead letters (XD01-541), Prometheus rule-file format, evaluated by the
+# self-hosted Prometheus of deploy/otel (Compose and Kubernetes) next to the other rule files.
+#
+# Every host whose broker is Kafka (Workflow:Outbox:Transport=Kafka: the kernel, each silo, NeutralOperator.Server) emits
+# the consumer's instruments on the GeoAssets meter, exported over OTLP; their Prometheus forms (dots → underscores,
+# counters get _total, the {messages} unit adds no suffix; job = the resource's service.name):
+#   geoassets.messaging.kafka.dead_letters{outcome, messaging.destination.name, messaging.consumer.group.name, error.type}
+#     → geoassets_messaging_kafka_dead_letters_total{outcome="published"|"failed", messaging_destination_name,
+#       messaging_consumer_group_name, error_type}
+#   geoassets.messaging.kafka.redeliveries → geoassets_messaging_kafka_redeliveries_total (not alerted on: a redelivery
+#     that then succeeds is the mechanism working)
+#
+# A message whose handler throws is redelivered, and once WorkflowKafkaConsumer:MaxDeliveryAttempts (5) are spent it is
+# published to the dead-letter topic (WorkflowKafkaConsumer:DeadLetterTopicName, default <topic>.dlq) and committed:
+# outcome="published", the message's effect never happened. When that publish fails (the dead-letter topic missing, the
+# principal not allowed to write it, the broker down) the message stays uncommitted and its partition stalls behind it,
+# retried: outcome="failed", hence critical. No label carries a message, order, batch or organization id; the host's
+# error log line (KafkaMessageDeadLettered, KafkaDeadLetterFailed) names the message, and the dead letter's dlq-* headers
+# its origin and failure. Topic and runbook: deploy/broker/README.md "Kafka dead-letter topic".
+#
+# Both counters count rare events, so each rule also fires on a series that is new in its window and non-zero
+# (XD01-604, README.md "Alerts": a counter's first sample is already 1 and increase() alone never sees it).
+groups:
+  - name: geoassets-kafka-dead-letters
+    rules:
+      - alert: GeoAssetsKafkaMessageDeadLettered
+        expr: >-
+          sum by (job, messaging_destination_name, messaging_consumer_group_name) (
+            increase(geoassets_messaging_kafka_dead_letters_total{outcome="published"}[15m])
+          ) > 0
+          or sum by (job, messaging_destination_name, messaging_consumer_group_name) (
+            geoassets_messaging_kafka_dead_letters_total{outcome="published"}
+              unless geoassets_messaging_kafka_dead_letters_total{outcome="published"} offset 15m
+          ) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: "Kafka messages of {{ $labels.messaging_destination_name }} were dead-lettered by {{ $labels.messaging_consumer_group_name }}"
+          description: >-
+            {{ $value | humanize }} message(s) of topic {{ $labels.messaging_destination_name }} failed every delivery to
+            consumer group {{ $labels.messaging_consumer_group_name }} ({{ $labels.job }}) in the last 15 minutes and were
+            published to its dead-letter topic; what they asked for (a batch applied, targets released, an approval
+            answered) did not happen. The host's KafkaMessageDeadLettered error log names each message; the dead letter's
+            dlq-* headers name its origin and exception. Fix the cause, then produce the message again on the topic — see
+            deploy/broker/README.md "Kafka dead-letter topic".
+
+      - alert: GeoAssetsKafkaDeadLetterPublishFailed
+        expr: >-
+          sum by (job, messaging_destination_name, messaging_consumer_group_name) (
+            increase(geoassets_messaging_kafka_dead_letters_total{outcome="failed"}[15m])
+          ) > 0
+          or sum by (job, messaging_destination_name, messaging_consumer_group_name) (
+            geoassets_messaging_kafka_dead_letters_total{outcome="failed"}
+              unless geoassets_messaging_kafka_dead_letters_total{outcome="failed"} offset 15m
+          ) > 0
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $labels.messaging_consumer_group_name }} cannot dead-letter a message of {{ $labels.messaging_destination_name }}: its partition is stalled"
+          description: >-
+            {{ $value | humanize }} dead-letter publish(es) of consumer group {{ $labels.messaging_consumer_group_name }}
+            ({{ $labels.job }}) on topic {{ $labels.messaging_destination_name }} failed in the last 15 minutes. The failed
+            message stays uncommitted and is retried, and every later message of its partition waits behind it. Usually the
+            dead-letter topic does not exist or the host's principal may not write to it: create
+            {{ $labels.messaging_destination_name }}.dlq (or WorkflowKafkaConsumer:DeadLetterTopicName) with the topic's
+            partitions and retention and grant the host Write on it — deploy/broker/README.md "Kafka dead-letter topic". The
+            host's KafkaDeadLetterFailed error log names the topic and the producer's error.

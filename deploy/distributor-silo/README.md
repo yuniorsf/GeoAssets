@@ -346,9 +346,12 @@ found and the batch is rejected, exactly as on the shared kernel.
 - **Kafka dead-letter topic (XD01-541).** A message whose handler throws is redelivered from its offset (its partition
   paused, backoff `WorkflowKafkaConsumer__RetryBackoff` 1 s doubling up to `__MaxRetryBackoff` 30 s) and, after
   `__MaxDeliveryAttempts` (5), published to `<topic>.dlq` (`__DeadLetterTopicName` to override) with `dlq-*` headers
-  naming its origin and failure, then committed. Create `geoassets.workflow.dlq` with the topic — no consumer creates it,
-  and while it is missing the failed message stays on its partition, retried, rather than being dropped. Watch
-  `geoassets.messaging.kafka.redeliveries` and `geoassets.messaging.kafka.dead_letters`.
+  naming its origin and failure, then committed. Create `geoassets.workflow.dlq` with the topic, with its partitions and
+  retention — no consumer creates it, and while it is missing the failed message stays on its partition, retried, and
+  stalls every later one. The silo reads the shared topic, so its dead letters go to the same `geoassets.workflow.dlq`
+  as everyone's (with `dlq-consumer-group` `geoassets-silo-<company>.…`). Commands and managed brokers:
+  `deploy/broker/README.md` ("Kafka dead-letter topic", XD01-585). Watch `geoassets.messaging.kafka.redeliveries` and
+  `geoassets.messaging.kafka.dead_letters`, alerted on by `deploy/otel/alerts/kafka-dead-letter-alerts.yaml`.
 - **Styling.** The written classes are drawn on the silo's tiles by the pole-occupancy rules (`occupancyClass`), which
   `provision-database.sh` already applies with the `GeoAssetsDbContext` chain (migration `SeedPoleOccupancyThematicLayers`).
   Check: `docker exec PostgresL psql -U postgres -d geoassets_coelba -tAc "SELECT count(*) FROM layer_rule_condition WHERE \"Attribute\" = 'occupancyClass'"` → `5`.

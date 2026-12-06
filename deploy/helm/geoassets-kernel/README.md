@@ -31,7 +31,7 @@ helm upgrade --install silo-coelba deploy/helm/geoassets-kernel -n geoassets \
 | `azureAdCiam.instance`, `tenantId`, `clientId`, `additionalAudiences`, `lastKnownGoodLifetime` | `AzureAdCiam:*` | the kernel API registration; blank values are not rendered (appsettings placeholders stay → 401) |
 | `broker.transport` | `Workflow:Outbox:Transport` | `None`, `ServiceBus` or `Kafka` |
 | `broker.serviceBus.topicName`, `subscriptionName`, `consumers.<key>` | `WorkflowServiceBus*` | kernel: `kernel-ledger` + `AssetMutationApply: kernel-apply`; a silo its own (`silo-coelba-*`) |
-| `broker.kafka.bootstrapServers`, `topicName`, `groupId` | `WorkflowKafka*` | a silo's group is its own (XD01-521) |
+| `broker.kafka.bootstrapServers`, `topicName`, `groupId` | `WorkflowKafka*` | a silo's group is its own (XD01-521); the chart creates no topic — create `topicName` and its dead-letter topic `<topicName>.dlq` on the broker, same partitions and retention (XD01-585, `deploy/broker/README.md` "Kafka dead-letter topic") |
 | `observability.*` | `Observability:*` | export off by default (XD01-555 wires it) |
 | `extraEnv` | — | any other setting (e.g. `GeoAssets__Tiles__…`) |
 | `resources`, `probes`, `nodeSelector`, `tolerations`, `affinity`, `topologySpreadConstraints` | — | memory request = limit by default; spread over zones and nodes (`ScheduleAnyway`); the silo values pin the silo's own node pool |

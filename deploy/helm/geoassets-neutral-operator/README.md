@@ -18,7 +18,7 @@ helm upgrade --install neutral-operator deploy/helm/geoassets-neutral-operator -
 | `serviceAuth.enabled`, `instance`, `tenantId`, `clientId`, `scope` | `ServiceAuth:*` | the GeoAssets.ServiceCaller credentials (client secret from the Secret) |
 | `azureAdCiam.instance`, `tenantId`, `clientId`, `lastKnownGoodLifetime` | `AzureAdCiam:*` | this host's API registration (model (b)) or the kernel's (model (a)) |
 | `broker.transport` + `broker.serviceBus.consumers` | `Workflow:Outbox:Transport`, `WorkflowServiceBusConsumer:Consumers:<key>:SubscriptionName` | the saga needs a broker: `OccupancyApplySagaApplied: neutral-operator-applied`, `OccupancyApplySagaRejected: neutral-operator-rejected` |
-| `broker.kafka.*` | `WorkflowKafka*` | |
+| `broker.kafka.*` | `WorkflowKafka*` | the chart creates no topic — create `topicName` and its dead-letter topic `<topicName>.dlq` on the broker, same partitions and retention (XD01-585, `deploy/broker/README.md` "Kafka dead-letter topic") |
 | `saga.applyTimeout` | `Saga:ApplyTimeout` | |
 | `identitySync.coreApiBaseUrl`, `pollInterval` | `OrganizationGrantSync:CoreApiBaseUrl`, `:PollInterval` | XD01-603: the kernel identity sync filling the grant mirrors row-level security reads; blank = `kernelBaseUrl` + `/api/identity`, `00:00:15` |
 | `networkPolicy.from`, `allowAll` | — | the `gateway` release's pods only (`app.kubernetes.io/name` + `instance`); an empty list fails the render unless `allowAll: true` |

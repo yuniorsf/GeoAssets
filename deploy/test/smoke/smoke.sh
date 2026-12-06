@@ -198,6 +198,13 @@ if "${compose[@]}" exec -T redpanda rpk topic list > "$work/topics" 2>&1 && grep
 else
   not_ok "Redpanda: topic geoassets.workflow" "$(tr '\n' ' ' < "$work/topics")"
 fi
+# XD01-585: the dead-letter topic exists, with the topic's partitions.
+dlq_partitions="$(awk '$1 == "geoassets.workflow.dlq" { print $2 }' "$work/topics")"
+if [[ -n "$dlq_partitions" && "$dlq_partitions" == "$(awk '$1 == "geoassets.workflow" { print $2 }' "$work/topics")" ]]; then
+  ok "Redpanda: dead-letter topic geoassets.workflow.dlq with the topic's partitions"
+else
+  not_ok "Redpanda: dead-letter topic geoassets.workflow.dlq with the topic's partitions" "$(tr '\n' ' ' < "$work/topics")"
+fi
 if "${compose[@]}" exec -T redpanda rpk group list > "$work/groups" 2>&1 \
   && grep -q "geoassets-test-kernel" "$work/groups" && grep -q "geoassets-silo-cemar" "$work/groups" \
   && grep -q "geoassets-silo-coelba" "$work/groups" && grep -q "geoassets-test-neutral-operator" "$work/groups"; then

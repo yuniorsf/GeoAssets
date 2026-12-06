@@ -84,7 +84,10 @@ host waits for the kernel and the broker to be healthy.
 **The broker** (`WORKFLOW_OUTBOX_TRANSPORT`, default `ServiceBus`): `deploy/broker`'s Service Bus Emulator, topic
 `geoassets.workflow`. Approvals stage their asset mutation batch on it, and the saga reads the answers on its own
 subscriptions, `neutral-operator-applied` and `neutral-operator-rejected` (`deploy/broker/README.md`). Without a broker
-(`None`) approvals stay awaiting apply; see [The approval saga](#the-approval-saga-xd01-383).
+(`None`) approvals stay awaiting apply; see [The approval saga](#the-approval-saga-xd01-383). Where its broker is Kafka
+instead (the `WorkflowKafka*` settings, e.g. the Helm chart's `broker.transport: Kafka`; this file ships none), create
+`geoassets.workflow.dlq` next to the topic, with its partitions and retention: the saga's consumers dead-letter a reply
+that keeps failing there, and no host creates it (XD01-585, `deploy/broker/README.md` "Kafka dead-letter topic").
 
 ## Service-caller credentials (XD01-299, XD01-551)
 
