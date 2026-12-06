@@ -4,6 +4,8 @@
 // for that prototype to be captured, and its createTile driven against a local HTTP server serving a PNG and the faults.
 // XD01-547: a 200 answer that is not an image (a ServiceException, an HTML page) fails the tile, and a tile fetch times
 // out after 30 s — the context's timers record that tile timer (TILE_TIMEOUT_MS) and can fire it early.
+// XD01-587: a plain image tile (no token, no tenant header) stays an <img> the browser loads, and gets the same 30 s
+// timeout: armed until the image's load or error event (the fake DomEvent keeps each tile's listeners, `fire` runs them).
 // Node's own test runner, no npm dependency — run by GeoAssets.Provider.Integration.Tests (WmsTileFetchWireTests) or:
 //   node --test tests/js/geoassets.wms-tiles.test.mjs
 import test from 'node:test';
@@ -17,6 +19,8 @@ const SOURCE = readFileSync(new URL('../../apps/GeoAssets.Shared/wwwroot/js/geoa
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
 const SILO = 'coelba.local';
 const TILE_TIMEOUT_MS = 30_000;
+// Leaflet's L.Util.emptyImageUrl, what an aborted tile is pointed at.
+const EMPTY_IMAGE = 'data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=';
 
 /**
  * The tile timers geoassets.js arms (setTimeout with TILE_TIMEOUT_MS): every delay asked for, the timers still armed, and
@@ -43,14 +47,21 @@ function loadWmsLayer() {
     const elements = [];
     const L = {
         TileLayer: { extend: () => function () { }, WMS: { prototype: { initialize() { } }, extend: proto => { wms = proto; return function () { }; } } },
-        DomEvent: { on() { } },
-        Util: { bind: (fn, obj, ...args) => fn.bind(obj, ...args) }
+        DomEvent: {
+            on(element, types, handler) {
+                for (const type of types.split(' ')) (element.listeners[type] ??= []).push(handler);
+            }
+        },
+        Util: { bind: (fn, obj, ...args) => fn.bind(obj, ...args), emptyImageUrl: EMPTY_IMAGE }
     };
     const document = {
         addEventListener() { },
         createElement() {
-            const element = { attributes: {}, setAttribute(name, value) { this.attributes[name] = value; }, srcSet: null };
-            Object.defineProperty(element, 'src', { set(value) { element.srcSet?.(value); }, get() { return undefined; } });
+            const element = {
+                attributes: {}, setAttribute(name, value) { this.attributes[name] = value; }, srcSet: null, srcs: [], listeners: {},
+                fire(type) { for (const handler of this.listeners[type] ?? []) handler({ type }); }
+            };
+            Object.defineProperty(element, 'src', { set(value) { element.srcs.push(value); element.srcSet?.(value); }, get() { return element.srcs.at(-1); } });
             elements.push(element);
             return element;
         }
@@ -79,7 +90,11 @@ function access(...tokens) {
 /** A layer at `url` built by AuthenticatedWmsLayer's initialize, with `unload(tile)` firing its tileunload as Leaflet does. */
 function wmsLayer(url, tileAccess, headers) {
     const handlers = [];
-    const layer = { getTileUrl: () => url, _tileOnLoad() { }, _tileOnError() { }, on: (_events, handler) => handlers.push(handler) };
+    // _tileOnLoad/_tileOnError as Leaflet's: the tile is done, with the image's error event when it failed.
+    const layer = {
+        getTileUrl: () => url, _tileOnLoad(done, tile) { done(null, tile); }, _tileOnError(done, tile, e) { done(e, tile); },
+        on: (_events, handler) => handlers.push(handler)
+    };
     WMS.initialize.call(layer, url, {}, tileAccess, headers);
     layer.unload = tile => handlers.forEach(handler => handler({ tile }));
     return layer;
@@ -87,14 +102,16 @@ function wmsLayer(url, tileAccess, headers) {
 
 /**
  * Creates one tile of a layer at `url` and settles with what became of it: { src } once the tile is handed an image URL,
- * { error } once Leaflet's done callback reports a failure, or { pending } after `settleMs` without either.
+ * { error } once Leaflet's done callback reports a failure, or { pending } after `settleMs` without either. `dones` keeps
+ * every done call's error (null for a load), also those after the tile settled.
  */
 function createTile(url, tileAccess, headers, settleMs = 4000) {
     return new Promise(resolve => {
         const layer = wmsLayer(url, tileAccess, headers);
-        const timer = setTimeout(() => resolve({ pending: true, tile, layer }), settleMs);
-        const tile = WMS.createTile.call(layer, { x: 0, y: 0, z: 0 }, (error) => { clearTimeout(timer); resolve({ error, tile, layer }); });
-        tile.srcSet = src => { clearTimeout(timer); resolve({ src, tile, layer }); };
+        const dones = [];
+        const timer = setTimeout(() => resolve({ pending: true, tile, layer, dones }), settleMs);
+        const tile = WMS.createTile.call(layer, { x: 0, y: 0, z: 0 }, (error) => { dones.push(error); clearTimeout(timer); resolve({ error, tile, layer, dones }); });
+        tile.srcSet = src => { clearTimeout(timer); resolve({ src, tile, layer, dones }); };
     });
 }
 
@@ -190,6 +207,52 @@ test('a layer that needs no token and names no silo is a plain image request —
     const result = await createTile(server.url('ok'), access(), null);
     assert.equal(result.src, server.url('ok'));
     assert.equal(server.requests.length, before);
+    result.tile.fire('load');
+    assert.deepEqual(result.dones, [null]);
+});
+
+test('a plain image keeps the 30 s timeout armed until it loads (XD01-587)', async () => {
+    const result = await createTile(server.url('ok'), access(), null);
+    assert.equal(result.src, server.url('ok'));
+    assert.equal(tileTimers.delays.at(-1), TILE_TIMEOUT_MS, 'the timeout armed is 30 s');
+    assert.equal(tileTimers.armed.size, 1, 'the timeout is armed while the browser loads the image');
+    result.tile.fire('load');
+    assert.equal(tileTimers.armed.size, 0, 'a loaded image clears it');
+    assert.deepEqual(result.dones, [null], 'the tile is done once, without an error');
+});
+
+test('a plain image the browser cannot decode (a ServiceException, an HTML page) fails the tile, unnamed, and clears its timer (XD01-587)', async () => {
+    const result = await createTile(server.url('exception'), access(), null);
+    assert.equal(result.src, server.url('exception'));
+    result.tile.fire('error');
+    assert.equal(tileTimers.armed.size, 0);
+    assert.equal(result.dones.length, 1);
+    assert.equal(result.dones[0].type, 'error', 'Leaflet\'s tileerror carries the image\'s error event');
+});
+
+test('a plain image that does not load within 30 s is cancelled and fails the tile, once (XD01-587)', async () => {
+    tileTimers.fireAfterMs = 300;
+    try {
+        const result = await createTile(server.url('slow'), access(), null);
+        assert.equal(result.src, server.url('slow'));
+        for (let waited = 0; result.dones.length === 0 && waited < 3000; waited += 50) await new Promise(resolve => setTimeout(resolve, 50));
+        assert.equal(result.dones.length, 1);
+        assert.equal(result.dones[0]?.message, 'The tile request timed out after 30 s.');
+        assert.equal(result.tile.src, EMPTY_IMAGE, 'the image\'s request is cancelled as Leaflet cancels a tile');
+        assert.equal(tileTimers.armed.size, 0);
+        result.tile.fire('load');
+        assert.equal(result.dones.length, 1, 'the empty image replacing it loads unheard');
+    } finally {
+        tileTimers.fireAfterMs = null;
+    }
+});
+
+test('a plain image unloaded before it loads clears its timer silently (XD01-587)', async () => {
+    const result = await createTile(server.url('slow'), access(), null);
+    assert.equal(tileTimers.armed.size, 1);
+    result.layer.unload(result.tile);
+    assert.equal(tileTimers.armed.size, 0);
+    assert.deepEqual(result.dones, []);
 });
 
 test('a silo layer fetches its GetMap tile with X-Tenant-Domain and shows it as an object URL', async () => {
@@ -266,7 +329,7 @@ test('a slow tile unloaded before its timeout aborts the request silently and cl
     assert.equal(failed, null);
 });
 
-test('the timer is cleared once a tile is shown, fails, or is requested as a plain image', async () => {
+test('the timer is cleared once a tile is shown, fails, or is a plain image that loaded', async () => {
     const shown = await createTile(server.url('ok'), access(), { 'X-Tenant-Domain': SILO });
     assert.match(shown.src, /^blob:/);
     assert.equal(tileTimers.armed.size, 0);
@@ -278,6 +341,8 @@ test('the timer is cleared once a tile is shown, fails, or is requested as a pla
     assert.equal(tileTimers.armed.size, 0);
     const direct = await createTile(server.url('ok'), access(), null);
     assert.equal(direct.src, server.url('ok'));
+    assert.equal(tileTimers.armed.size, 1, 'a plain image\'s timer runs until the image loads (XD01-587)');
+    direct.tile.fire('load');
     assert.equal(tileTimers.armed.size, 0);
 });
 

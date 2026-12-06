@@ -1546,12 +1546,23 @@ window.GeoAssets = (function () {
     // A tile of a layer whose requests may need the bearer token (the WMS layers above, and the kernel's raster tiles of
     // XD01-436 below): fetched with the Authorization header and shown as an object URL, or requested as a plain image
     // when the layer needs no token.
+    // A plain image (no token, no tenant header) stays a plain <img> (XD01-587): fetching it would need the server's CORS
+    // headers, which a third-party WMS drawn as an image never had to send (and an <img> sends that server's cookies, a
+    // credential-less fetch doesn't), so its body can't be read to name a ServiceException or an HTML page — the
+    // browser's decode error still fails the tile (Leaflet's tileerror), unnamed. It does get the fetched tiles' 30 s
+    // timeout: the timer stays armed until the image loads or fails, and on expiry the image's request is cancelled
+    // (src = Leaflet's empty image, as Leaflet aborts a tile) and the tile fails.
     function createAuthenticatedTile(coords, done) {
         const tile = document.createElement('img');
         tile.alt = '';
         tile.setAttribute('role', 'presentation');
-        L.DomEvent.on(tile, 'load', L.Util.bind(this._tileOnLoad, this, done, tile));
-        L.DomEvent.on(tile, 'error', L.Util.bind(this._tileOnError, this, done, tile));
+        let timedOut = false;
+        let plainImage = false;
+        const onLoad  = L.Util.bind(this._tileOnLoad, this, done, tile);
+        const onError = L.Util.bind(this._tileOnError, this, done, tile);
+        // A timed-out plain image has already failed: the empty image replacing it loads unheard.
+        L.DomEvent.on(tile, 'load', e => { if (!timedOut) { clearWmsTileTimer(tile); onLoad(e); } });
+        L.DomEvent.on(tile, 'error', e => { if (!timedOut) { clearWmsTileTimer(tile); onError(e); } });
         // The decoded image stays on screen; its object URL isn't needed once the image loaded or failed.
         L.DomEvent.on(tile, 'load error', () => {
             if (tile._geoObjectUrl) { URL.revokeObjectURL(tile._geoObjectUrl); tile._geoObjectUrl = null; }
@@ -1559,12 +1570,16 @@ window.GeoAssets = (function () {
 
         const url        = this.getTileUrl(coords);
         const controller = new AbortController();
-        let timedOut = false;
         tile._geoAbort = controller;
         // Unloading the tile (releaseWmsTile) clears the timer and aborts silently; the timer aborts as a tile error.
         tile._geoTimer = setTimeout(() => {
             tile._geoTimer = null;
             timedOut = true;
+            if (plainImage) {
+                tile.src = L.Util.emptyImageUrl;
+                failTimedOut();
+                return;
+            }
             controller.abort();
         }, WMS_TILE_TIMEOUT_MS);
         fetchWmsTile(this._geoTileAccess, url, controller.signal, this._geoTileHeaders)
@@ -1573,9 +1588,9 @@ window.GeoAssets = (function () {
                     if (timedOut) failTimedOut();
                     return;
                 }
-                clearWmsTileTimer(tile);
                 tile._geoAbort = null;
-                if (result.direct) { tile.src = url; return; }
+                if (result.direct) { plainImage = true; tile.src = url; return; }
+                clearWmsTileTimer(tile);
                 if (result.error) { done(new Error(result.error), tile); return; }
                 tile._geoObjectUrl = URL.createObjectURL(result.blob);
                 tile.src = tile._geoObjectUrl;
