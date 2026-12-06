@@ -84,6 +84,9 @@ public sealed class GatewayRateLimitConfigurationTests : IAsyncLifetime
     [InlineData("RateLimiting:Tiles:TokenLimit", "0")]
     [InlineData("RateLimiting:Tiles:TokensPerPeriod", "0")]
     [InlineData("RateLimiting:Tiles:ReplenishmentPeriodSeconds", "-5")]
+    [InlineData("RateLimiting:Service:TokenLimit", "0")]
+    [InlineData("RateLimiting:Service:TokensPerPeriod", "0")]
+    [InlineData("RateLimiting:Service:ReplenishmentPeriodSeconds", "-1")]
     [InlineData("RateLimiting:TokenLimit", "0")]
     [InlineData("RateLimiting:ReplenishmentPeriodSeconds", "0")]
     public void AValueBelowOne_ThrowsAtStartup(string key, string value)

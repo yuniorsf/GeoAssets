@@ -69,6 +69,31 @@ public sealed class LoadProfileModelDefaultsTests
     }
 
     [Fact]
+    public void Model_TheDefaultServiceBucket_IsTheShippedAppsettingsService_AndTheCodesFallback()
+    {
+        var model = new LoadProfileModel();
+
+        model.RecommendedServiceTokenLimit.Should().Be(Setting("Service", "TokenLimit"));
+        model.RecommendedServiceTokensPerSecond.Should().Be(Setting("Service", "TokensPerPeriod"));
+        Setting("Service", "ReplenishmentPeriodSeconds").Should().Be(1);
+        GatewayRateLimiting.DefaultService.Should().Be(new RateLimitBucketOptions(model.RecommendedServiceTokenLimit, model.RecommendedServiceTokensPerSecond, 1));
+    }
+
+    [Fact]
+    public void Model_TheServiceFigures_AreTheDocumentedOnes()
+    {
+        var model = new LoadProfileModel();
+
+        model.ServiceRequestsPerOrder.Should().Be(9);
+        model.ServiceRequestsPerBusyHour.Should().Be(1800);
+        model.ServiceStartupRequests.Should().Be(192);
+        model.ServiceBurst.Should().Be(1992);
+        model.ServicePerSecondPeak.Should().BeApproximately(3.43, 0.01);
+        model.RecommendedServiceTokenLimit.Should().Be(2000);
+        model.RecommendedServiceTokensPerSecond.Should().Be(50);
+    }
+
+    [Fact]
     public void Model_ADoubledPhotoSync_RaisesTheApiBurst()
     {
         var bigger = new LoadProfileModel(Photos: 200);
@@ -81,6 +106,7 @@ public sealed class LoadProfileModelDefaultsTests
     {
         var text = new LoadProfileModel().Describe();
 
-        text.Should().Contain("RateLimiting:Tiles  TokenLimit 1000").And.Contain("RateLimiting:Api    TokenLimit 500");
+        text.Should().Contain("RateLimiting:Tiles  TokenLimit 1000").And.Contain("RateLimiting:Api    TokenLimit 500")
+            .And.Contain("RateLimiting:Service TokenLimit 2000");
     }
 }

@@ -15,7 +15,7 @@ helm upgrade --install gateway deploy/helm/geoassets-gateway -n geoassets -f <en
 | `destinations.geoAssets.shared` / `.silos.<domain>` | `Destinations:GeoAssets:Shared` / `:Silos:<domain>` | the shared kernel and each silo's Service, e.g. `http://kernel:8080`, `coelba.local: http://silo-coelba:8080`; each silo also opens `/silos/<domain>/tiles/**` |
 | `destinations.neutralOperator`, `ipBilling`, `fieldService` | `Destinations:<Vertical>:*` | blank = `appsettings.json`'s placeholder (those routes answer 502) |
 | `cors.allowedOrigins` | `Cors:AllowedOrigins` | the Web app's public origin; the chart overwrites both of `appsettings.json`'s development slots |
-| `rateLimiting.api.*`, `rateLimiting.tiles.*` | `RateLimiting:Api:*`, `RateLimiting:Tiles:*` | blank = `appsettings.json` (`docs/perf/gateway-rate-limits.md`) |
+| `rateLimiting.api.*`, `rateLimiting.tiles.*`, `rateLimiting.service.*` | `RateLimiting:Api:*`, `RateLimiting:Tiles:*`, `RateLimiting:Service:*` | blank = `appsettings.json` (`docs/perf/gateway-rate-limits.md`) |
 | `rateLimiting.organizationIdClaimType` | `RateLimiting:OrganizationIdClaimType` | |
 | `rateLimiting.trustedNetworks` / `trustedProxies` | `RateLimiting:Trusted*` | **forwarded-header trust**: the ingress controller's pods (the pod CIDR) or the Application Gateway subnet; empty = the connection's address is the client |
 | `azureAdCiam.instance`, `tenantId`, `metadataAddress` | `AzureAdCiam:*` | validates tokens before keying a bucket by their claims (XD01-398) |

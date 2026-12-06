@@ -8,8 +8,13 @@ using GeoAssets.Identity.Authentication;
 namespace GeoAssets.Gateway;
 
 /// <summary>
-/// Resolves the rate limiter's partition key (XD01-214, XD01-393, XD01-398), first match wins:
+/// Resolves the rate limiter's partition key (XD01-214, XD01-393, XD01-398, XD01-584), first match wins:
 /// <list type="number">
+///   <item><c>app:&lt;value&gt;</c> — a trusted internal service (XD01-584): a token that <em>validated</em>
+///   (<see cref="GatewayTokenValidationOutcome.Valid"/>, never a decoded-only one) and holds the
+///   <see cref="GeoAppRoles.ServiceCaller"/> app role in its <c>roles</c> claim, keyed by its calling app — <c>azp</c>, then
+///   <c>appid</c> (Entra v1), then <c>oid</c>, then <c>sub</c> — and limited by <see cref="GatewayRateLimitPolicy.Service"/>
+///   (<see cref="PartitionCaller.IsServiceCaller"/>) instead of its path's policy;</item>
 ///   <item><c>org:&lt;value&gt;</c> — the configured organization claim (<see cref="ClaimMapping.OrganizationIdClaimTypes"/>,
 ///   <c>RateLimiting:OrganizationIdClaimType</c>; none by default, Entra CIAM emits no organization claim);</item>
 ///   <item><c>sub:&lt;value&gt;</c> — the token's subject, <c>oid</c> then <c>sub</c>;</item>
@@ -38,6 +43,16 @@ internal static class RateLimitPartitionKeyResolver
     /// <summary>The token-subject claims, in order: Entra's object id, then the standard JWT subject.</summary>
     private static readonly string[] SubjectClaimTypes = ["oid", "sub"];
 
+    /// <summary>The app-role claim of an Entra access token (<see cref="ClaimMapping.EntraDefault"/>'s role claim).</summary>
+    private const string RoleClaimType = "roles";
+
+    /// <summary>
+    /// The calling app of a service token (XD01-584), in order: the client the token was issued to (<c>azp</c>, v2.0;
+    /// <c>appid</c>, v1.0) — the same for every replica and credential of the app, whichever API it asked a token for —
+    /// then its service principal (<c>oid</c>, <c>sub</c>) for an issuer that names no client.
+    /// </summary>
+    private static readonly string[] CallingAppClaimTypes = ["azp", "appid", "oid", "sub"];
+
     /// <summary>
     /// The decode-only key of <paramref name="request"/> (<see cref="GatewayTokenValidator.DecodeOnly"/>) — the rate
     /// limiter's fallback when <see cref="GatewayRateLimitPartitioning"/> hasn't resolved the caller.
@@ -55,13 +70,21 @@ internal static class RateLimitPartitionKeyResolver
 
     /// <summary>
     /// The caller of a request whose token is <paramref name="validation"/>: its claims are used only when it is
-    /// <see cref="GatewayTokenValidationOutcome.Valid"/> or <see cref="GatewayTokenValidationOutcome.Unvalidated"/>;
-    /// otherwise <paramref name="clientAddress"/> decides.
+    /// <see cref="GatewayTokenValidationOutcome.Valid"/> or <see cref="GatewayTokenValidationOutcome.Unvalidated"/> — and its
+    /// service-caller role only when it is <see cref="GatewayTokenValidationOutcome.Valid"/>; otherwise
+    /// <paramref name="clientAddress"/> decides.
     /// </summary>
     public static PartitionCaller Resolve(GatewayTokenValidation validation, ClaimMapping claimMapping, IPAddress? clientAddress)
     {
         ArgumentNullException.ThrowIfNull(validation);
         ArgumentNullException.ThrowIfNull(claimMapping);
+
+        // Only a validated token is a service: a decoded-only role claim is anyone's to write, and would buy an escape from
+        // the users' buckets.
+        if (validation.Outcome == GatewayTokenValidationOutcome.Valid
+            && HoldsServiceCallerRole(validation.Claims)
+            && FirstClaimValue(validation.Claims, CallingAppClaimTypes) is { } callingApp)
+            return new PartitionCaller(Bounded("app:", callingApp), PartitionCaller.ServiceSource, validation.Outcome);
 
         if (validation.Outcome is GatewayTokenValidationOutcome.Valid or GatewayTokenValidationOutcome.Unvalidated)
         {
@@ -100,6 +123,10 @@ internal static class RateLimitPartitionKeyResolver
         var rawToken = header[BearerPrefix.Length..].Trim();
         return rawToken.Length == 0 ? null : rawToken;
     }
+
+    private static bool HoldsServiceCallerRole(IReadOnlyList<Claim> claims) =>
+        claims.Any(c => string.Equals(c.Type, RoleClaimType, StringComparison.Ordinal)
+            && string.Equals(c.Value, GeoAppRoles.ServiceCaller, StringComparison.Ordinal));
 
     private static string? FirstClaimValue(IReadOnlyList<Claim> claims, IReadOnlyList<string> claimTypes)
     {

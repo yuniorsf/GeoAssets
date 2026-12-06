@@ -36,14 +36,19 @@ destinations:
 cors:
   allowedOrigins: []
 
-# XD01-393 token buckets, per caller and per policy (Api; Tiles = /wms, /wfs, /tiles/**, /silos/**). Defaults:
-# docs/perf/gateway-rate-limits.md. Blank = appsettings.json's value.
+# XD01-393 token buckets, per caller and per policy (Api; Tiles = /wms, /wfs, /tiles/**, /silos/**; Service = every path
+# of a validated GeoAssets.ServiceCaller token, per calling app — XD01-584). Defaults: docs/perf/gateway-rate-limits.md.
+# Blank = appsettings.json's value.
 rateLimiting:
   api:
     tokenLimit: ""
     tokensPerPeriod: ""
     replenishmentPeriodSeconds: ""
   tiles:
+    tokenLimit: ""
+    tokensPerPeriod: ""
+    replenishmentPeriodSeconds: ""
+  service:
     tokenLimit: ""
     tokensPerPeriod: ""
     replenishmentPeriodSeconds: ""

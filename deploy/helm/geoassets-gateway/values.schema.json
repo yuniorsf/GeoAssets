@@ -280,6 +280,30 @@
             }
           }
         },
+        "service": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "tokenLimit": {
+              "type": [
+                "integer",
+                "string"
+              ]
+            },
+            "tokensPerPeriod": {
+              "type": [
+                "integer",
+                "string"
+              ]
+            },
+            "replenishmentPeriodSeconds": {
+              "type": [
+                "integer",
+                "string"
+              ]
+            }
+          }
+        },
         "organizationIdClaimType": {
           "type": "string"
         },

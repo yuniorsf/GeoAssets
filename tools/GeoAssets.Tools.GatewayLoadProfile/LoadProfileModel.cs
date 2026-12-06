@@ -18,6 +18,12 @@ namespace GeoAssets.Tools.GatewayLoadProfile;
 /// <param name="Photos">Photos in one mobile evidence sync (an inspection's backlog).</param>
 /// <param name="RequestsPerPhoto">API requests per photo (the upload and its evidence record).</param>
 /// <param name="UploadExtraRequests">Other API requests of the same sync (checklist, status, refreshes).</param>
+/// <param name="SiloOrdersPerBusyHour">Orders on distributor silos a vertical host serves in its busiest hour, every organization's (XD01-584).</param>
+/// <param name="SelectionsPerOrder">Selection gestures per silo order — a ledger preview and a reservation each.</param>
+/// <param name="TargetsPerOrder">Targets an order mirrors — one ledger <c>usages</c> read per <paramref name="UsagesPageSize"/>.</param>
+/// <param name="UsagesPageSize">Targets per ledger <c>usages</c> read.</param>
+/// <param name="Silos">Silos a vertical host orders on (<c>ServiceOrders:SiloSources</c>) — at its start, a registration (2 requests) and an asset-type catalog read each.</param>
+/// <param name="BusiestMinutes">The minutes of the busy hour its silo orders crowd into (a shift's start).</param>
 internal sealed record LoadProfileModel(
     int ViewportWidthPx = 1580,
     int ViewportHeightPx = 1020,
@@ -30,7 +36,13 @@ internal sealed record LoadProfileModel(
     int VectorEntries = 2,
     int Photos = 100,
     int RequestsPerPhoto = 2,
-    int UploadExtraRequests = 20)
+    int UploadExtraRequests = 20,
+    int SiloOrdersPerBusyHour = 200,
+    int SelectionsPerOrder = 3,
+    int TargetsPerOrder = 2000,
+    int UsagesPageSize = 1000,
+    int Silos = 64,
+    double BusiestMinutes = 10)
 {
     /// <summary>Tile bucket burst headroom: two users behind one address flicking a zoom at once, plus 25 %.</summary>
     public const double TileBurstHeadroom = 2.5;
@@ -43,6 +55,18 @@ internal sealed record LoadProfileModel(
 
     /// <summary>API refill headroom: ten times one user's map API rate, so an upload backlog beyond the burst still drains.</summary>
     public const double ApiRateHeadroom = 10;
+
+    /// <summary>Service bucket burst headroom (XD01-584): none beyond the burst itself — a busy hour's whole silo traffic at once.</summary>
+    public const double ServiceBurstHeadroom = 1;
+
+    /// <summary>Service refill headroom: ten times today's silo order volume (or silos), crowded the same way.</summary>
+    public const double ServiceRateHeadroom = 10;
+
+    /// <summary>Requests a vertical host's registration sends each silo every <c>VerticalRegistration:RefreshInterval</c>.</summary>
+    public const int RegistrationRequestsPerSilo = 2;
+
+    /// <summary><c>VerticalRegistration:RefreshInterval</c> (5 min), in seconds.</summary>
+    public const double RegistrationIntervalSeconds = 300;
 
     /// <summary>Tiles one WMS layer requests to fill the viewport (the partial edge tiles on both sides included).</summary>
     public int TilesPerRepaint =>
@@ -66,6 +90,22 @@ internal sealed record LoadProfileModel(
     /// <summary>API requests of one mobile evidence sync.</summary>
     public int UploadBurst => (Photos * RequestsPerPhoto) + UploadExtraRequests;
 
+    /// <summary>A vertical host's gateway requests of one silo order: a preview and a reservation per selection, its <c>usages</c> reads, one release.</summary>
+    public int ServiceRequestsPerOrder => (SelectionsPerOrder * 2) + DivideRoundingUp(TargetsPerOrder, UsagesPageSize) + 1;
+
+    /// <summary>A vertical host's gateway requests of its busy hour's silo orders.</summary>
+    public int ServiceRequestsPerBusyHour => SiloOrdersPerBusyHour * ServiceRequestsPerOrder;
+
+    /// <summary>A vertical host's start: a registration and a catalog read on every silo.</summary>
+    public int ServiceStartupRequests => Silos * (RegistrationRequestsPerSilo + 1);
+
+    /// <summary>The service burst: the busy hour's silo traffic at once (a restart's backlog), plus a start.</summary>
+    public int ServiceBurst => ServiceRequestsPerBusyHour + ServiceStartupRequests;
+
+    /// <summary>A vertical host's sustained gateway rate: its busy hour's orders crowded into <see cref="BusiestMinutes"/>, plus the registrations' refresh.</summary>
+    public double ServicePerSecondPeak =>
+        (ServiceRequestsPerBusyHour / (BusiestMinutes * 60)) + (Silos * RegistrationRequestsPerSilo / RegistrationIntervalSeconds);
+
     /// <summary>Recommended <c>RateLimiting:Tiles:TokenLimit</c>.</summary>
     public int RecommendedTileTokenLimit => RoundUp(TileBurst * TileBurstHeadroom, 100);
 
@@ -78,6 +118,12 @@ internal sealed record LoadProfileModel(
     /// <summary>Recommended <c>RateLimiting:Api:TokensPerPeriod</c> with a 1 s period.</summary>
     public int RecommendedApiTokensPerSecond => RoundUp(ApiPerSecondPeak * ApiRateHeadroom, 5);
 
+    /// <summary>Recommended <c>RateLimiting:Service:TokenLimit</c> (XD01-584).</summary>
+    public int RecommendedServiceTokenLimit => RoundUp(ServiceBurst * ServiceBurstHeadroom, 500);
+
+    /// <summary>Recommended <c>RateLimiting:Service:TokensPerPeriod</c> with a 1 s period (XD01-584).</summary>
+    public int RecommendedServiceTokensPerSecond => RoundUp(ServicePerSecondPeak * ServiceRateHeadroom, 25);
+
     public string Describe() => string.Create(CultureInfo.InvariantCulture, $"""
         Map session, per user
           tiles per repaint, one layer:  {TilesPerRepaint}  ({ViewportWidthPx}x{ViewportHeightPx} px viewport, {TileSizePx} px tiles)
@@ -88,9 +134,15 @@ internal sealed record LoadProfileModel(
           map API burst:                 {ApiMapBurst} req
         Mobile photo sync, per technician
           upload burst:                  {UploadBurst} req  ({Photos} photos x {RequestsPerPhoto} + {UploadExtraRequests} other)
+        A vertical host's silo calls (GeoAssets.ServiceCaller), per calling app
+          requests per silo order:       {ServiceRequestsPerOrder}  ({SelectionsPerOrder} selections x 2, {TargetsPerOrder} targets / {UsagesPageSize} per usages read, 1 release)
+          busy hour:                     {ServiceRequestsPerBusyHour} req  ({SiloOrdersPerBusyHour} silo orders)
+          start:                         {ServiceStartupRequests} req  ({Silos} silos x (registration {RegistrationRequestsPerSilo} + catalog 1))
+          rate at peak:                  {ServicePerSecondPeak:0.##} req/s  (the busy hour in {BusiestMinutes:0.#} min, plus registration refreshes)
         Recommended buckets, 1 s replenishment period
           RateLimiting:Tiles  TokenLimit {RecommendedTileTokenLimit} (tile burst x {TileBurstHeadroom}), TokensPerPeriod {RecommendedTileTokensPerSecond} (tile rate x {TileRateHeadroom})
           RateLimiting:Api    TokenLimit {RecommendedApiTokenLimit} ((upload + map API burst) x {ApiBurstHeadroom}), TokensPerPeriod {RecommendedApiTokensPerSecond} (map API rate x {ApiRateHeadroom})
+          RateLimiting:Service TokenLimit {RecommendedServiceTokenLimit} ((busy hour + start) x {ServiceBurstHeadroom}), TokensPerPeriod {RecommendedServiceTokensPerSecond} (service rate x {ServiceRateHeadroom})
         """);
 
     private static int DivideRoundingUp(int value, int divisor) => (value + divisor - 1) / divisor;

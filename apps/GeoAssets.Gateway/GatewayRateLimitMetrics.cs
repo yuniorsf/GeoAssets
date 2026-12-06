@@ -23,11 +23,11 @@ internal sealed class GatewayRateLimitMetrics
         _rateLimited = _meter.CreateCounter<long>(
             GatewayTelemetry.RateLimitedCounterName,
             unit: "{requests}",
-            description: "Requests the gateway answered 429 because the caller's token bucket was empty (tag: policy=api|tiles).");
+            description: "Requests the gateway answered 429 because the caller's token bucket was empty (tag: policy=api|tiles|service).");
         _partitions = _meter.CreateCounter<long>(
             GatewayTelemetry.RateLimitPartitionCounterName,
             unit: "{requests}",
-            description: "Requests by what chose their rate-limit bucket (tags: policy=api|tiles, source=org|sub|ip|unresolved, validation=absent|valid|invalid|unavailable|unvalidated).");
+            description: "Requests by what chose their rate-limit bucket (tags: policy=api|tiles|service, source=org|sub|app|ip|unresolved, validation=absent|valid|invalid|unavailable|unvalidated).");
     }
 
     public void RecordRejected(GatewayRateLimitPolicy policy) =>

@@ -18,11 +18,19 @@ internal static class GatewayRateLimitPolicies
         return GatewayRateLimitPolicy.Api;
     }
 
+    /// <summary>
+    /// The policy of a request on <paramref name="path"/> from <paramref name="caller"/>: <see cref="GatewayRateLimitPolicy.Service"/>
+    /// for a <see cref="PartitionCaller.IsServiceCaller"/> (XD01-584) whatever the path, else <see cref="Classify"/>.
+    /// </summary>
+    public static GatewayRateLimitPolicy Of(PathString path, PartitionCaller? caller) =>
+        caller is { IsServiceCaller: true } ? GatewayRateLimitPolicy.Service : Classify(path);
+
     /// <summary>The policy's name — its configuration section's lower-case form, the <c>policy</c> metric tag and the 429 body's <c>policy</c>.</summary>
     public static string ToName(this GatewayRateLimitPolicy policy) => policy switch
     {
         GatewayRateLimitPolicy.Api => "api",
         GatewayRateLimitPolicy.Tiles => "tiles",
+        GatewayRateLimitPolicy.Service => "service",
         _ => throw new ArgumentOutOfRangeException(nameof(policy), policy, "Unknown rate-limit policy."),
     };
 }
