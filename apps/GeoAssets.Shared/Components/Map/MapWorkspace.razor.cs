@@ -322,9 +322,7 @@ public partial class MapWorkspace
 
     private void OnWriteRejected(object? sender, FeatureWriteRejectedEventArgs e) => _ = InvokeAsync(() =>
     {
-        _writeRejection = string.IsNullOrWhiteSpace(e.Result.Reason)
-            ? L["map.writeRejected"]
-            : L.GetString("map.writeRejectedReason", e.Result.Reason);
+        _writeRejection = WriteRejectionNotice.TextOf(e.Result, L);
         StateHasChanged();
     });
 

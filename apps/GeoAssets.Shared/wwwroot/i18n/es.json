@@ -936,6 +936,7 @@
   "offlinePacks.deleteError": "No se pudo eliminar “{0}”: {1}",
   "map.writeRejected": "El cambio no se guardó: el servidor lo rechazó. El mapa muestra de nuevo la versión guardada.",
   "map.writeRejectedReason": "El cambio no se guardó: {0} El mapa muestra de nuevo la versión guardada.",
+  "map.writeRejectedNotSent": "El cambio no se guardó: no se pudo enviar al servidor — es posible que su sesión haya terminado; inicie sesión de nuevo. El mapa muestra de nuevo la versión guardada.",
   "map.dismiss": "Cerrar",
   "map.layers.tabLegend": "Leyenda",
   "map.legend.treeLabel": "Leyenda de capas",
