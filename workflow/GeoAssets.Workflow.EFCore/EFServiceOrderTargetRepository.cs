@@ -485,8 +485,13 @@ public sealed class EFServiceOrderTargetRepository : IServiceOrderTargetReader, 
     /// (vertical, order, feature) — that row was skipped for its id alone, so it is not stored and must not count as
     /// held. The caller's transaction then undoes the rest of the call. A row skipped because its (vertical, order,
     /// feature) is stored — under the same id or another — passes, and so does one whose holder a concurrent delete
-    /// already removed. On PostgreSQL, a holder row-level security hides from the caller is not seen; a derived id
-    /// (<see cref="TargetLedger.TargetId"/>) names one order's target, so it is never held in another organization.
+    /// already removed.
+    ///
+    /// <para>On PostgreSQL a holder that row-level security hides from the session (another organization's row, under a
+    /// role that neither owns the tables nor bypasses row-level security) is found through
+    /// <c>service_order_target_ids_taken</c> (XD01-609), a <c>SECURITY DEFINER</c> function of every
+    /// <c>ServiceOrderDbContext</c> chain that answers only which of the given rows' ids another target holds — asked only
+    /// for the ids no visible row holds, so a re-add of a row the session sees never calls it.</para>
     /// </summary>
     internal static async Task ThrowIfAnyIdIsTakenAsync(ServiceOrderDbContext db, ServiceOrderTargetRecord[] batch, CancellationToken ct)
     {
@@ -503,11 +508,32 @@ public sealed class EFServiceOrderTargetRepository : IServiceOrderTargetReader, 
                     && string.Equals(r.ServiceOrderId, holder.ServiceOrderId, StringComparison.Ordinal)
                     && string.Equals(r.FeatureId, holder.FeatureId, StringComparison.Ordinal)));
             if (refused is not null)
-            {
-                throw new DbUpdateException(
-                    $"ServiceOrderTarget id '{refused.Id}' is already used by another target, so the target of feature " +
-                    $"'{refused.FeatureId}' in order '{refused.ServiceOrderId}' cannot be stored.");
-            }
+                throw IdTaken(refused);
         }
+
+        if (!IsPostgres(db)) return;
+
+        var seen = holders.Select(h => h.Id).ToHashSet(StringComparer.Ordinal);
+        var unseen = batch.Where(r => !seen.Contains(r.Id)).ToArray();
+        if (unseen.Length == 0) return;
+
+        var taken = await db.Database
+            .SqlQueryRaw<int>(
+                """SELECT taken.ordinal AS "Value" FROM service_order_target_ids_taken({0}, {1}, {2}, {3}) AS taken(ordinal)""",
+                unseen.Select(r => r.Id).ToArray(),
+                unseen.Select(r => r.VerticalId).ToArray(),
+                unseen.Select(r => r.ServiceOrderId).ToArray(),
+                unseen.Select(r => r.FeatureId).ToArray())
+            .ToListAsync(ct).ConfigureAwait(false);
+        if (taken.Count > 0)
+            throw IdTaken(unseen[taken.Min() - 1]);
     }
+
+    /// <summary>Whether <paramref name="db"/> runs on PostgreSQL (row-level security and the chains' functions), not SQLite.</summary>
+    internal static bool IsPostgres(ServiceOrderDbContext db) =>
+        string.Equals(db.Database.ProviderName, "Npgsql.EntityFrameworkCore.PostgreSQL", StringComparison.Ordinal);
+
+    private static DbUpdateException IdTaken(ServiceOrderTargetRecord refused) => new(
+        $"ServiceOrderTarget id '{refused.Id}' is already used by another target, so the target of feature " +
+        $"'{refused.FeatureId}' in order '{refused.ServiceOrderId}' cannot be stored.");
 }

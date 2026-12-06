@@ -22,7 +22,9 @@ namespace GeoAssets.Workflow.EFCore.Tests;
 /// that carry the kernel migrations), i.e. straight from the EF model — including the PostgreSQL-only
 /// <c>"C"</c> collation on the sortable target columns, which is part of the model. The
 /// migrations themselves, and the row-level-security policy, are exercised by
-/// GeoAssets.Security.Tests and GeoAssets.FieldService.Server.Tests.
+/// GeoAssets.Security.Tests and GeoAssets.FieldService.Server.Tests. The one thing of the kernel chain the stores call
+/// on PostgreSQL that the model lacks — its <c>SECURITY DEFINER</c> functions (XD01-609) — is added from
+/// <see cref="KernelChainFunctionsSql"/>.
 /// </summary>
 internal static class PostgresTargetStoreDatabase
 {
@@ -31,6 +33,7 @@ internal static class PostgresTargetStoreDatabase
     {
         await using var db = NewContext(connectionString);
         await db.Database.EnsureCreatedAsync();
+        await db.Database.ExecuteSqlRawAsync(KernelChainFunctionsSql);
 
         // The NeutralOperator vertical's tables (XD01-380) come from its own migration chain, on the kernel schema.
         await using var neutralOperator = NeutralOperatorTestContext.Over(db);
@@ -41,6 +44,65 @@ internal static class PostgresTargetStoreDatabase
         await using var fieldService = FieldServiceTestContext.Over(db);
         await fieldService.Database.MigrateAsync();
     }, typeof(ServiceOrderDbContext), typeof(NeutralOperatorDbContext), typeof(FieldServiceDbContext));
+
+    /// <summary>
+    /// The functions of the kernel chain's migration <c>AddTargetLedgerCrossOrganizationChecks</c> (XD01-609), as it
+    /// creates them: <see cref="EFTargetLedgerStore"/> and <see cref="EFServiceOrderTargetRepository"/> call them on
+    /// PostgreSQL. A copy, since this project has no reference to the host carrying the migration.
+    /// </summary>
+    private const string KernelChainFunctionsSql =
+        """
+        CREATE FUNCTION target_ledger_open_usages(feature_ids text[], excluded_vertical_id text, excluded_order_id text)
+            RETURNS TABLE (
+                feature_id text, vertical_id text, order_id text, order_type_id text, status text, parent_order_id text,
+                exclusivity integer, organization_id uuid)
+            LANGUAGE sql STABLE SECURITY DEFINER
+            SET search_path = public, pg_temp
+            AS $$
+                SELECT t."FeatureId"::text, t."VerticalId"::text, o."Id"::text, o."OrderTypeId"::text, o."Status"::text,
+                       o."ParentOrderId"::text, NULL::integer, t."OrganizationId"
+                FROM "ServiceOrderTargets" t
+                JOIN "ServiceOrders" o ON o."Id" = t."ServiceOrderId"
+                WHERE t."FeatureId" = ANY (feature_ids)
+                  AND t."VerticalId" = 'kernel'
+                  AND t."ReleasedAt" IS NULL
+                  AND (excluded_vertical_id IS DISTINCT FROM 'kernel' OR excluded_order_id IS NULL
+                       OR t."ServiceOrderId" <> excluded_order_id)
+                UNION ALL
+                SELECT t."FeatureId"::text, t."VerticalId"::text, t."ServiceOrderId"::text, t."OrderTypeId"::text, NULL::text,
+                       NULL::text, t."Exclusivity", t."OrganizationId"
+                FROM "ServiceOrderTargets" t
+                WHERE t."FeatureId" = ANY (feature_ids)
+                  AND t."VerticalId" <> 'kernel'
+                  AND t."ReleasedAt" IS NULL
+                  AND NOT (t."VerticalId" IS NOT DISTINCT FROM excluded_vertical_id
+                           AND t."ServiceOrderId" IS NOT DISTINCT FROM excluded_order_id)
+            $$;
+
+        CREATE FUNCTION target_ledger_order_organization(vertical_id text, order_id text) RETURNS uuid
+            LANGUAGE sql STABLE SECURITY DEFINER
+            SET search_path = public, pg_temp
+            AS $$
+                SELECT t."OrganizationId"
+                FROM "ServiceOrderTargets" t
+                WHERE t."VerticalId" = target_ledger_order_organization.vertical_id
+                  AND t."ServiceOrderId" = target_ledger_order_organization.order_id
+                LIMIT 1
+            $$;
+
+        CREATE FUNCTION service_order_target_ids_taken(ids text[], vertical_ids text[], order_ids text[], feature_ids text[])
+            RETURNS SETOF integer
+            LANGUAGE sql STABLE SECURITY DEFINER
+            SET search_path = public, pg_temp
+            AS $$
+                SELECT r.ordinal::integer
+                FROM unnest(ids, vertical_ids, order_ids, feature_ids) WITH ORDINALITY AS r(id, vertical_id, order_id, feature_id, ordinal)
+                WHERE EXISTS (
+                    SELECT 1 FROM "ServiceOrderTargets" t
+                    WHERE t."Id" = r.id
+                      AND NOT (t."VerticalId" = r.vertical_id AND t."ServiceOrderId" = r.order_id AND t."FeatureId" = r.feature_id))
+            $$;
+        """;
 
     private static readonly SemaphoreSlim StartLock = new(1, 1);
     private static readonly Dictionary<string, (string ConnectionString, DatabaseReset Reset)> Databases = new(StringComparer.Ordinal);

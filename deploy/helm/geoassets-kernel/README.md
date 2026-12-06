@@ -99,7 +99,9 @@ The chart never renders a Secret. `secret.name` names an existing one with these
   shared features and a silo's grant reads (XD01-601): every `GeoAssetsDbContext` stamps the session's organization,
   a granted read also `app.read_grant_*`, and the kernel migrates at startup only when a migration is pending. Before
   the hosts switch roles, see the go-live checklist's row 0.3 (`docs/runbooks/pilot-go-live-checklist.md`): spatial
-  reads lose their GiST index under row-level security, and two workflow paths still need the owner. The kind test uses
+  reads lose their GiST index under row-level security, and FieldService's contractor postings still need the owner (the
+  target ledger's cross-organization checks no longer do: XD01-609's `SECURITY DEFINER` functions, owned by the
+  migrations' role and executable by every role, so the hosts' role needs no grant for them). The kind test uses
   `postgres` for brevity.
 - **Rotation:** the hosts read these values as environment variables at start, so a rotated Secret takes effect only
   after a restart: `kubectl rollout restart deployment/<release>`, or a reloader (e.g. Stakater Reloader's
