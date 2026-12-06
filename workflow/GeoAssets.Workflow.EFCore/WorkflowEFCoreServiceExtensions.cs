@@ -78,8 +78,8 @@ public static class WorkflowEFCoreServiceExtensions
     /// <summary>
     /// Registers <see cref="ICrossOrganizationServiceOrderReader"/> (XD01-328) as the scope's <see cref="EFServiceOrderRepository"/>
     /// (needs <see cref="AddWorkflowPersistence"/>). A host that registers it widens <c>MapServiceOrdersApi</c>'s
-    /// <c>GET service-orders</c> with the orders its callers' grants reach (XD01-408); the kernel does, a vertical host does not
-    /// yet. Does nothing when a reader is already registered.
+    /// <c>GET service-orders</c> with the orders its callers' grants reach (XD01-408); the kernel does, and so do the vertical
+    /// hosts that mirror the kernel's grants (XD01-603). Does nothing when a reader is already registered.
     /// </summary>
     public static IServiceCollection AddCrossOrganizationServiceOrderReader(this IServiceCollection services)
     {

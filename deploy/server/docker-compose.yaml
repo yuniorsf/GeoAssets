@@ -211,6 +211,10 @@ services:
       ServiceAuth__ClientId: ${IPBILLING_SERVICE_AUTH_CLIENT_ID:-}
       ServiceAuth__ClientSecret: ${IPBILLING_SERVICE_AUTH_CLIENT_SECRET:-}
       ServiceAuth__Scope: ${IPBILLING_SERVICE_AUTH_SCOPE:-api://geoassets-server/.default}
+      # XD01-603: the kernel identity sync — the organization-grant and scoped-role mirrors the workflow store's row-level
+      # security admits other organizations' orders by — reads the kernel's /api/identity/…/sync feeds as the service caller
+      # above; empty = GeoCoreServer__BaseUrl + /api/identity. Refused persistently (no credentials), it also keeps /readyz 503.
+      OrganizationGrantSync__CoreApiBaseUrl: ${IPBILLING_IDENTITY_SYNC_BASE_URL:-}
     depends_on:
       ipbilling-server-db:
         condition: service_completed_successfully

@@ -1,7 +1,7 @@
 using System.Net.Http.Headers;
 using GeoAssets.Identity.Authentication;
 
-namespace GeoAssets.FieldService.Server;
+namespace GeoAssets.Workflow.Hosting;
 
 /// <summary>
 /// Authenticates an outbound request to the kernel as this host's <c>GeoAssets.ServiceCaller</c> service principal

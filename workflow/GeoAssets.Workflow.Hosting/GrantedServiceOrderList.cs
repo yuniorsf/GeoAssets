@@ -20,8 +20,8 @@ namespace GeoAssets.Workflow.Hosting;
 /// nor misses one the read returns through a grant.
 ///
 /// The result is ordered by <see cref="IServiceOrder.CreatedAt"/>, as the store orders the caller's own list, with an
-/// order listed once even if both paths return it. Without a reader (a host that did not register one — a vertical host
-/// today) the list is the caller's own, exactly as before.
+/// order listed once even if both paths return it. Without a reader (a host that did not register one) the list is the
+/// caller's own, exactly as before; the kernel, NeutralOperator.Server and IpBilling.Server register it (XD01-603).
 /// </summary>
 public static class GrantedServiceOrderList
 {

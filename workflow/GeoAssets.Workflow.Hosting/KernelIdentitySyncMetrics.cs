@@ -1,14 +1,15 @@
 using System.Diagnostics.Metrics;
 using GeoAssets.Infrastructure.Observability;
 
-namespace GeoAssets.FieldService.Server;
+namespace GeoAssets.Workflow.Hosting;
 
 /// <summary>
 /// The <c>geoassets.fieldservice.kernel_identity_sync</c> counter (XD01-560): one count per request of a kernel identity
 /// sync feed, tagged <c>feed</c> = <c>organization-grants</c>|<c>scoped-role-assignments</c> and <c>outcome</c> =
 /// <c>synced</c>|<c>unauthorized</c>|<c>forbidden</c>|<c>token-unavailable</c>|<c>failed</c> only. Created on the
 /// <see cref="GeoAssetsMeter.MeterName"/> meter through <see cref="IMeterFactory"/>, so <c>AddGeoAssetsObservability</c>
-/// exports it with the other domain metrics.
+/// exports it with the other domain metrics. Its name predates the chassis (XD01-603): every vertical host that runs the sync
+/// counts on it, told apart by its <c>service.name</c>.
 /// </summary>
 internal sealed class KernelIdentitySyncMetrics
 {
@@ -27,7 +28,7 @@ internal sealed class KernelIdentitySyncMetrics
         _requests = _meter.CreateCounter<long>(
             CounterName,
             unit: "{requests}",
-            description: "Requests of the kernel's identity sync feeds by FieldService (tags: feed, outcome=synced|unauthorized|forbidden|token-unavailable|failed).");
+            description: "Requests of the kernel's identity sync feeds by a vertical host (tags: feed, outcome=synced|unauthorized|forbidden|token-unavailable|failed).");
     }
 
     public void Record(string feed, KernelIdentitySyncOutcome outcome) =>

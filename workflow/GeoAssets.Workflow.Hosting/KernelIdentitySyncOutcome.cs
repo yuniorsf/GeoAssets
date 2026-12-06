@@ -1,4 +1,4 @@
-namespace GeoAssets.FieldService.Server;
+namespace GeoAssets.Workflow.Hosting;
 
 /// <summary>How one request of a kernel identity sync feed ended (XD01-560).</summary>
 internal enum KernelIdentitySyncOutcome

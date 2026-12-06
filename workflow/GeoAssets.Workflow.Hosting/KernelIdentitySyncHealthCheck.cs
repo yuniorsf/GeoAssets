@@ -1,7 +1,7 @@
 using System.Globalization;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 
-namespace GeoAssets.FieldService.Server;
+namespace GeoAssets.Workflow.Hosting;
 
 /// <summary>
 /// The <c>kernel-identity-sync</c> health check (XD01-560): <see cref="HealthStatus.Degraded"/> while the kernel persistently
@@ -15,8 +15,8 @@ internal sealed class KernelIdentitySyncHealthCheck(KernelIdentitySyncState stat
 {
     public const string Name = "kernel-identity-sync";
 
-    /// <summary>The tag of the checks <c>/readyz</c> evaluates (the chassis' <c>VerticalRegistrationHealthCheck.ReadinessTag</c>).</summary>
-    public const string ReadinessTag = "ready";
+    /// <summary>The tag of the checks <c>/readyz</c> evaluates (the chassis' <see cref="VerticalRegistrationHealthCheck.ReadinessTag"/>).</summary>
+    public const string ReadinessTag = VerticalRegistrationHealthCheck.ReadinessTag;
 
     public Task<HealthCheckResult> CheckHealthAsync(HealthCheckContext context, CancellationToken cancellationToken = default)
     {

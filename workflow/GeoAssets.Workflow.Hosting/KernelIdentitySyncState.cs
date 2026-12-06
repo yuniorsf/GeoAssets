@@ -1,4 +1,4 @@
-namespace GeoAssets.FieldService.Server;
+namespace GeoAssets.Workflow.Hosting;
 
 /// <summary>
 /// Where this host's kernel identity sync feeds stand (XD01-560) — <c>organization-grants</c> and

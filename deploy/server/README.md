@@ -152,7 +152,14 @@ on it), then exits. It reaches the kernel only over REST (`GeoCoreServer__BaseUr
 | `AzureAdCiam__Instance`, `AzureAdCiam__TenantId` | `AzureAdCiam__Instance`/`__TenantId` — the kernel's CIAM tenant (shared with the `server` and `gateway` services) | `appsettings.json`'s placeholders |
 | `IPBILLING_API_CLIENT_ID` | `AzureAdCiam__ClientId` — the IP-billing API registration (model (b)), or the kernel's client id (model (a)) | placeholder: every bearer token is refused (401) |
 | `IPBILLING_SERVICE_AUTH_ENABLED`, `IPBILLING_SERVICE_AUTH_INSTANCE`, `_TENANT_ID`, `_CLIENT_ID`, `_CLIENT_SECRET`, `_SCOPE` | `ServiceAuth__*` — its `GeoAssets.ServiceCaller` credentials | `false`: the vertical registration stays Degraded (`/readyz` 503), município grant syncs are retried until they fail |
+| `IPBILLING_IDENTITY_SYNC_BASE_URL` | `OrganizationGrantSync__CoreApiBaseUrl` — where the kernel identity sync (XD01-603) reads the grant and scoped-role feeds | `GeoCoreServer__BaseUrl` + `/api/identity` |
 | `IPBILLING_DESTINATION` | the gateway's `Destinations__IpBilling__Shared` | `http://ipbilling-server:8080` |
+
+Like NeutralOperator.Server, it mirrors the kernel's organization grants and scoped roles into its workflow database
+(`OrganizationGrantMirror`, `ScopedRoleAssignmentMirror`, polled every `OrganizationGrantSync__PollInterval`, 15 s, as the
+service caller) — the rows its row-level security admits another organization's orders by — and lists the orders a
+caller's grants reach on `GET …/service-orders` (XD01-603). The sync's check is on `/readyz`: 503 while the kernel keeps
+refusing the feeds (no or rejected `ServiceAuth` credentials).
 
 It does not read this stack's `.env` as its environment (that file carries the kernel's own `AzureAdCiam__ClientId` and
 `AdditionalAudiences`), only `../otel/.env`'s vendor credentials; the OTLP target follows `.env`'s

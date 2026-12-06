@@ -2,16 +2,17 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using GeoAssets.Identity.Authorization;
 using GeoAssets.Identity.Authorization.Models;
-using Microsoft.Extensions.Configuration;
 
-namespace GeoAssets.FieldService.Server;
+namespace GeoAssets.Workflow.Hosting;
 
 /// <summary>
 /// HTTP implementation of <see cref="IScopedRoleAssignmentSyncClient"/> (XD01-328), calling Core GeoAssets Server's
 /// <c>GET /api/identity/scoped-role-assignments/sync</c> — the twin of <see cref="HttpOrganizationGrantSyncClient"/>, on the
-/// same base URL (<c>OrganizationGrantSync:CoreApiBaseUrl</c>) and HTTP client name.
+/// same base URL (<c>OrganizationGrantSync:CoreApiBaseUrl</c>, else <see cref="KernelIdentitySyncEndpoint"/>'s default) and
+/// HTTP client name.
 /// </summary>
-internal sealed class HttpScopedRoleAssignmentSyncClient(IHttpClientFactory httpClientFactory, IConfiguration configuration)
+internal sealed class HttpScopedRoleAssignmentSyncClient(
+    IHttpClientFactory httpClientFactory, IConfiguration configuration, KernelIdentitySyncEndpoint endpoint)
     : IScopedRoleAssignmentSyncClient
 {
     private static readonly JsonSerializerOptions _opts = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
@@ -19,7 +20,7 @@ internal sealed class HttpScopedRoleAssignmentSyncClient(IHttpClientFactory http
     public async Task<IReadOnlyList<ScopedRoleAssignmentSyncEntry>> GetSyncBatchAsync(
         long afterSequence, int take, CancellationToken ct = default)
     {
-        var baseUrl = configuration["OrganizationGrantSync:CoreApiBaseUrl"];
+        var baseUrl = endpoint.BaseUrlFrom(configuration);
         if (string.IsNullOrWhiteSpace(baseUrl))
         {
             throw new InvalidOperationException(

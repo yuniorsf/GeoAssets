@@ -20,6 +20,7 @@ helm upgrade --install neutral-operator deploy/helm/geoassets-neutral-operator -
 | `broker.transport` + `broker.serviceBus.consumers` | `Workflow:Outbox:Transport`, `WorkflowServiceBusConsumer:Consumers:<key>:SubscriptionName` | the saga needs a broker: `OccupancyApplySagaApplied: neutral-operator-applied`, `OccupancyApplySagaRejected: neutral-operator-rejected` |
 | `broker.kafka.*` | `WorkflowKafka*` | |
 | `saga.applyTimeout` | `Saga:ApplyTimeout` | |
+| `identitySync.coreApiBaseUrl`, `pollInterval` | `OrganizationGrantSync:CoreApiBaseUrl`, `:PollInterval` | XD01-603: the kernel identity sync filling the grant mirrors row-level security reads; blank = `kernelBaseUrl` + `/api/identity`, `00:00:15` |
 | `networkPolicy.from`, `allowAll` | — | the `gateway` release's pods only (`app.kubernetes.io/name` + `instance`); an empty list fails the render unless `allowAll: true` |
 | `migrations.*` | — | the pre-install/pre-upgrade migration Jobs (XD01-554): chains `neutral-operator-service-orders` then `neutral-operator`; `migrations.image.repository` **required** while enabled (tag = `image.tag`); the other settings as in the kernel chart |
 
@@ -51,8 +52,9 @@ production a key of its own whose role owns the tables.
 ## Service-caller credentials and readiness
 
 Readiness is `/readyz`: 503 until the kernel has accepted this vertical's registration (its order types and
-permissions), which needs `serviceAuth` — a client-credentials token of the CIAM instance the kernel trusts. Without it
-the pods never become Ready (by design: they would answer `503 targets.ledger-unavailable`). Liveness is `/healthz`, 200
+permissions) and while it keeps refusing the identity sync's feeds (XD01-603), both of which need `serviceAuth` — a
+client-credentials token of the CIAM instance the kernel trusts. Without it the pods never become Ready (by design: they
+would answer `503 targets.ledger-unavailable`). Liveness is `/healthz`, 200
 even while the registration is pending, so a kernel outage never restarts this host. Pod Security `restricted`, read-only
 root filesystem with `/tmp` writable, PodDisruptionBudget `maxUnavailable: 1`.
 

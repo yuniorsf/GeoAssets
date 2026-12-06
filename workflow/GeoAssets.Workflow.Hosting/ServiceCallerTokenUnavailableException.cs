@@ -1,4 +1,4 @@
-namespace GeoAssets.FieldService.Server;
+namespace GeoAssets.Workflow.Hosting;
 
 /// <summary>
 /// This host's <c>GeoAssets.ServiceCaller</c> token could not be acquired (XD01-560) — e.g. a wrong <c>ServiceAuth</c> client

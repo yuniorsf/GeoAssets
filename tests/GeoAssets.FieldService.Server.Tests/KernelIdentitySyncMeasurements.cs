@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Diagnostics.Metrics;
+using GeoAssets.Workflow.Hosting;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace GeoAssets.FieldService.Server.Tests;

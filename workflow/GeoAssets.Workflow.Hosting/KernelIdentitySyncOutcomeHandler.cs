@@ -1,6 +1,6 @@
 using System.Net;
 
-namespace GeoAssets.FieldService.Server;
+namespace GeoAssets.Workflow.Hosting;
 
 /// <summary>
 /// Observes every request of the kernel identity sync feeds (XD01-560) — the outermost handler of

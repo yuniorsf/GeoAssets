@@ -34,6 +34,13 @@ serviceAuth:
   clientId: ""
   scope: ""        # api://<kernel API client id>/.default
 
+# The kernel identity sync (XD01-603, OrganizationGrantSync:*): the organization-grant and scoped-role mirrors this host's
+# row-level security admits other organizations' orders by, polled from the kernel's /api/identity/…/sync feeds as the
+# service caller above. A kernel that keeps refusing them makes /readyz 503. Blank values are not rendered.
+identitySync:
+  coreApiBaseUrl: ""   # blank = kernelBaseUrl + /api/identity
+  pollInterval: ""     # blank = 00:00:15, the bound on how stale a revoked grant can be here
+
 # Bearer-token validation: this host's own API registration (CIAM model (b), XD01-390) or the kernel's (model (a)).
 # Blank values are not rendered (appsettings.json's placeholders stay).
 azureAdCiam:

@@ -59,6 +59,13 @@ builder.Services.AddKernelIdentity(kernelBaseAddress);
 builder.Services.AddGeoPermissionPolicies();
 builder.Services.AddKernelTenantContext();
 
+// ── Other organizations' orders (XD01-603): the organization-grant and scoped-role mirrors the workflow store's row-level
+// security admits them by, polled from the kernel's /api/identity/…/sync feeds as GeoAssets.ServiceCaller
+// (OrganizationGrantSync:*; CoreApiBaseUrl defaults to the kernel root's /api/identity; a kernel that keeps refusing them
+// makes /readyz 503), and the grant-aware read path, so GET service-orders also lists the orders the caller's grants reach. ─
+builder.Services.AddKernelIdentitySync(builder.Configuration, kernelBaseAddress);
+builder.Services.AddCrossOrganizationServiceOrderReader();
+
 // ── The IP-billing service orders on the chassis' generic routes (XD01-562): ServiceOrderRules — the one service-order
 // authorization point, over the caller's WorkflowPrincipal from the kernel's identity above — and its ASP.NET Core
 // requirement handlers. The routes are mapped under IpBillingServerOrderTypes.WorkflowRoutePrefix, the route this host
