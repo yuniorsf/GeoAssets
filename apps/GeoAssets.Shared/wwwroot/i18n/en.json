@@ -936,6 +936,7 @@
   "offlinePacks.deleteError": "“{0}” could not be deleted: {1}",
   "map.writeRejected": "The change was not saved: the server refused it. The map shows the saved version again.",
   "map.writeRejectedReason": "The change was not saved: {0} The map shows the saved version again.",
+  "map.writeRejectedNotSent": "The change was not saved: it could not be sent to the server — your session may have ended; sign in again. The map shows the saved version again.",
   "map.dismiss": "Dismiss",
   "map.layers.tabLegend": "Legend",
   "map.legend.treeLabel": "Layer legend",

@@ -921,6 +921,7 @@
   "offlinePacks.deleteError": "Não foi possível excluir “{0}”: {1}",
   "map.writeRejected": "A alteração não foi salva: o servidor a recusou. O mapa mostra de novo a versão salva.",
   "map.writeRejectedReason": "A alteração não foi salva: {0} O mapa mostra de novo a versão salva.",
+  "map.writeRejectedNotSent": "A alteração não foi salva: não foi possível enviá-la ao servidor — sua sessão pode ter expirado; entre novamente. O mapa mostra de novo a versão salva.",
   "map.dismiss": "Fechar",
   "map.layers.tabLegend": "Legenda",
   "map.legend.treeLabel": "Legenda de camadas",

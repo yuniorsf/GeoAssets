@@ -40,6 +40,7 @@ public class FeatureWriteResultTests
     [InlineData(FeatureWriteOutcome.Rejected, 400, "Invalid geometry")]
     [InlineData(FeatureWriteOutcome.Failed, 500, null)]
     [InlineData(FeatureWriteOutcome.Failed, null, "The server could not be reached.")]
+    [InlineData(FeatureWriteOutcome.NotSent, null, null)]
     public void EveryOtherOutcome_IsNotSucceeded_AndKeepsItsStatusAndReason(FeatureWriteOutcome outcome, int? status, string? reason)
     {
         var result = new FeatureWriteResult(outcome, status, reason);

@@ -124,14 +124,17 @@ public sealed partial class RestAssetProvider : IAssetProvider, ISyncProvider, I
     /// features (XD01-484).</summary>
     internal async Task InitializeAsync(CancellationToken ct = default)
     {
+        // The catalog's body is kept: each feature's slice of it is its confirmed version (XD01-586).
         var features = IsSilo
             ? []
-            : await _http.GetFromJsonAsync<GeoFeature[]>("features", _opts, ct).ConfigureAwait(false) ?? [];
+            : FeatureJsonArray.Read(
+                await _http.GetByteArrayAsync(new Uri("features", UriKind.Relative), ct).ConfigureAwait(false), _opts);
         var types    = await _http.GetFromJsonAsync<AssetType[]> ("asset-types", _opts, ct).ConfigureAwait(false) ?? [];
         var layers   = await _http.GetFromJsonAsync<Layer[]>     ("layers",      _opts, ct).ConfigureAwait(false) ?? [];
         var rules    = await _http.GetFromJsonAsync<LayerRule[]> ("layer-rules", _opts, ct).ConfigureAwait(false) ?? [];
 
-        _cache.LoadAll(features);
+        _cache.LoadAll(features.Select(f => f.Feature));
+        Confirm(features);
         if (IsSilo) await RefreshWriteAccessAsync(ct).ConfigureAwait(false);
         // Every server type the cache lacks, built-in ones included: a seeded type such as the pole carries the roles
         // that resolve an order type's targets on the client (XD01-368). The generic defaults the cache already holds
@@ -350,9 +353,8 @@ public sealed partial class RestAssetProvider : IAssetProvider, ISyncProvider, I
     {
         if (IsSilo) return;
         var list = features.ToList();
-        Forget(list.Select(f => f.Id));
         _cache.AddRange(list);
-        _ = _http.PostAsJsonAsync("features/bulk", list, _opts);
+        SendBulk("features/bulk", list);
     }
 
     public void Delete(string id)
@@ -374,7 +376,7 @@ public sealed partial class RestAssetProvider : IAssetProvider, ISyncProvider, I
         if (IsSilo) return;
         ForgetAll();
         _cache.LoadAll(features);
-        _ = _http.PostAsJsonAsync("features/load", _cache.GetAll(), _opts);
+        SendBulk("features/load", _cache.GetAll());
     }
 
     public void AddAssetType(AssetType assetType)
