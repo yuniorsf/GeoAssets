@@ -3,6 +3,7 @@
 # suite against it, collects artifacts on failure and tears it down (down -v --remove-orphans) — unless --keep.
 #
 #   scripts/test-e2e.sh [--suite <name>] [--no-build] [--keep] [--observability] [--wait-timeout <s>]
+#   scripts/test-e2e.sh --prune-images
 #
 # Suites (--suite, default smoke):
 #   smoke       deploy/test/smoke/smoke.sh — tokens per persona, gateway, kernel, silos, web, broker (bash + curl + jq)
@@ -13,17 +14,28 @@
 #   all         smoke, then every suite of tests/e2e/suites/*.sh (and playwright when tests/e2e/package.json exists)
 # A suite runs from the repo root with the E2E_* variables below in its environment (see deploy/test/README.md).
 #
+# Images (XD01-591): built as geoassets-test/<name>:$GEOASSETS_TEST_IMAGE_TAG — by default one tag per checkout,
+# wt-<directory>-<first 10 hex of the SHA-256 of its physical path>, so two worktrees never overwrite each other's images
+# (the Compose project, ports and network stay one: one stack at a time). Set GEOASSETS_TEST_IMAGE_TAG to pin another
+# (CI pins the commit). Each image is labelled org.opencontainers.image.revision (HEAD at build time) and
+# org.geoassets.test.checkout (this checkout's path); TestResults/e2e/images.txt lists what every container ran.
+#
 # Options:
-#   --no-build        use the images already built (geoassets-test/*:local); fails if one is missing
+#   --no-build        use this checkout's images already built (geoassets-test/*:<tag>); exit 3 if one is missing —
+#                     never another checkout's or :local
 #   --keep            leave the stack running afterwards (tear it down later with the `down` command printed at the end)
 #   --observability   also start grafana/otel-lgtm (Grafana on http://localhost:18300) and export every host's OTLP to it
 #   --wait-timeout s  how long `up --wait` may take (default 900)
+#   --prune-images    remove the geoassets-test/* tags whose checkout (label org.geoassets.test.checkout) no longer
+#                     exists, and the untagged images such a label marks; never :local, an unlabelled image, an existing
+#                     checkout's tag or an image a container uses. Runs no stack and no suite.
 #
 # Exit codes:
 #   0  the suite passed
 #   1  the suite failed (artifacts in TestResults/e2e/)
 #   2  usage error (unknown option or suite)
-#   3  a prerequisite is missing: docker / docker compose unreachable, curl or jq not on the PATH
+#   3  a prerequisite is missing: docker / docker compose unreachable, curl or jq not on the PATH, or (--no-build) this
+#      checkout's images
 #   4  building an image failed
 #   5  the stack did not come up healthy (`up --wait` failed or timed out)
 #   6  the requested suite is not present yet (e.g. --suite playwright before tests/e2e exists)
@@ -41,6 +53,7 @@ build=true
 keep=false
 observability=false
 wait_timeout=900
+prune=false
 
 usage() {
   sed -n '2,/^set -euo pipefail/p' "$0" | sed -e '$d' -e 's/^# \{0,1\}//'
@@ -54,12 +67,34 @@ while [[ $# -gt 0 ]]; do
     --keep) keep=true; shift ;;
     --observability) observability=true; shift ;;
     --wait-timeout) [[ $# -ge 2 ]] || { usage >&2; exit 2; }; wait_timeout="$2"; shift 2 ;;
+    --prune-images) prune=true; shift ;;
     -h|--help) usage; exit 0 ;;
     *) echo "test-e2e: unknown option '$1'" >&2; usage >&2; exit 2 ;;
   esac
 done
 [[ "$suite" =~ ^[a-z][a-z0-9_-]*$ ]] || { echo "test-e2e: invalid suite name '$suite'" >&2; exit 2; }
 [[ "$wait_timeout" =~ ^[0-9]+$ ]] || { echo "test-e2e: --wait-timeout takes whole seconds" >&2; exit 2; }
+
+# ── Image tag (XD01-591) ────────────────────────────────────────────────────────────────────────────────────────────
+# The checkout's physical path names its images: the path, unlike HEAD, tells two worktrees on one commit apart, keeps
+# uncommitted changes out of another checkout's images, and needs no new tag (nor a rebuild) after a commit.
+checkout="$(pwd -P)"
+sha256_of() {
+  if command -v sha256sum >/dev/null 2>&1; then printf '%s' "$1" | sha256sum; else printf '%s' "$1" | shasum -a 256; fi
+}
+if [[ -z "${GEOASSETS_TEST_IMAGE_TAG:-}" ]]; then
+  slug="$(printf '%s' "${checkout##*/}" | tr '[:upper:]' '[:lower:]' | tr -c 'a-z0-9._-' '-' | cut -c1-40)"
+  GEOASSETS_TEST_IMAGE_TAG="wt-${slug}-$(sha256_of "$checkout" | cut -c1-10)"
+fi
+[[ "$GEOASSETS_TEST_IMAGE_TAG" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$ ]] \
+  || { echo "test-e2e: GEOASSETS_TEST_IMAGE_TAG '$GEOASSETS_TEST_IMAGE_TAG' is not a valid image tag" >&2; exit 2; }
+GEOASSETS_TEST_IMAGE_REVISION="${GEOASSETS_TEST_IMAGE_REVISION:-$(git rev-parse HEAD 2>/dev/null || echo unknown)}"
+# Exported for Compose and for every suite that runs `docker compose … up` itself (tests/e2e/suites/perf.sh).
+export GEOASSETS_TEST_IMAGE_TAG GEOASSETS_TEST_IMAGE_REVISION GEOASSETS_TEST_CHECKOUT="$checkout"
+images=()
+for name in tools server neutral-operator fieldservice gateway web; do images+=("geoassets-test/$name:$GEOASSETS_TEST_IMAGE_TAG"); done
+label_checkout=org.geoassets.test.checkout
+label_revision=org.opencontainers.image.revision
 
 suite_script() { echo "$repo_root/tests/e2e/suites/$1.sh"; }
 
@@ -102,6 +137,42 @@ done
 docker info >/dev/null 2>&1 || { echo "test-e2e: the Docker daemon is not reachable" >&2; exit 3; }
 docker compose version >/dev/null 2>&1 || { echo "test-e2e: 'docker compose' (v2) is not available" >&2; exit 3; }
 
+# ── --prune-images ──────────────────────────────────────────────────────────────────────────────────────────────────
+if $prune; then
+  removed=0
+  kept=0
+  while read -r ref; do
+    path="$(docker image inspect --format "{{index .Config.Labels \"$label_checkout\"}}" "$ref" 2>/dev/null || true)"
+    if [[ -z "$path" || -d "$path" ]]; then kept=$((kept + 1)); continue; fi
+    if docker image rm "$ref" >/dev/null; then
+      echo "test-e2e: removed $ref (checkout $path is gone)" >&2
+      removed=$((removed + 1))
+    else
+      echo "test-e2e: kept $ref (in use?)" >&2
+      kept=$((kept + 1))
+    fi
+  done < <(docker image ls --filter 'reference=geoassets-test/*' --format '{{.Repository}}:{{.Tag}}' | grep -v ':<none>$' || true)
+  # Untagged images that carry the label: replaced by a later build of their checkout (no tag can select them again).
+  docker image prune --force --filter "label=$label_checkout" >&2
+  echo "test-e2e: --prune-images removed $removed tag(s), kept $kept" >&2
+  exit 0
+fi
+
+# ── --no-build: this checkout's images, never another's ─────────────────────────────────────────────────────────────
+if ! $build; then
+  missing=()
+  for image in "${images[@]}"; do docker image inspect "$image" >/dev/null 2>&1 || missing+=("$image"); done
+  if [[ ${#missing[@]} -gt 0 ]]; then
+    echo "test-e2e: --no-build, but this checkout's images are missing: ${missing[*]}" >&2
+    echo "test-e2e: build them first (scripts/test-e2e.sh without --no-build), or set GEOASSETS_TEST_IMAGE_TAG to a tag that exists" >&2
+    exit 3
+  fi
+  built_from="$(docker image inspect --format "{{index .Config.Labels \"$label_revision\"}}" "${images[1]}")"
+  if [[ "$built_from" != "$GEOASSETS_TEST_IMAGE_REVISION" ]]; then
+    echo "test-e2e: warning — the images were built from ${built_from:-an unknown revision}, HEAD is $GEOASSETS_TEST_IMAGE_REVISION" >&2
+  fi
+fi
+
 compose=(docker compose -p "$project" -f "$compose_file")
 if $observability; then
   export COMPOSE_PROFILES=observability
@@ -134,6 +205,7 @@ finish() {
   if $keep; then
     echo "test-e2e: --keep — the stack is still running. Tear it down with:" >&2
     echo "  docker compose -p $project -f $compose_file down -v --remove-orphans" >&2
+    echo "test-e2e: a manual \`docker compose … up\` against it needs GEOASSETS_TEST_IMAGE_TAG=$GEOASSETS_TEST_IMAGE_TAG" >&2
   else
     local down_started
     down_started="$(now)"
@@ -149,7 +221,7 @@ trap 'status=130; exit 130' INT TERM
 
 # ── Build ───────────────────────────────────────────────────────────────────────────────────────────────────────────
 if $build; then
-  echo "test-e2e: building the images (geoassets-test/*:local)…" >&2
+  echo "test-e2e: building the images (geoassets-test/*:$GEOASSETS_TEST_IMAGE_TAG, revision $GEOASSETS_TEST_IMAGE_REVISION)…" >&2
   build_started="$(now)"
   # One image at a time: five .NET publishes at once can exhaust a laptop Docker VM's memory.
   for service in pki server neutral-operator fieldservice gateway web; do
@@ -173,6 +245,10 @@ if ! "${compose[@]}" up -d --no-build --wait --wait-timeout "$wait_timeout" > "$
 fi
 echo "boot $(( $(now) - boot_started ))s" >> "$timings"
 "${compose[@]}" ps > "$artifacts/ps-healthy.txt" 2>&1 || true
+# What each container runs: service, image, the image's revision and checkout labels (XD01-591).
+"${compose[@]}" ps -a -q | xargs docker inspect --format "{{index .Config.Labels \"com.docker.compose.service\"}} {{.Config.Image}} {{index .Config.Labels \"$label_revision\"}} {{index .Config.Labels \"$label_checkout\"}}" \
+  2>/dev/null | sort > "$artifacts/images.txt" || true
+echo "test-e2e: images geoassets-test/*:$GEOASSETS_TEST_IMAGE_TAG ($(awk '$2 ~ /^geoassets-test\// { print $3 }' "$artifacts/images.txt" | sort -u | tr '\n' ' ' | sed 's/ $//'))" >&2
 
 # The stack's CA (the IdP's TLS certificate is signed by it): for curl, Node (NODE_EXTRA_CA_CERTS) and k6.
 "${compose[@]}" cp idp:/pki/ca.crt "$artifacts/idp-ca.crt" >/dev/null 2>&1 || { status=5; echo "test-e2e: cannot read the stack CA" >&2; exit 5; }

@@ -265,10 +265,11 @@ jobs:
       - name: Run scripts/test-e2e.sh --suite all
         env:
           ENABLE_OTEL: ${{ needs.plan.outputs.otel }}
+        # The images are tagged with the checked-out commit (XD01-591; locally the default is one tag per checkout).
         run: |
           args=(--suite all)
           if [[ "$ENABLE_OTEL" == "true" ]]; then args+=(--observability); fi
-          scripts/test-e2e.sh "${args[@]}"
+          GEOASSETS_TEST_IMAGE_TAG="$(git rev-parse HEAD)" scripts/test-e2e.sh "${args[@]}"
 
       - name: Publish test results
         uses: dorny/test-reporter@v1
@@ -354,7 +355,7 @@ jobs:
 
       - name: Run scripts/test-perf.sh
         if: steps.probe.outputs.present == 'true'
-        run: bash scripts/test-perf.sh
+        run: GEOASSETS_TEST_IMAGE_TAG="$(git rev-parse HEAD)" bash scripts/test-perf.sh
 
       - name: Upload the k6 summaries
         uses: actions/upload-artifact@v4

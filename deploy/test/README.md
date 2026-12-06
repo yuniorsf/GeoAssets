@@ -21,7 +21,7 @@ rendered to SQL inside an image.
 - Its own project name (`name: geoassets-test`), network (`geoassets-test_default`, subnet `10.231.53.0/24`, override
   with `E2E_SUBNET`) and volume (`geoassets-test_pki`, the throwaway CA). Postgres keeps its data on **tmpfs**; no
   service names a dev container, volume (`server_geoassets-postgres-data`) or network. `down -v --remove-orphans` leaves
-  nothing behind but the images (`geoassets-test/*:local`).
+  nothing behind but the images (`geoassets-test/*:<tag>`, see [Images](#images)).
 - Every published port is bound to `127.0.0.1`:
 
 | Port | Service |
@@ -36,23 +36,48 @@ rendered to SQL inside an image.
 - `deploy/test/` and the compose file are in `.dockerignore`: the scripts, seed data and IdP configuration are
   bind-mounted, so editing them never rebuilds an image.
 
+## Images
+
+Each checkout builds its own images (XD01-591): `geoassets-test/<name>:${GEOASSETS_TEST_IMAGE_TAG:-local}`, and
+`scripts/test-e2e.sh` sets the tag to `wt-<directory>-<10 hex of the SHA-256 of the checkout's physical path>` unless
+`GEOASSETS_TEST_IMAGE_TAG` is already set (CI sets the commit). The path, not HEAD: two worktrees on one commit still
+differ, a checkout's uncommitted changes never reach another's images, and a commit needs no rebuild. So one worktree's
+build never replaces the images another worktree is about to run; `--no-build` uses only this checkout's tag and stops
+with exit 3 when one is missing (never falls back to another tag). The stack itself stays one at a time (project
+`geoassets-test`, fixed ports). Plain `docker compose -f deploy/docker-compose.test.yaml build` still builds `:local`.
+
+Every built image carries `org.opencontainers.image.revision` (HEAD when it was built) and `org.geoassets.test.checkout`
+(the checkout's path); `TestResults/e2e/images.txt` lists each container's service, image and those two labels, and
+`--no-build` warns when the images' revision is not HEAD:
+
+```bash
+docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' geoassets-test/server:<tag>
+scripts/test-e2e.sh --prune-images   # removes the tags (and labelled untagged images) of checkouts that no longer exist
+docker image ls --filter 'reference=geoassets-test/*' --filter 'label=org.geoassets.test.checkout=<path>'   # one checkout's
+```
+
+`--prune-images` removes a tag only when the directory its label names is gone, plus untagged images with the label
+(superseded by a rebuild of their checkout); never `:local`, an unlabelled image, the tag of a checkout that exists, or an
+image a container uses. A suite or person that runs `docker compose … up` against a kept stack exports the same
+`GEOASSETS_TEST_IMAGE_TAG` (`scripts/test-e2e.sh` exports it to every suite; `--keep` prints it).
+
 ## Services
 
 | Service | Image | Memory limit | Notes |
 |---|---|---|---|
-| `pki` (one-shot) | `geoassets-test/tools:local` | — | writes the CA and the IdP certificate to the `pki` volume (`pki/generate.sh`) |
+| `pki` (one-shot) | `geoassets-test/tools:<tag>` | — | writes the CA and the IdP certificate to the `pki` volume (`pki/generate.sh`) |
 | `postgres` | `postgis/postgis:16-3.5@sha256:94146ac3…` (deploy/server's) | 1 GiB | tmpfs; `fsync=off`; amd64 only (emulated on Apple Silicon) |
-| `migrate`, `seed` (one-shot) | `geoassets-test/tools:local` (`tools.Dockerfile`) | — | `db/bootstrap.sh migrate|seed`, before any host starts |
+| `migrate`, `seed` (one-shot) | `geoassets-test/tools:<tag>` (`tools.Dockerfile`) | — | `db/bootstrap.sh migrate|seed`, before any host starts |
 | `redpanda` | `redpandadata/redpanda:v26.3.1@sha256:260532f7…` | 1 GiB | `--mode=dev-container --smp=1 --memory=512M --overprovisioned` |
 | `topics` (one-shot) | same | — | creates `geoassets.workflow` (3 partitions) and its dead-letter topic `geoassets.workflow.dlq` (XD01-541), with the same partitions and retention (XD01-585) |
 | `oidc` | `ghcr.io/soluto/oidc-server-mock:0.12.1@sha256:5f835348…` (linux/amd64) | 384 MiB | the arm64 image of 0.10.1–0.12.1 segfaults at startup, so it runs emulated on Apple Silicon |
 | `idp` | `nginxinc/nginx-unprivileged:1.31.7-alpine` (the web image's base) | 64 MiB | TLS front with the Entra CIAM paths (`idp/nginx.conf`) |
-| `server` | `geoassets-test/server:local` (`apps/GeoAssets.Server/Dockerfile`, `INCLUDE_GDAL_PLUGIN=false`) | 1 GiB | the shared kernel, database `geoassets` |
+| `server` | `geoassets-test/server:<tag>` (`apps/GeoAssets.Server/Dockerfile`, `INCLUDE_GDAL_PLUGIN=false`) | 1 GiB | the shared kernel, database `geoassets` |
 | `server-cemar`, `server-coelba` | same image | 768 MiB each | silos `cemar.local` / `coelba.local`, databases `geoassets_cemar` / `geoassets_coelba` |
-| `neutral-operator` | `geoassets-test/neutral-operator:local` | 768 MiB | database `geoassets_neutral_operator`; healthy = `/readyz` (registered with the kernel) |
-| `fieldservice` | `geoassets-test/fieldservice:local` | 768 MiB | database `geoassets_field_service` |
-| `gateway` | `geoassets-test/gateway:local` | 384 MiB | silo routes for both domains, CORS for `http://localhost:18081` |
-| `web` | `geoassets-test/web:local` | 64 MiB | nginx; settings rendered for the test IdP |
+| `neutral-operator` | `geoassets-test/neutral-operator:<tag>` | 768 MiB | database `geoassets_neutral_operator`; healthy = `/readyz` (registered with the kernel) |
+| `fieldservice` | `geoassets-test/fieldservice:<tag>` | 768 MiB | database `geoassets_field_service` |
+| `gateway` | `geoassets-test/gateway:<tag>` | 384 MiB | silo routes for both domains, CORS for `http://localhost:18081` |
+| `web` | `geoassets-test/web:<tag>` | 64 MiB | nginx; settings rendered for the test IdP |
 | `otel-lgtm` (profile `observability`) | `grafana/otel-lgtm:0.41.2@sha256:79dbbe04…` | 1.5 GiB | every host's `Observability__ExportEnabled=true` → `otel-lgtm:4317` |
 
 The silos follow `deploy/distributor-silo`: `GeoAssets:Tenancy:OrganizationFromMembership=true`,
