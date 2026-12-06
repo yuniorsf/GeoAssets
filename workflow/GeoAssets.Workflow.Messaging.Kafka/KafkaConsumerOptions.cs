@@ -33,9 +33,10 @@ public sealed class KafkaConsumerOptions
     public Dictionary<string, string> AdditionalConfig { get; init; } = new(StringComparer.Ordinal);
 
     /// <summary>
-    /// The message types this consumer handles (ordinal, XD01-383); empty — the default — handles every type. A message of
-    /// another type on the topic is skipped (its offset committed, nothing handled), so several consumers can share one
-    /// topic, each in its own group.
+    /// The message types this consumer handles (ordinal, XD01-383); empty — the default — handles the one type its payload is
+    /// published under (<c>IntegrationEventPayloadTypes</c>, XD01-611; a payload published under several types, or none, must
+    /// name them here). A message of another type on the topic is skipped (its offset committed, nothing handled), so several
+    /// consumers can share one topic, each in its own group.
     /// </summary>
     public IList<string> MessageTypes { get; } = [];
 

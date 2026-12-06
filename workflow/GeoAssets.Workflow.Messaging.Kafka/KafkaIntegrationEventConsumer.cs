@@ -5,6 +5,7 @@ using System.Text;
 using Confluent.Kafka;
 using GeoAssets.Core.Messaging;
 using GeoAssets.Infrastructure.Observability;
+using GeoAssets.Workflow.Notifications;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -24,6 +25,13 @@ namespace GeoAssets.Workflow.Messaging.Kafka;
 /// committed: a partition's offset is never committed past a message that was neither handled nor dead-lettered. A poison
 /// message — one without a valid <c>messageId</c> or <c>schemaVersion</c> header — is logged and committed past, as is a
 /// message of a type the consumer doesn't handle, of another catalog, or already in the inbox.
+/// </para>
+/// <para>
+/// The types it handles are <see cref="KafkaConsumerOptions.MessageTypes"/>, else — the options name none — the one message
+/// type <typeparamref name="TEvent"/> is published under (<see cref="IntegrationEventPayloadTypes"/>, XD01-611): a consumer
+/// never decodes another type's message on a shared topic as its own payload. A payload published under several types, or
+/// under none this consumer knows, with no <see cref="KafkaConsumerOptions.MessageTypes"/> fails the consumer's construction
+/// (the host's startup).
 /// </para>
 /// </summary>
 public sealed partial class KafkaIntegrationEventConsumer<TEvent> : BackgroundService
@@ -59,6 +67,7 @@ public sealed partial class KafkaIntegrationEventConsumer<TEvent> : BackgroundSe
     private readonly IIntegrationMessageSerializer _serializer;
     private readonly TimeProvider _timeProvider;
     private readonly KafkaConsumerOptions _options;
+    private readonly IReadOnlyList<string> _messageTypes;
     private readonly GeoAssetsActivitySource _tracer;
     private readonly KafkaConsumerMetrics _metrics;
     private readonly ILogger<KafkaIntegrationEventConsumer<TEvent>> _logger;
@@ -84,6 +93,7 @@ public sealed partial class KafkaIntegrationEventConsumer<TEvent> : BackgroundSe
         _serializer = serializer;
         _timeProvider = timeProvider;
         _options = options.Value ?? throw new InvalidOperationException("KafkaConsumerOptions value cannot be null.");
+        _messageTypes = ResolveMessageTypes(_options);
         _tracer = tracer;
         _metrics = new KafkaConsumerMetrics(meterFactory);
         _logger = logger;
@@ -94,8 +104,8 @@ public sealed partial class KafkaIntegrationEventConsumer<TEvent> : BackgroundSe
         ArgumentNullException.ThrowIfNull(envelope);
         ct.ThrowIfCancellationRequested();
 
-        // A message of a type this consumer does not handle is skipped before any span or inbox read (XD01-383).
-        if (_options.MessageTypes.Count > 0 && !_options.MessageTypes.Contains(envelope.MessageType, StringComparer.Ordinal))
+        // A message of a type this consumer does not handle is skipped before any span or inbox read (XD01-383, XD01-611).
+        if (!_messageTypes.Contains(envelope.MessageType, StringComparer.Ordinal))
         {
             return false;
         }
@@ -135,6 +145,24 @@ public sealed partial class KafkaIntegrationEventConsumer<TEvent> : BackgroundSe
             GeoAssetsActivitySource.RecordException(activity, ex);
             throw;
         }
+    }
+
+    /// <summary>The message types this consumer handles (ordinal); every other type is skipped and committed past.</summary>
+    public IReadOnlyList<string> MessageTypes => _messageTypes;
+
+    private static IReadOnlyList<string> ResolveMessageTypes(KafkaConsumerOptions options)
+    {
+        if (options.MessageTypes.Count > 0) return [.. options.MessageTypes];
+
+        var published = IntegrationEventPayloadTypes.MessageTypesOf(typeof(TEvent));
+        if (published.Count == 1) return published;
+
+        throw new InvalidOperationException(
+            $"The Kafka consumer '{options.ConsumerName}' of '{typeof(TEvent).Name}' names no message types, and " +
+            (published.Count == 0
+                ? $"'{typeof(TEvent).Name}' is published under no known message type"
+                : $"'{typeof(TEvent).Name}' is published under several ({string.Join(", ", published)})") +
+            $": set {nameof(KafkaConsumerOptions)}.{nameof(KafkaConsumerOptions.MessageTypes)} to the types it reads.");
     }
 
     internal static IntegrationEnvelope ExtractEnvelope(
