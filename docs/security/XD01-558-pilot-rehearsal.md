@@ -26,7 +26,7 @@ fails on COELBA's own members' reads. Seven tickets block XD01-217: XD01-599, 60
 | # | Finding | Ticket | Blocks XD01-217 |
 |---|---|---|---|
 | F1 | An ISP cannot create an order on COELBA's poles | XD01-599 (Done: by design) | no |
-| F2 | No built-in role creates or approves pole work without `features:edit` | XD01-600 | yes |
+| F2 | No built-in role creates or approves pole work without `features:edit` | XD01-600 (Done: `OrderSupervisor`) | no |
 | F3 | Row-level security hides shared rows and grant reads under a non-owner role | XD01-601 | yes |
 | F4 | NeutralOperator.Server mirrors no organization grants: COELBA can't see or approve an ISP's attachment request | XD01-603 | yes |
 | F5 | An ISP's order list failed on a stale Web image | XD01-602 (Done: tests only) | no |
@@ -49,7 +49,9 @@ fails on COELBA's own members' reads. Seven tickets block XD01-217: XD01-599, 60
   back to a built-in role at every start, so the role can't be trimmed in a database either. XD01-217's invariant
   "COELBA users get no `features:edit`" therefore cannot hold with today's roles. In this rehearsal COELBA's approver
   holds `Administrator`. The occupancy write-back does not use the approver's permissions (the silo applies the batch as
-  its owning organization), so gate 1 itself is not affected. XD01-600.
+  its owning organization), so gate 1 itself is not affected. XD01-600: the built-in role `OrderSupervisor` creates,
+  dispatches and approves orders as `Supervisor` does, without `features:edit`/`features:delete`; COELBA's approvers get
+  it through Role Sync.
 - **F3 — Row-level security does not serve the shared rows or the XD01-497 grant reads under a non-owner role.** Every
   local host connects as `postgres`, a superuser, so RLS does not apply here and only the application's filters isolate
   organizations — as `deploy/server/README.md` already says. Production is meant to connect as a role that neither owns

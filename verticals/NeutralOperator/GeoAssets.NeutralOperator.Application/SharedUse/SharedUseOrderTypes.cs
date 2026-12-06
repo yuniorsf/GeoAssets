@@ -52,6 +52,8 @@ public static class SharedUseOrderTypes
         [
             new(PolicyKind.Role, "Supervisor"),
             new(PolicyKind.Role, "Administrator"),
+            // XD01-600: a distributor's approvers order and approve pole work without editing features.
+            new(PolicyKind.Role, "OrderSupervisor"),
         ],
         InitialStateKey = ServiceOrderStatus.Draft,
         // XD01-333: a pole-work order is never dispatched to anyone — its fan-out creates notices,
@@ -81,6 +83,8 @@ public static class SharedUseOrderTypes
         [
             new(PolicyKind.Role, "Supervisor"),
             new(PolicyKind.Role, "Administrator"),
+            // XD01-600: a distributor's approvers order and approve pole work without editing features.
+            new(PolicyKind.Role, "OrderSupervisor"),
         ],
         // A notice exists only once dispatched to its occupant, so it starts where a dispatch leaves an order.
         InitialStateKey = ServiceOrderStatus.Pending,

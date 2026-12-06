@@ -5,9 +5,13 @@ using FluentAssertions;
 using GeoAssets.Core.Models;
 using GeoAssets.Core.Models.Geometry;
 using GeoAssets.Core.Services;
+using GeoAssets.Identity;
+using GeoAssets.Identity.Authorization.EFCore;
 using GeoAssets.Identity.Authorization.Models;
 using GeoAssets.Server.Tests.FeatureImport;
 using GeoAssets.Server.Tests.MembershipOrganization;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
 using Xunit;
 
 namespace GeoAssets.Server.Tests.SiloWrites;
@@ -239,6 +243,35 @@ public sealed class SiloFeatureWritesEndpointTests
 
         created.StatusCode.Should().Be(HttpStatusCode.Created, await created.Content.ReadAsStringAsync());
         (await FeatureImportDatabase.FindEntityAsync(host.ConnectionString, id))!.OrganizationId.Should().Be(Silo);
+    }
+
+    // XD01-600: a distributor's approver (the seeded OrderSupervisor role) orders and approves pole work, and never writes a
+    // silo feature directly — its permissions are the role's as the identity seeder writes them.
+    [Fact]
+    public async Task Member_WithTheOrderSupervisorsPermissions_IsRefusedEveryWrite()
+    {
+        var host = await SiloWritesHost.GetAsync();
+        var id = await SeedAsync(host);
+        var approver = Member([.. await OrderSupervisorPermissionsAsync()]);
+
+        await ShouldRefuseEveryWriteAsync(host, approver, id);
+    }
+
+    private static async Task<List<string>> OrderSupervisorPermissionsAsync()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        await using var db = new GeoIdentityDbContext(
+            new DbContextOptionsBuilder<GeoIdentityDbContext>().UseSqlite(connection).Options);
+        await db.Database.EnsureCreatedAsync();
+        await GeoIdentitySeeder.SeedAsync(db, TimeProvider.System);
+
+        var codes = await db.RolePermissions
+            .Where(rp => rp.RoleId == GeoIdentitySeeder.OrderSupervisorRoleId)
+            .Join(db.Permissions, rp => rp.PermissionId, p => p.Id, (rp, p) => p.Code)
+            .ToListAsync();
+        codes.Should().Contain("serviceorders:create").And.NotContain([Edit, Delete]);
+        return codes;
     }
 
     [Fact]

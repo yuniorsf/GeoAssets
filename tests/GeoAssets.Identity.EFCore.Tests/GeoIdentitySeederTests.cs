@@ -30,7 +30,7 @@ public class GeoIdentitySeederTests
 
         (await db.Organizations.CountAsync()).Should().Be(1);
         (await db.Permissions.CountAsync()).Should().Be(31);
-        (await db.Roles.CountAsync()).Should().Be(4);
+        (await db.Roles.CountAsync()).Should().Be(5);
         (await db.Policies.CountAsync()).Should().Be(5);
     }
 
@@ -99,7 +99,7 @@ public class GeoIdentitySeederTests
 
         (await db.Organizations.CountAsync()).Should().Be(1);
         (await db.Permissions.CountAsync()).Should().Be(31);
-        (await db.Roles.CountAsync()).Should().Be(4);
+        (await db.Roles.CountAsync()).Should().Be(5);
         (await db.Policies.CountAsync()).Should().Be(5);
         (await db.RolePermissions.CountAsync(rp => rp.RoleId == GeoIdentitySeeder.AdminRoleId))
             .Should().Be(30);
@@ -257,6 +257,51 @@ public class GeoIdentitySeederTests
         ]);
         supervisorCodes.Should().NotContain("projects:delete");
     }
+
+    // ── XD01-600: OrderSupervisor — a Supervisor's orders without editing features ──
+
+    [Fact]
+    public async Task SeedAsync_OrderSupervisorRole_HasTheOrderPermissions_AndNoFeatureEditOrDelete()
+    {
+        using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        using var db = NewContext(connection);
+        await db.Database.EnsureCreatedAsync();
+
+        await GeoIdentitySeeder.SeedAsync(db, new FakeTimeProvider());
+
+        var role = await db.Roles.SingleAsync(r => r.Id == GeoIdentitySeeder.OrderSupervisorRoleId);
+        role.Name.Should().Be("OrderSupervisor");
+        role.IsBuiltIn.Should().BeTrue();
+        (await CodesOfAsync(db, GeoIdentitySeeder.OrderSupervisorRoleId)).Should().BeEquivalentTo([
+            "serviceorders:create", "serviceorders:read", "serviceorders:assign",
+            "serviceorders:complete", "serviceorders:cancel",
+            "features:read", "reports:export", "projects:read",
+        ]);
+    }
+
+    [Fact]
+    public async Task SeedAsync_RunAgain_NeverAddsFeatureEditOrDeleteToTheOrderSupervisor()
+    {
+        // The seeder backfills every listed permission a built-in role misses at each start (XD01-90): this proves
+        // features:edit/delete are not among them, however often it runs.
+        using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        using var db = NewContext(connection);
+        await db.Database.EnsureCreatedAsync();
+
+        await GeoIdentitySeeder.SeedAsync(db, new FakeTimeProvider());
+        await GeoIdentitySeeder.SeedAsync(db, new FakeTimeProvider());
+
+        (await CodesOfAsync(db, GeoIdentitySeeder.OrderSupervisorRoleId))
+            .Should().NotContain(["features:edit", "features:delete"]);
+    }
+
+    private static Task<List<string>> CodesOfAsync(GeoIdentityDbContext db, Guid roleId) =>
+        db.RolePermissions
+            .Where(rp => rp.RoleId == roleId)
+            .Join(db.Permissions, rp => rp.PermissionId, p => p.Id, (rp, p) => p.Code)
+            .ToListAsync();
 
     [Fact]
     public async Task SeedAsync_TechnicianAndReadOnlyRoles_HaveOnlyProjectsRead()
