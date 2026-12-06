@@ -1,0 +1,125 @@
+# XD01-585 — unit tests of kafka-dead-letter-alerts.yaml (promtool test rules; README.md "Alerts"):
+#   docker run --rm -v "$PWD/deploy/otel/alerts:/a:ro" --entrypoint promtool prom/prometheus:v3.16.0 \
+#     test rules /a/tests/kafka-dead-letter-alerts.test.yaml
+# A counter's series appears with its first increment, so its first sample is already 1: each rule fires on it, fires on a
+# later rise of a series that already existed, falls silent once the window has passed, and never on the other outcome.
+rule_files:
+  - ../kafka-dead-letter-alerts.yaml
+
+evaluation_interval: 30s
+
+tests:
+  # A silo's first dead letter: the series appears at 2m30s with 1. It fires at once, per host, topic and group (not per
+  # exception type), for the 15 minutes after, then stays silent while nothing more is dead-lettered. The failed-publish
+  # rule stays silent.
+  - interval: 30s
+    input_series:
+      - series: 'geoassets_messaging_kafka_dead_letters_total{job="geoassets-server-coelba", outcome="published", messaging_destination_name="geoassets.workflow", messaging_consumer_group_name="geoassets-silo-coelba.AssetMutationApply", error_type="System.InvalidOperationException"}'
+        values: '_x5 1x60'
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: GeoAssetsKafkaMessageDeadLettered
+        exp_alerts: []
+      - eval_time: 3m
+        alertname: GeoAssetsKafkaMessageDeadLettered
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: geoassets-server-coelba
+              messaging_destination_name: geoassets.workflow
+              messaging_consumer_group_name: geoassets-silo-coelba.AssetMutationApply
+            exp_annotations:
+              summary: "Kafka messages of geoassets.workflow were dead-lettered by geoassets-silo-coelba.AssetMutationApply"
+              description: "1 message(s) of topic geoassets.workflow failed every delivery to consumer group geoassets-silo-coelba.AssetMutationApply (geoassets-server-coelba) in the last 15 minutes and were published to its dead-letter topic; what they asked for (a batch applied, targets released, an approval answered) did not happen. The host's KafkaMessageDeadLettered error log names each message; the dead letter's dlq-* headers name its origin and exception. Fix the cause, then produce the message again on the topic — see deploy/broker/README.md \"Kafka dead-letter topic\"."
+      - eval_time: 3m
+        alertname: GeoAssetsKafkaDeadLetterPublishFailed
+        exp_alerts: []
+      - eval_time: 17m
+        alertname: GeoAssetsKafkaMessageDeadLettered
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: geoassets-server-coelba
+              messaging_destination_name: geoassets.workflow
+              messaging_consumer_group_name: geoassets-silo-coelba.AssetMutationApply
+            exp_annotations:
+              summary: "Kafka messages of geoassets.workflow were dead-lettered by geoassets-silo-coelba.AssetMutationApply"
+              description: "1 message(s) of topic geoassets.workflow failed every delivery to consumer group geoassets-silo-coelba.AssetMutationApply (geoassets-server-coelba) in the last 15 minutes and were published to its dead-letter topic; what they asked for (a batch applied, targets released, an approval answered) did not happen. The host's KafkaMessageDeadLettered error log names each message; the dead letter's dlq-* headers name its origin and exception. Fix the cause, then produce the message again on the topic — see deploy/broker/README.md \"Kafka dead-letter topic\"."
+      - eval_time: 19m
+        alertname: GeoAssetsKafkaMessageDeadLettered
+        exp_alerts: []
+
+  # Series that already existed: a rise fires through increase(), summed over exception types; a flat series never fires.
+  - interval: 30s
+    input_series:
+      - series: 'geoassets_messaging_kafka_dead_letters_total{job="geoassets-server", outcome="published", messaging_destination_name="geoassets.workflow", messaging_consumer_group_name="geoassets-test-kernel.AssetMutationApply", error_type="System.FormatException"}'
+        values: '1x40 2x30'
+      - series: 'geoassets_messaging_kafka_dead_letters_total{job="geoassets-server", outcome="published", messaging_destination_name="geoassets.workflow", messaging_consumer_group_name="geoassets-test-kernel.AssetMutationApply", error_type="System.TimeoutException"}'
+        values: '3x70'
+      - series: 'geoassets_messaging_kafka_dead_letters_total{job="geoassets-neutral-operator", outcome="published", messaging_destination_name="geoassets.workflow", messaging_consumer_group_name="geoassets-neutral-operator.OccupancyApplySagaRejected", error_type="System.InvalidOperationException"}'
+        values: '4x70'
+    alert_rule_test:
+      - eval_time: 19m
+        alertname: GeoAssetsKafkaMessageDeadLettered
+        exp_alerts: []
+      - eval_time: 21m
+        alertname: GeoAssetsKafkaMessageDeadLettered
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: geoassets-server
+              messaging_destination_name: geoassets.workflow
+              messaging_consumer_group_name: geoassets-test-kernel.AssetMutationApply
+            exp_annotations:
+              summary: "Kafka messages of geoassets.workflow were dead-lettered by geoassets-test-kernel.AssetMutationApply"
+              description: "1.034 message(s) of topic geoassets.workflow failed every delivery to consumer group geoassets-test-kernel.AssetMutationApply (geoassets-server) in the last 15 minutes and were published to its dead-letter topic; what they asked for (a batch applied, targets released, an approval answered) did not happen. The host's KafkaMessageDeadLettered error log names each message; the dead letter's dlq-* headers name its origin and exception. Fix the cause, then produce the message again on the topic — see deploy/broker/README.md \"Kafka dead-letter topic\"."
+
+  # A failed dead-letter publish (the topic missing): the first one fires critical at once, and keeps firing while the
+  # consumer keeps failing to publish it (the message is retried on its backoff); the published rule stays silent. Once
+  # the topic exists the message is published: the failed rule falls silent after its window, the published one fires.
+  - interval: 30s
+    input_series:
+      - series: 'geoassets_messaging_kafka_dead_letters_total{job="geoassets-server", outcome="failed", messaging_destination_name="geoassets.workflow", messaging_consumer_group_name="geoassets-test-kernel", error_type="System.InvalidOperationException"}'
+        values: '_x2 1+1x20 21x60'
+      - series: 'geoassets_messaging_kafka_dead_letters_total{job="geoassets-server", outcome="published", messaging_destination_name="geoassets.workflow", messaging_consumer_group_name="geoassets-test-kernel", error_type="System.InvalidOperationException"}'
+        values: '_x23 1x60'
+    alert_rule_test:
+      - eval_time: 1m30s
+        alertname: GeoAssetsKafkaDeadLetterPublishFailed
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              job: geoassets-server
+              messaging_destination_name: geoassets.workflow
+              messaging_consumer_group_name: geoassets-test-kernel
+            exp_annotations:
+              summary: "geoassets-test-kernel cannot dead-letter a message of geoassets.workflow: its partition is stalled"
+              description: "1.5 dead-letter publish(es) of consumer group geoassets-test-kernel (geoassets-server) on topic geoassets.workflow failed in the last 15 minutes. The failed message stays uncommitted and is retried, and every later message of its partition waits behind it. Usually the dead-letter topic does not exist or the host's principal may not write to it: create geoassets.workflow.dlq (or WorkflowKafkaConsumer:DeadLetterTopicName) with the topic's partitions and retention and grant the host Write on it — deploy/broker/README.md \"Kafka dead-letter topic\". The host's KafkaDeadLetterFailed error log names the topic and the producer's error."
+      - eval_time: 1m30s
+        alertname: GeoAssetsKafkaMessageDeadLettered
+        exp_alerts: []
+      - eval_time: 10m
+        alertname: GeoAssetsKafkaDeadLetterPublishFailed
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              job: geoassets-server
+              messaging_destination_name: geoassets.workflow
+              messaging_consumer_group_name: geoassets-test-kernel
+            exp_annotations:
+              summary: "geoassets-test-kernel cannot dead-letter a message of geoassets.workflow: its partition is stalled"
+              description: "18.5 dead-letter publish(es) of consumer group geoassets-test-kernel (geoassets-server) on topic geoassets.workflow failed in the last 15 minutes. The failed message stays uncommitted and is retried, and every later message of its partition waits behind it. Usually the dead-letter topic does not exist or the host's principal may not write to it: create geoassets.workflow.dlq (or WorkflowKafkaConsumer:DeadLetterTopicName) with the topic's partitions and retention and grant the host Write on it — deploy/broker/README.md \"Kafka dead-letter topic\". The host's KafkaDeadLetterFailed error log names the topic and the producer's error."
+      - eval_time: 12m
+        alertname: GeoAssetsKafkaMessageDeadLettered
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: geoassets-server
+              messaging_destination_name: geoassets.workflow
+              messaging_consumer_group_name: geoassets-test-kernel
+            exp_annotations:
+              summary: "Kafka messages of geoassets.workflow were dead-lettered by geoassets-test-kernel"
+              description: "1 message(s) of topic geoassets.workflow failed every delivery to consumer group geoassets-test-kernel (geoassets-server) in the last 15 minutes and were published to its dead-letter topic; what they asked for (a batch applied, targets released, an approval answered) did not happen. The host's KafkaMessageDeadLettered error log names each message; the dead letter's dlq-* headers name its origin and exception. Fix the cause, then produce the message again on the topic — see deploy/broker/README.md \"Kafka dead-letter topic\"."
+      - eval_time: 28m
+        alertname: GeoAssetsKafkaDeadLetterPublishFailed
+        exp_alerts: []

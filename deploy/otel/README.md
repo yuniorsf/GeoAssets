@@ -197,8 +197,9 @@ Rule files in [`alerts/`](alerts), Prometheus format, loaded as they are (Compos
 |---|---|
 | [`saga-apply-alerts.yaml`](alerts/saga-apply-alerts.yaml) (XD01-383) | `GeoAssetsSagaApplyTimedOut`, `GeoAssetsSagaApplyStalled`, `GeoAssetsSagaAppliedAfterRevert`, `GeoAssetsSagaCompensationConflict` |
 | [`platform-alerts.yaml`](alerts/platform-alerts.yaml) (XD01-555) | `GeoAssetsGateway5xxRate` (> 5 % of the gateway's answers 5xx over 5 min, at least 10, for 5 min), `GeoAssetsHostNotReady` (a readiness probe without a 2xx for 5 min: `/readyz` of the vertical hosts, `/healthz` of the kernel, silos and gateway), `GeoAssetsPostgresStorageHigh` (a server's databases above 80 % of its planned storage for 15 min) and the recording rules `geoassets:postgres_storage_capacity_bytes` — the pilot's Flexible Server sizes from `deploy/terraform/azure/production` (shared 128 GiB, COELBA 256 GiB) |
+| [`kafka-dead-letter-alerts.yaml`](alerts/kafka-dead-letter-alerts.yaml) (XD01-585) | `GeoAssetsKafkaMessageDeadLettered` (warning: a Kafka consumer published a message to the dead-letter topic), `GeoAssetsKafkaDeadLetterPublishFailed` (critical: it could not, so the message's partition is stalled — usually the `.dlq` topic missing, `deploy/broker/README.md` "Kafka dead-letter topic"), per host, topic and consumer group |
 
-Check them: `docker run --rm -v "$PWD/deploy/otel/alerts:/a:ro" --entrypoint promtool prom/prometheus:v3.16.0 check rules /a/platform-alerts.yaml /a/saga-apply-alerts.yaml`.
+Check them: `docker run --rm -v "$PWD/deploy/otel/alerts:/a:ro" --entrypoint promtool prom/prometheus:v3.16.0 check rules /a/platform-alerts.yaml /a/saga-apply-alerts.yaml /a/kafka-dead-letter-alerts.yaml`.
 
 **A counter's first occurrence (XD01-604).** An OpenTelemetry counter's series is created by its first increment, so
 Prometheus' first sample is already `1` and `increase()` alone never sees it: the rehearsal's first saga timeout never
@@ -228,8 +229,9 @@ Unset, the receivers keep inert defaults and every notification fails (logged, `
 names the receiver; `amtool alert add` posts a test alert.
 
 Unit tests of the rules: `docker run --rm -v "$PWD/deploy/otel/alerts:/a:ro" --entrypoint promtool
-prom/prometheus:v3.16.0 test rules /a/tests/platform-alerts.test.yaml /a/tests/saga-apply-alerts.test.yaml`
-(`saga-apply-alerts.test.yaml`: each counter rule fires on a series whose first sample is `1`, XD01-604).
+prom/prometheus:v3.16.0 test rules /a/tests/platform-alerts.test.yaml /a/tests/saga-apply-alerts.test.yaml
+/a/tests/kafka-dead-letter-alerts.test.yaml` (`saga-apply-alerts.test.yaml` and `kafka-dead-letter-alerts.test.yaml`: each
+counter rule fires on a series whose first sample is `1`, XD01-604).
 
 **Proof (Compose, 2026-12-04 18:44–18:52 BRT — after 18:00, so outside business hours: the forced alert took the
 `environment="local"` route).** `GeoAssetsGateway5xxRate` was forced with one request a second to

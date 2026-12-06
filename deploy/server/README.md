@@ -95,6 +95,11 @@ order's targets on `OrderStateChangedV1`. Start the broker before this file when
 `WORKFLOW_OUTBOX_TRANSPORT=None` in `.env`. With `None` the outbox keeps what it stages, and approvals of kernel orders
 time out.
 
+Where the kernel's broker is Kafka instead (`Workflow:Outbox:Transport=Kafka` with the `WorkflowKafka*` settings, e.g. the
+Helm chart's `broker.transport: Kafka`; this file ships none), create `geoassets.workflow.dlq` next to
+`geoassets.workflow`, with its partitions and retention: the kernel's consumers dead-letter a message that keeps failing
+there, and no host creates it (XD01-585, `deploy/broker/README.md` "Kafka dead-letter topic").
+
 ## NeutralOperator: NeutralOperator.Server or the kernel (XD01-551)
 
 By default the vertical runs in `GeoAssets.NeutralOperator.Server` (`deploy/neutral-operator`): the kernel hosts no module

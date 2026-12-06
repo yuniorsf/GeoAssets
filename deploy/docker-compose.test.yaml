@@ -141,8 +141,9 @@ services:
     # The shared workflow topic, with 3 partitions so that the per-host consumer groups (kernel, each silo,
     # NeutralOperator) are exercised as in production (CLAUDE.md: a shared group would split the partitions).
     image: docker.redpanda.com/redpandadata/redpanda:v26.3.1@sha256:260532f70fd840bf2159106bd4ef900f199c1f5ca2a23cb362642320513b90f5
-    # And its dead-letter topic (XD01-541), which the consumers never create.
-    entrypoint: ["bash", "-c", "(rpk topic describe geoassets.workflow -X brokers=redpanda:9092 >/dev/null 2>&1 || rpk topic create geoassets.workflow --partitions 3 -X brokers=redpanda:9092) && (rpk topic describe geoassets.workflow.dlq -X brokers=redpanda:9092 >/dev/null 2>&1 || rpk topic create geoassets.workflow.dlq -X brokers=redpanda:9092)"]
+    # And its dead-letter topic (XD01-541), which the consumers never create, with the same partitions and retention
+    # (the broker's default) as the topic (XD01-585).
+    entrypoint: ["bash", "-c", "(rpk topic describe geoassets.workflow -X brokers=redpanda:9092 >/dev/null 2>&1 || rpk topic create geoassets.workflow --partitions 3 -X brokers=redpanda:9092) && (rpk topic describe geoassets.workflow.dlq -X brokers=redpanda:9092 >/dev/null 2>&1 || rpk topic create geoassets.workflow.dlq --partitions 3 -X brokers=redpanda:9092)"]
     depends_on:
       redpanda:
         condition: service_healthy

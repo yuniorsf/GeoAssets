@@ -81,3 +81,50 @@ which is lighter locally: `apache/kafka-native`, about 300 MB, no SQL Server. Ka
 host needs consumer groups of its own (`WorkflowKafkaConsumer__GroupId`; a silo's default is `geoassets-silo-<company>`).
 `deploy/distributor-silo/README.md` ("Occupancy write-back from NeutralOperator orders") shows the settings. No Kafka
 service is shipped here: the live Kafka suites of XD01-527 use Testcontainers.
+
+### Kafka dead-letter topic
+
+A message whose handler keeps throwing is redelivered from its offset and, after `WorkflowKafkaConsumer__MaxDeliveryAttempts`
+(5), published to the **dead-letter topic** — `<topic>.dlq`, i.e. `geoassets.workflow.dlq`, unless
+`WorkflowKafkaConsumer__DeadLetterTopicName` names another — with its key, payload and headers plus `dlq-*` headers
+(`dlq-original-topic`, `-partition`, `-offset`, `dlq-consumer-group`, `dlq-consumer-name`, `dlq-attempts`,
+`dlq-exception-type`, `-message`, `dlq-failed-at`), and only then committed (XD01-541). **No host creates a topic**, this
+one included. While it is missing, each dead-letter publish waits up to 30 s for the broker and fails, the message stays
+uncommitted and is retried, and every later message of its partition waits behind it: one poison message stalls its
+partition for good. (A broker with `auto.create.topics.enable` would create it on the first publish with its own defaults
+instead — don't rely on that.)
+
+Create it **with the topic**, with the same partition count and the same retention, so it can take whatever the topic
+carries and a dead letter lives at least as long as the messages it came from. One
+dead-letter topic serves every consumer of the topic — the kernel, each silo (their own groups on the same
+`geoassets.workflow`, XD01-521), NeutralOperator.Server — and `dlq-consumer-group` says whose it is. A host given a topic of
+its own (`WorkflowKafkaConsumer__TopicName`) needs that topic's `.dlq` as well.
+
+```bash
+# Read the topic's partitions and retention first, then create the dead-letter topic alike. Redpanda:
+rpk topic describe geoassets.workflow -X brokers=<bootstrap>                 # PARTITIONS, and retention.ms under CONFIGS
+rpk topic create geoassets.workflow.dlq --partitions <n> -c retention.ms=<ms> -X brokers=<bootstrap>
+# Apache Kafka:
+kafka-topics.sh --bootstrap-server <bootstrap> --describe --topic geoassets.workflow
+kafka-configs.sh --bootstrap-server <bootstrap> --describe --entity-type topics --entity-name geoassets.workflow
+kafka-topics.sh --bootstrap-server <bootstrap> --create --topic geoassets.workflow.dlq --partitions <n> \
+  --replication-factor <the topic's> --config retention.ms=<ms>
+```
+
+- **A managed broker** (Confluent Cloud, Amazon MSK, Aiven, Azure Event Hubs' Kafka endpoint, …): declare the dead-letter
+  topic wherever its topics are declared (console, CLI, Terraform), next to `geoassets.workflow`, with the same partitions
+  and retention. With ACLs, every consuming host's principal also needs **Write** (and Describe) on it — the dead-letter
+  producer uses the consumer's own connection settings (`WorkflowKafkaConsumer__BootstrapServers`, `__AdditionalConfig`).
+- **Where it is provisioned here**: only the isolated test stack (`deploy/docker-compose.test.yaml`) runs a Kafka broker
+  (Redpanda); its `topics` job creates `geoassets.workflow` and `geoassets.workflow.dlq`, 3 partitions each, and the smoke
+  suite checks both. `deploy/server`, `deploy/neutral-operator` and `deploy/distributor-silo` use this directory's Service
+  Bus Emulator by default; switched to Kafka they use your broker, where you create both topics as above. The Helm charts'
+  `broker.transport: Kafka` creates no topic either. Azure (`deploy/terraform/azure`) is Service Bus: a message that keeps
+  failing goes to its subscription's own dead-letter queue, which that Terraform already alerts on — nothing to provision.
+- **Alerts** ([`deploy/otel/alerts/kafka-dead-letter-alerts.yaml`](../otel/alerts/kafka-dead-letter-alerts.yaml), counter
+  `geoassets.messaging.kafka.dead_letters`): `GeoAssetsKafkaMessageDeadLettered` (warning) on any dead letter published,
+  `GeoAssetsKafkaDeadLetterPublishFailed` (critical) on any failed dead-letter publish — a stalled partition, usually this
+  topic missing or not writable.
+- **Reading and replaying a dead letter**: `rpk topic consume geoassets.workflow.dlq -n 1 -o <offset>` prints it with its
+  headers. A dead-lettered message was never recorded in the consumer's inbox, so once its cause is fixed, producing it
+  again on `geoassets.workflow` with its key, payload and original headers (without the `dlq-*` ones) has it handled once.
