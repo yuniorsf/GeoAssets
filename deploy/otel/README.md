@@ -200,6 +200,11 @@ Rule files in [`alerts/`](alerts), Prometheus format, loaded as they are (Compos
 
 Check them: `docker run --rm -v "$PWD/deploy/otel/alerts:/a:ro" --entrypoint promtool prom/prometheus:v3.16.0 check rules /a/platform-alerts.yaml /a/saga-apply-alerts.yaml`.
 
+**A counter's first occurrence (XD01-604).** An OpenTelemetry counter's series is created by its first increment, so
+Prometheus' first sample is already `1` and `increase()` alone never sees it: the rehearsal's first saga timeout never
+alerted. Every rule on a rare event's counter therefore also fires on a series that is new in its window and non-zero —
+`sum(increase(x[w])) > 0 or sum(x unless x offset w) > 0` — and a new rule of that kind needs the same second branch.
+
 **Routing** ([`alertmanager/alertmanager.yml`](alertmanager/alertmanager.yml)): `severity` warning or critical → the
 receiver `team`, **email and Telegram**, only in **business hours** — `time_intervals` `business-hours`, Monday–Friday
 08:00–18:00 `America/Bahia` (BRT, UTC−3 all year). An alert still firing when the window opens is sent at the next group
@@ -222,8 +227,9 @@ Unset, the receivers keep inert defaults and every notification fails (logged, `
 `docker exec geoasset-alertmanager amtool config routes test --config.file=/alertmanager/alertmanager.yml environment=pilot severity=critical`
 names the receiver; `amtool alert add` posts a test alert.
 
-Unit tests of the new rules: `docker run --rm -v "$PWD/deploy/otel/alerts:/a:ro" --entrypoint promtool
-prom/prometheus:v3.16.0 test rules /a/tests/platform-alerts.test.yaml`.
+Unit tests of the rules: `docker run --rm -v "$PWD/deploy/otel/alerts:/a:ro" --entrypoint promtool
+prom/prometheus:v3.16.0 test rules /a/tests/platform-alerts.test.yaml /a/tests/saga-apply-alerts.test.yaml`
+(`saga-apply-alerts.test.yaml`: each counter rule fires on a series whose first sample is `1`, XD01-604).
 
 **Proof (Compose, 2026-12-04 18:44–18:52 BRT — after 18:00, so outside business hours: the forced alert took the
 `environment="local"` route).** `GeoAssetsGateway5xxRate` was forced with one request a second to

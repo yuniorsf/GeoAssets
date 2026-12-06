@@ -1,0 +1,108 @@
+# XD01-604 — unit tests of saga-apply-alerts.yaml's counter rules (promtool test rules; README.md "Alerts"):
+#   docker run --rm -v "$PWD/deploy/otel/alerts:/a:ro" --entrypoint promtool prom/prometheus:v3.16.0 \
+#     test rules /a/tests/saga-apply-alerts.test.yaml
+# A counter's series appears with its first increment, so its first sample is already 1: each rule must fire on it
+# (the rehearsal's first timeout never did), fire on a later rise as before, and fall silent once the window has passed.
+rule_files:
+  - ../saga-apply-alerts.yaml
+
+evaluation_interval: 30s
+
+tests:
+  # The first timeout of a process: the series appears at 2m30s with 1. It fires at once and for the 15 minutes after,
+  # then stays silent while nothing more times out.
+  - interval: 30s
+    input_series:
+      - series: 'geoassets_saga_apply_timeouts_total{job="geoassets-neutral-operator"}'
+        values: '_x5 1x60'
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: GeoAssetsSagaApplyTimedOut
+        exp_alerts: []
+      - eval_time: 3m
+        alertname: GeoAssetsSagaApplyTimedOut
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: "Occupancy approvals are waiting longer than Saga:ApplyTimeout for the asset catalog's apply"
+              description: "1 approval saga(s) timed out in the last 15 minutes. They stay pending (never reverted silently). Check the kernel's asset-mutation consumer (consumer AssetMutationApply / inbox kernel.asset-mutation-apply) and the broker, then POST /api/workflow/service-orders/{id}/occupancy-saga/retry for each order named in the \"Approval saga of batch …\" warnings."
+      - eval_time: 17m
+        alertname: GeoAssetsSagaApplyTimedOut
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: "Occupancy approvals are waiting longer than Saga:ApplyTimeout for the asset catalog's apply"
+              description: "1 approval saga(s) timed out in the last 15 minutes. They stay pending (never reverted silently). Check the kernel's asset-mutation consumer (consumer AssetMutationApply / inbox kernel.asset-mutation-apply) and the broker, then POST /api/workflow/service-orders/{id}/occupancy-saga/retry for each order named in the \"Approval saga of batch …\" warnings."
+      - eval_time: 19m
+        alertname: GeoAssetsSagaApplyTimedOut
+        exp_alerts: []
+
+  # A series that already existed: a rise fires through increase(), as before; a flat series never fires.
+  - interval: 30s
+    input_series:
+      - series: 'geoassets_saga_apply_timeouts_total{job="geoassets-neutral-operator", instance="a"}'
+        values: '1x40 2x30'
+      - series: 'geoassets_saga_apply_timeouts_total{job="geoassets-neutral-operator", instance="b"}'
+        values: '3x70'
+    alert_rule_test:
+      - eval_time: 19m
+        alertname: GeoAssetsSagaApplyTimedOut
+        exp_alerts: []
+      - eval_time: 21m
+        alertname: GeoAssetsSagaApplyTimedOut
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: "Occupancy approvals are waiting longer than Saga:ApplyTimeout for the asset catalog's apply"
+              description: "1.0344827586206897 approval saga(s) timed out in the last 15 minutes. They stay pending (never reverted silently). Check the kernel's asset-mutation consumer (consumer AssetMutationApply / inbox kernel.asset-mutation-apply) and the broker, then POST /api/workflow/service-orders/{id}/occupancy-saga/retry for each order named in the \"Approval saga of batch …\" warnings."
+
+  # The first applied-after-revert outcome fires; other outcomes, new or not, never do.
+  - interval: 1m
+    input_series:
+      - series: 'geoassets_saga_apply_outcomes_total{outcome="applied-after-revert"}'
+        values: '_x3 1x100'
+      - series: 'geoassets_saga_apply_outcomes_total{outcome="applied"}'
+        values: '_x3 5x100'
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: GeoAssetsSagaAppliedAfterRevert
+        exp_alerts: []
+      - eval_time: 4m
+        alertname: GeoAssetsSagaAppliedAfterRevert
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+            exp_annotations:
+              summary: "The asset catalog applied a batch whose approval saga had already been compensated"
+              description: "The catalog holds occupancy attributes the vertical rolled back (an operator retry raced a rejection). Reconcile by hand: the error log \"applied batch … after its approval saga had reverted\" names the batch and order."
+      - eval_time: 70m
+        alertname: GeoAssetsSagaAppliedAfterRevert
+        exp_alerts: []
+
+  # The first compensation conflict fires per order type; a type whose series was there an hour before and stayed flat
+  # stays silent (a promtool series starting at 0 would count as new for the first hour, so the event comes after it).
+  - interval: 1m
+    input_series:
+      - series: 'geoassets_saga_apply_compensation_conflicts_total{order_type="pole-occupancy"}'
+        values: '_x65 1x100'
+      - series: 'geoassets_saga_apply_compensation_conflicts_total{order_type="shared-use"}'
+        values: '2x170'
+    alert_rule_test:
+      - eval_time: 64m
+        alertname: GeoAssetsSagaCompensationConflict
+        exp_alerts: []
+      - eval_time: 66m
+        alertname: GeoAssetsSagaCompensationConflict
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              order_type: pole-occupancy
+            exp_annotations:
+              summary: "A rejected occupancy approval could not be fully compensated: a later change had moved some poles on"
+              description: "1 pole-occupancy approval saga(s) reverted in the last hour without restoring every pole: another order wrote those poles after the approval, so their occupancy was kept (the later change wins). The sagas are Reverted and their orders free to be staged again; review the poles named by the warning \"Approval saga of batch … reverted without restoring pole(s) …\" and on the order's occupancy.apply.unrestored attribute."
+      - eval_time: 127m
+        alertname: GeoAssetsSagaCompensationConflict
+        exp_alerts: []
