@@ -125,6 +125,72 @@ public sealed class KernelIdentityTests
     }
 
     [Fact]
+    public async Task AKernel403ToTheCallersMe_IsTheKernelRefusingTheCaller_WithItsProblemCodeTitleAndDetail()
+    {
+        var service = new KernelGeoAuthorizationService(Client(new StubHandler(_ => new HttpResponseMessage(HttpStatusCode.Forbidden)
+        {
+            Content = new StringContent(
+                """{ "title": "The caller's organization is ambiguous", "status": 403, "detail": "The token names another organization.", "code": "organization.mismatch" }""",
+                Encoding.UTF8, "application/problem+json"),
+        })));
+
+        var act = async () => await service.GetAuthorizationContextAsync();
+
+        var refusal = (await act.Should().ThrowAsync<KernelRefusedCallerException>()).Which;
+        refusal.KernelPath.Should().Be(MePath);
+        refusal.KernelProblemCode.Should().Be("organization.mismatch");
+        refusal.KernelTitle.Should().Be("The caller's organization is ambiguous");
+        refusal.KernelDetail.Should().Be("The token names another organization.");
+    }
+
+    public static TheoryData<string?> BodiesWithoutAProblem() => [null, "", "<html>Forbidden</html>", "[]", """{ "code": 42 }"""];
+
+    [Theory]
+    [MemberData(nameof(BodiesWithoutAProblem))]
+    public async Task AKernel403WithoutAProblemBody_IsStillARefusalOfTheCaller_WithoutACode(string? body)
+    {
+        var service = new KernelGeoAuthorizationService(Client(new StubHandler(_ => body is null
+            ? new HttpResponseMessage(HttpStatusCode.Forbidden)
+            : new HttpResponseMessage(HttpStatusCode.Forbidden) { Content = new StringContent(body, Encoding.UTF8, "application/json") })));
+
+        var act = async () => await service.HasPermissionAsync("serviceorders:read");
+
+        var refusal = (await act.Should().ThrowAsync<KernelRefusedCallerException>()).Which;
+        refusal.KernelProblemCode.Should().BeNull();
+        refusal.KernelPath.Should().Be(MePath);
+    }
+
+    [Fact]
+    public async Task AKernel403ToTheCallersPolicies_IsTheKernelRefusingTheCaller()
+    {
+        var service = new KernelGeoAuthorizationService(Client(new StubHandler(request =>
+            request.RequestUri!.AbsolutePath.EndsWith("/policies", StringComparison.Ordinal)
+                ? new HttpResponseMessage(HttpStatusCode.Forbidden)
+                {
+                    Content = new StringContent("""{ "status": 403, "code": "organization.mismatch" }""", Encoding.UTF8, "application/problem+json"),
+                }
+                : Json(Me()))));
+
+        var act = async () => await service.EvaluatePolicyAsync("open");
+
+        (await act.Should().ThrowAsync<KernelRefusedCallerException>()).Which.KernelProblemCode.Should().Be("organization.mismatch");
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.BadRequest)]
+    [InlineData(HttpStatusCode.NotFound)]
+    [InlineData(HttpStatusCode.InternalServerError)]
+    [InlineData(HttpStatusCode.ServiceUnavailable)]
+    public async Task AnyOtherKernelFailureOfTheCallersMe_IsStillAnHttpRequestException_WithTheKernelsStatus(HttpStatusCode status)
+    {
+        var service = new KernelGeoAuthorizationService(Client(new StubHandler(_ => new HttpResponseMessage(status))));
+
+        var act = async () => await service.GetAuthorizationContextAsync();
+
+        (await act.Should().ThrowAsync<HttpRequestException>()).Which.StatusCode.Should().Be(status);
+    }
+
+    [Fact]
     public Task AnEmptyAnswer_IsAFailure_NotAnAnonymousContext()
     {
         var service = new KernelGeoAuthorizationService(Client(new StubHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)

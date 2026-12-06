@@ -93,6 +93,67 @@ public sealed class KernelFailureTranslationTests
         KernelFailureTranslation.RejectedProblemCode.Should().Be("kernel.rejected");
         KernelFailureTranslation.TokenRejectedProblemCode.Should().Be("kernel.token-rejected");
         KernelFailureTranslation.ConflictProblemCode.Should().Be("kernel.conflict");
+        KernelFailureTranslation.ForbiddenProblemCode.Should().Be("kernel.forbidden");
+    }
+
+    [Fact]
+    public async Task AKernelRefusalOfTheCaller_Answers403WithTheKernelsCodeTitleAndDetail_NotA503()
+    {
+        var logs = new CapturingLoggerProvider();
+        var exception = new KernelRefusedCallerException(
+            "/api/identity/me", "organization.mismatch", "The caller's organization is ambiguous",
+            "The token names an organization other than the one the user is a member of.");
+
+        var (status, body, contentType) = await RunAsync(exception, logs);
+
+        status.Should().Be(StatusCodes.Status403Forbidden);
+        contentType.Should().StartWith("application/problem+json");
+        body.GetProperty("code").GetString().Should().Be("organization.mismatch");
+        body.GetProperty("title").GetString().Should().Be("The caller's organization is ambiguous");
+        body.GetProperty("detail").GetString().Should().Be("The token names an organization other than the one the user is a member of.");
+        var entry = logs.Entries.Where(e => e.Level >= LogLevel.Warning).Should().ContainSingle().Subject;
+        entry.Level.Should().Be(LogLevel.Warning);
+        entry.Message.Should().Contain("/api/identity/me").And.Contain("organization.mismatch");
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData("<script>alert(1)</script>")]
+    [InlineData("organization mismatch")]
+    [InlineData("a.code.longer.than.one.hundred.characters.is.not.passed.on.as.it.is.because.it.is.not.a.problem.code.at.all.x")]
+    public async Task AKernelRefusalWithoutAUsableCode_Answers403KernelForbidden_WithAGenericTitle(string? kernelCode)
+    {
+        var (status, body, _) = await RunAsync(new KernelRefusedCallerException("/api/identity/me", kernelCode, null, null));
+
+        status.Should().Be(StatusCodes.Status403Forbidden);
+        body.GetProperty("code").GetString().Should().Be("kernel.forbidden");
+        body.GetProperty("title").GetString().Should().Be("The GeoAssets kernel refused the caller.");
+        body.TryGetProperty("detail", out _).Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData("organization.mismatch")]
+    [InlineData("user.inactive")]
+    [InlineData("identity:refused_by-policy")]
+    public async Task AKernelRefusalCode_OfLettersDigitsAndSeparators_IsPassedOnAsItIs(string kernelCode)
+    {
+        var (_, body, _) = await RunAsync(new KernelRefusedCallerException("/api/identity/me", kernelCode, null, null));
+
+        body.GetProperty("code").GetString().Should().Be(kernelCode);
+    }
+
+    [Fact]
+    public Task WhenTheResponseHasAlreadyStarted_AKernelRefusalOfTheCaller_PassesThrough()
+    {
+        var (pipeline, services, _) = Build(new KernelRefusedCallerException("/api/identity/me", "organization.mismatch", null, null));
+        var context = new DefaultHttpContext { RequestServices = services };
+        context.Features.Set<IHttpResponseFeature>(new StartedResponseFeature());
+
+        var act = async () => await pipeline(context);
+
+        return act.Should().ThrowAsync<KernelRefusedCallerException>();
     }
 
     [Fact]

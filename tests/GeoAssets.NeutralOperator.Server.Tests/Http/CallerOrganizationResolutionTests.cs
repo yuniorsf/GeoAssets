@@ -107,8 +107,8 @@ public sealed class CallerOrganizationResolutionTests
     /// <summary>
     /// A kernel that maps the token's organization claim refuses a token naming another organization than the identity record
     /// (<c>403 organization.mismatch</c>, XD01-492) — so this host refuses the request too, for reads and writes alike, before
-    /// anything is read or written. The kernel's refusal reaches the caller as <c>503 kernel.unavailable</c> today (the chassis'
-    /// <c>KernelFailureTranslation</c> maps any kernel 403 so).
+    /// anything is read or written. The kernel's refusal reaches the caller as the kernel answered it, <c>403
+    /// organization.mismatch</c> — an access decision, not an outage (XD01-583; <c>503 kernel.unavailable</c> before).
     /// </summary>
     [Fact]
     public async Task ATokenTheKernelRefusesAsMismatched_IsRefusedForReadsAndWrites_AndNothingIsWritten()
@@ -128,7 +128,7 @@ public sealed class CallerOrganizationResolutionTests
         ];
 
         foreach (var response in refused)
-            await response.ShouldBeProblemAsync(HttpStatusCode.ServiceUnavailable, KernelFailureTranslation.UnavailableProblemCode);
+            await response.ShouldBeProblemAsync(HttpStatusCode.Forbidden, "organization.mismatch");
         (await CountAsync(host, """SELECT count(*)::text AS "Value" FROM "ServiceOrders" """)).Should().Be("1", "nothing was written");
         (await CountAsync(host, """SELECT count(*)::text AS "Value" FROM neutral_operator."ServiceOrderOccupancyChangeSets" """)).Should().Be("0");
     }
