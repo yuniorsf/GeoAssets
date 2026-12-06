@@ -29,7 +29,14 @@ public sealed record ProviderConfigField(
     /// (<see cref="Interfaces.INativeFilePicker"/>, asked for <see cref="Interfaces.NativeFilePickContent.PathOnly"/>); a
     /// host without one (the browser) still reads the file into <c>_content</c>.
     /// </summary>
-    bool PathOnly = false)
+    bool PathOnly = false,
+    /// <summary>
+    /// A <see cref="PathOnly"/> <see cref="ProviderFieldType.BinaryFile"/> only (XD01-588): the file may also be named by
+    /// its URL, typed in the form beside the file picker and kept as its path (<c>&lt;key&gt;_path</c>) for the plugin to
+    /// read in place — an <c>https://</c> URL (<c>http://</c> on a loopback host) without credentials, the rules of
+    /// <see cref="Providers.RemoteFileUrl"/>.
+    /// </summary>
+    bool AcceptsUrl = false)
 {
     /// <summary>
     /// Whether <paramref name="config"/> has a value for this field: a file field's content (<c>&lt;key&gt;_content</c>)

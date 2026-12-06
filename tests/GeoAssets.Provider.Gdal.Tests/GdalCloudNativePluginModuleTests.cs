@@ -6,6 +6,7 @@ using GeoAssets.Core.VectorFiles;
 using GeoAssets.Provider.Gdal.Cog;
 using GeoAssets.Provider.Gdal.FileGeodatabase;
 using GeoAssets.Provider.PMTiles;
+using GeoAssets.Provider.PMTiles.Remote;
 using GeoAssets.Provider.Gdal.Tests.Cog;
 using GeoAssets.Provider.PMTiles.Tests;
 using GeoAssets.Provider.Gdal.VectorFiles;
@@ -111,6 +112,35 @@ public sealed class GdalCloudNativePluginModuleTests : IDisposable
         var act = () => new GdalCloudNativePluginModule(nativeRuntimeAvailable: true).RegisterServices(new ServiceCollection(), Configuration((key, value)));
 
         act.Should().Throw<InvalidOperationException>().WithMessage(message);
+    }
+
+    [Fact]
+    public void ARemoteArchive_IsAKeyedSourceReadFromItsUrl_ThroughTheHostsRemoteOptions()
+    {
+        var services = new ServiceCollection();
+        services.AddSingleton(new PMTilesRemoteOptions { RequestTimeout = TimeSpan.FromSeconds(5) });
+
+        new GdalCloudNativePluginModule(nativeRuntimeAvailable: false).RegisterServices(services, Configuration(
+            ("GeoAssets:Gdal:PMTiles:basemap:Path", "https://tiles.example/basemap.pmtiles"),
+            ("GeoAssets:Gdal:PMTiles:local:Path", "http://localhost:8080/basemap.pmtiles")));
+
+        using var provider = services.BuildServiceProvider();
+        var remote = provider.GetRequiredKeyedService<IVectorTileSource>("basemap").Should().BeOfType<PMTilesVectorTileSource>().Subject;
+        remote.IsRemote.Should().BeTrue("an https:// path is read in place, never looked for on disk");
+        remote.Path.Should().Be("https://tiles.example/basemap.pmtiles");
+        provider.GetRequiredKeyedService<IVectorTileSource>("local").Should().BeOfType<PMTilesVectorTileSource>()
+            .Which.IsRemote.Should().BeTrue("http:// is accepted on a loopback host");
+    }
+
+    [Theory]
+    [InlineData("http://tiles.example/basemap.pmtiles", "*https://*")]
+    [InlineData("https://user:secret@tiles.example/basemap.pmtiles", "*credentials*")]
+    public void ARemoteArchiveUrl_ThatCantBeReadFrom_FailsTheStartup(string url, string message)
+    {
+        var act = () => new GdalCloudNativePluginModule(nativeRuntimeAvailable: false).RegisterServices(new ServiceCollection(), Configuration(
+            ("GeoAssets:Gdal:PMTiles:basemap:Path", url)));
+
+        act.Should().Throw<InvalidOperationException>().WithMessage("'GeoAssets:Gdal:PMTiles:basemap:Path': " + message);
     }
 
     [Fact]

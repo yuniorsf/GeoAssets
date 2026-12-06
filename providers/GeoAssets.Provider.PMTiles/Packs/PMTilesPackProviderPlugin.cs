@@ -15,7 +15,8 @@ namespace GeoAssets.Provider.PMTiles.Packs;
 /// Its <c>pack</c> field is a <see cref="ProviderFieldType.BinaryFile"/> accepting <c>.pmtiles</c> and
 /// <see cref="ProviderConfigField.PathOnly"/>: <c>ProviderConfigForm</c> asks the native picker
 /// (<see cref="INativeFilePicker.PickBinaryFileAsync"/>) for the file's path only, so a multi-gigabyte pack is never
-/// read into memory. On connect, with the host's <see cref="PMTilesPackStorage"/>, the pack is imported (validated,
+/// read into memory. Since XD01-588 it is also <see cref="ProviderConfigField.AcceptsUrl"/>: the form takes a remote pack's
+/// <c>https://</c> URL instead (XD01-549), read in place. On connect, with the host's <see cref="PMTilesPackStorage"/>, the pack is imported (validated,
 /// then streamed into the storage's folder) and <c>pack_path</c> is set to the stored copy — what the pool entry's
 /// reconnect values and a later auto-boot reopen, offline, without a re-pick; without one it is read where it is. A vector
 /// pack's tiles are read through the host's <see cref="ITileCache"/>, when it has one.
@@ -53,11 +54,12 @@ public sealed class PMTilesPackProviderPlugin : IProviderPlugin
             Placeholder:  "Offline map",
             DefaultValue: "Offline map"),
         new(PackField,
-            Label:    "Offline map pack (.pmtiles)",
-            Type:     ProviderFieldType.BinaryFile,
-            Accept:   ".pmtiles",
-            Required: true,
-            PathOnly: true),
+            Label:      "Offline map pack (.pmtiles)",
+            Type:       ProviderFieldType.BinaryFile,
+            Accept:     ".pmtiles",
+            Required:   true,
+            PathOnly:   true,
+            AcceptsUrl: true),
     ];
 
     /// <exception cref="InvalidOperationException">No pack was picked, the file is gone, a remote pack's URL or server can't be read from, or it is not an offline map pack this device can read.</exception>

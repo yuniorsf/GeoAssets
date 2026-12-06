@@ -2,6 +2,7 @@ using GeoAssets.Core.Interfaces;
 using GeoAssets.Core.Models;
 using GeoAssets.Identity.Authorization.Services;
 using GeoAssets.Shared.Components.Projects;
+using GeoAssets.Shared.Services;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -180,7 +181,7 @@ public partial class ProviderConnectDialog
         }
         catch (Exception ex)
         {
-            _error = ex.Message;
+            _error = ProviderConnectMessages.ConnectError(ex, L);
             Logger.LogError(ex, "Provider connection failed — plugin: {Plugin}", _selected?.Id);
         }
         finally

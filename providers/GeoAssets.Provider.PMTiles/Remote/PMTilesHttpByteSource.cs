@@ -27,7 +27,7 @@ internal sealed class PMTilesHttpByteSource : IPMTilesByteSource
     private readonly Uri _url;
     private readonly HttpClient _http;
     private readonly TimeSpan _requestTimeout;
-    private ArchiveIdentity? _identity;
+    private PMTilesRemoteIdentity? _identity;
 
     public PMTilesHttpByteSource(Uri url, HttpClient http, TimeSpan requestTimeout)
     {
@@ -41,8 +41,11 @@ internal sealed class PMTilesHttpByteSource : IPMTilesByteSource
 
     public string DisplayName { get; }
 
-    public long Length => Volatile.Read(ref _identity)?.Length
-                          ?? throw new InvalidOperationException("The remote archive's length is known once its head was read.");
+    public long Length => Identity.Length;
+
+    /// <summary>The archive as its head's answer identified it (XD01-588: what a keyed source's tile URL version hashes).</summary>
+    internal PMTilesRemoteIdentity Identity => Volatile.Read(ref _identity)
+                                               ?? throw new InvalidOperationException("The remote archive's identity is known once its head was read.");
 
     public Task<byte[]> ReadHeadAsync(int maxLength, CancellationToken ct) => ReadRangeAsync(0, maxLength, head: true, ct);
 
@@ -112,12 +115,12 @@ internal sealed class PMTilesHttpByteSource : IPMTilesByteSource
             throw PMTilesRangeResponse.Invalid(DisplayName, $"the body is '{string.Join(", ", response.Content.Headers.ContentEncoding)}'-encoded, not the archive's bytes");
 
         var served = PMTilesRangeResponse.Validate(offset, length, head, Header(response.Content.Headers, "Content-Range"), DisplayName);
-        CheckIdentity(new ArchiveIdentity(response.Headers.ETag?.ToString(), response.Content.Headers.LastModified, served.CompleteLength), head);
+        CheckIdentity(new PMTilesRemoteIdentity(response.Headers.ETag?.ToString(), response.Content.Headers.LastModified, served.CompleteLength), head);
         PMTilesRangeResponse.CheckBodyLength(response.Content.Headers.ContentLength, served.BodyLength, DisplayName);
         return served;
     }
 
-    private void CheckIdentity(ArchiveIdentity answered, bool head)
+    private void CheckIdentity(PMTilesRemoteIdentity answered, bool head)
     {
         if (head && Volatile.Read(ref _identity) is null)
         {
@@ -169,6 +172,4 @@ internal sealed class PMTilesHttpByteSource : IPMTilesByteSource
 
     private static string? Header(HttpContentHeaders headers, string name) =>
         headers.NonValidated.TryGetValues(name, out var values) ? string.Join(",", values) : null;
-
-    private sealed record ArchiveIdentity(string? ETag, DateTimeOffset? LastModified, long Length);
 }

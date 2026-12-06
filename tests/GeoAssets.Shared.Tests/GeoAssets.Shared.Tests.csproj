@@ -32,6 +32,8 @@
     <ProjectReference Include="..\..\core\GeoAssets.Core\GeoAssets.Core.csproj" />
     <!-- XD01-422: the real WmsAssetProvider, for the layer renderer and capability tests. -->
     <ProjectReference Include="..\..\providers\GeoAssets.Provider.WMS\GeoAssets.Provider.WMS.csproj" />
+    <!-- XD01-588: the pmtiles plugin's field and PMTilesRemoteException, for the connect form's remote-URL tests. -->
+    <ProjectReference Include="..\..\providers\GeoAssets.Provider.PMTiles\GeoAssets.Provider.PMTiles.csproj" />
   </ItemGroup>
 
   <!-- XD01-331: the client/server reference-layer offer matrix, shared with the kernel's suite rather than forked. -->
