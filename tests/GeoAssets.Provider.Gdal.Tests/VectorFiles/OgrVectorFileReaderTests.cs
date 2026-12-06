@@ -2,7 +2,6 @@ using FluentAssertions;
 using GeoAssets.Core.Models.Geometry;
 using GeoAssets.Core.VectorFiles;
 using GeoAssets.Provider.Gdal.VectorFiles;
-using OSGeo.OGR;
 using Xunit;
 
 namespace GeoAssets.Provider.Gdal.Tests.VectorFiles;
@@ -10,7 +9,7 @@ namespace GeoAssets.Provider.Gdal.Tests.VectorFiles;
 /// <summary>
 /// <see cref="OgrVectorFileReader"/> against FlatGeobuf and GeoParquet files OGR writes in each test. The shipped MaxRev
 /// Minimal runtime (GDAL 3.13) has both the <c>FlatGeobuf</c> and the <c>Parquet</c> drivers; the driver-missing path
-/// is exercised by deregistering a driver for the length of one test.
+/// is <see cref="MissingDriverTests"/>' (XD01-612).
 /// </summary>
 public sealed class OgrVectorFileReaderTests : IDisposable
 {
@@ -140,26 +139,5 @@ public sealed class OgrVectorFileReaderTests : IDisposable
         var act = () => _reader.ReadPage(new VectorFileReadRequest(path, VectorFileFormat.FlatGeobuf), new CancellationToken(canceled: true));
 
         act.Should().Throw<OperationCanceledException>();
-    }
-
-    [Fact]
-    public void AMissingDriver_IsATypedErrorAtUse()
-    {
-        var path = TestVectorFiles.Write(_directory.Path, VectorFileFormat.GeoParquet, 1);
-        using var driver = Ogr.GetDriverByName("Parquet");
-        driver.Deregister();
-        try
-        {
-            _reader.IsAvailable(VectorFileFormat.GeoParquet).Should().BeFalse();
-            var act = () => _reader.ReadPage(new VectorFileReadRequest(path, VectorFileFormat.GeoParquet), CancellationToken.None);
-
-            act.Should().Throw<VectorFileFormatUnavailableException>()
-                .Where(ex => ex.Format == VectorFileFormat.GeoParquet)
-                .WithMessage("*'Parquet' driver*");
-        }
-        finally
-        {
-            driver.Register();
-        }
     }
 }

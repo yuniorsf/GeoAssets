@@ -9,7 +9,6 @@ using GeoAssets.Provider.Gdal.VectorFiles;
 using GeoAssets.Provider.PMTiles;
 using GeoAssets.Provider.PMTiles.Mvt;
 using GeoAssets.Provider.PMTiles.Packs;
-using OSGeo.OGR;
 using Xunit;
 
 namespace GeoAssets.Provider.Gdal.Tests.VectorFiles;
@@ -268,24 +267,6 @@ public sealed class OgrPMTilesArchiveWriterTests : IDisposable
             Path.Combine(_directory.Path, "missing", "out.pmtiles"), new VectorTileArchiveWriteRequest(), Stream([Feature("a")]), CancellationToken.None);
 
         return act.Should().ThrowAsync<DirectoryNotFoundException>();
-    }
-
-    [Fact]
-    public async Task AMissingDriver_IsATypedErrorAtUse()
-    {
-        using var driver = Ogr.GetDriverByName(OgrPMTilesArchiveWriter.DriverName);
-        driver.Deregister();
-        try
-        {
-            _writer.IsAvailable.Should().BeFalse();
-            var act = () => _writer.WriteAsync(Output(), new VectorTileArchiveWriteRequest(), Stream([Feature("a")]), CancellationToken.None);
-
-            await act.Should().ThrowAsync<VectorTileArchiveUnavailableException>().WithMessage("*'PMTiles' driver*");
-        }
-        finally
-        {
-            driver.Register();
-        }
     }
 
     private string Output() => _directory.File("export" + OgrPMTilesArchiveWriter.Extension);

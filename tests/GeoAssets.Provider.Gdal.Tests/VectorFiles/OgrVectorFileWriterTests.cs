@@ -6,7 +6,6 @@ using GeoAssets.Core.Models.Geometry;
 using GeoAssets.Core.VectorFiles;
 using GeoAssets.Provider.Gdal.VectorFiles;
 using NetTopologySuite.Geometries;
-using OSGeo.OGR;
 using Xunit;
 
 namespace GeoAssets.Provider.Gdal.Tests.VectorFiles;
@@ -203,28 +202,6 @@ public sealed class OgrVectorFileWriterTests : IDisposable
             CancellationToken.None);
 
         return act.Should().ThrowAsync<DirectoryNotFoundException>();
-    }
-
-    [Fact]
-    public async Task AMissingDriver_IsATypedErrorAtUse()
-    {
-        using var driver = Ogr.GetDriverByName("Parquet");
-        driver.Deregister();
-        try
-        {
-            _writer.IsAvailable(VectorFileFormat.GeoParquet).Should().BeFalse();
-            var act = () => _writer.WriteAsync(
-                Output(VectorFileFormat.GeoParquet), new VectorFileWriteRequest(VectorFileFormat.GeoParquet), Stream([Feature("a")]),
-                CancellationToken.None);
-
-            (await act.Should().ThrowAsync<VectorFileFormatUnavailableException>())
-                .Where(ex => ex.Format == VectorFileFormat.GeoParquet)
-                .WithMessage("*'Parquet' driver*");
-        }
-        finally
-        {
-            driver.Register();
-        }
     }
 
     private string Output(VectorFileFormat format) => _directory.File("export" + OgrVectorFileWriter.Extension(format));
