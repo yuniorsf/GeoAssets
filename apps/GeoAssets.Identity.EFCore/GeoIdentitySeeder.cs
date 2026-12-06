@@ -30,6 +30,13 @@ public static class GeoIdentitySeeder
     public static readonly Guid TechnicianRoleId = new("10000000-0000-0000-0000-000000000003");
     public static readonly Guid ReadOnlyRoleId   = new("10000000-0000-0000-0000-000000000004");
 
+    /// <summary>
+    /// XD01-600: the order supervisor — creates, dispatches and approves service orders like a Supervisor, without
+    /// <c>features:edit</c>/<c>features:delete</c>, for an organization whose own GIS is the source of truth (a distributor's
+    /// approvers on its silo): its features change only through an approved order's write-back.
+    /// </summary>
+    public static readonly Guid OrderSupervisorRoleId = new("10000000-0000-0000-0000-000000000006");
+
     // The advisory lock every process seeding the identity tables takes (XD01-539), released with its transaction.
     private const string SeedLockSql = "SELECT pg_advisory_xact_lock(hashtextextended('geoassets:identity-seed', 0))";
 
@@ -238,6 +245,13 @@ public static class GeoIdentitySeeder
             "features:read", "features:edit", "reports:export",
             "projects:read", "projects:manage-providers", "projects:manage-asset-types",
             "projects:manage-layers", "projects:manage-view", "projects:rename")
+            .ConfigureAwait(false);
+
+        await AddRoleAsync(db, OrderSupervisorRoleId, "OrderSupervisor", "Gestión de órdenes sin edición de activos", isBuiltIn: true, ct,
+            "serviceorders:create", "serviceorders:read", "serviceorders:assign",
+            "serviceorders:complete", "serviceorders:cancel",
+            "features:read", "reports:export",
+            "projects:read")
             .ConfigureAwait(false);
 
         await AddRoleAsync(db, TechnicianRoleId, "FieldTechnician", "Ejecución de órdenes en campo",    isBuiltIn: true, ct,

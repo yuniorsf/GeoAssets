@@ -517,6 +517,32 @@ public class ServiceOrderRulesTests
         rules.Evaluate(Principal(roles: ["Supervisor"]), action, Order()).Allowed.Should().BeTrue();
     }
 
+    // XD01-600: the OrderSupervisor holds a Supervisor's order actions (its seeded role has no features:edit).
+    [Theory]
+    [InlineData(OrderActionType.View)]
+    [InlineData(OrderActionType.Approve)]
+    [InlineData(OrderActionType.Reject)]
+    [InlineData(OrderActionType.Assign)]
+    [InlineData(OrderActionType.Dispatch)]
+    [InlineData(OrderActionType.Cancel)]
+    [InlineData(OrderActionType.Annotate)]
+    public void Evaluate_OrderSupervisor_CanPerformTheSupervisorsActions(OrderActionType action)
+    {
+        var rules = new ServiceOrderRules();
+
+        rules.Evaluate(Principal(roles: ["OrderSupervisor"]), action, Order()).Allowed.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(OrderActionType.Execute)]
+    [InlineData(OrderActionType.Complete)]
+    public void Evaluate_OrderSupervisor_CannotExecuteOrComplete(OrderActionType action)
+    {
+        var rules = new ServiceOrderRules();
+
+        rules.Evaluate(Principal(roles: ["OrderSupervisor"]), action, Order()).Allowed.Should().BeFalse();
+    }
+
     [Fact]
     public void Evaluate_Supervisor_CannotExecute()
     {

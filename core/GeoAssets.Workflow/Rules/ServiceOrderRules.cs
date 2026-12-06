@@ -393,8 +393,8 @@ file sealed class DispatchRecipientRule(
 /// stop granting Supervisors <see cref="OrderAction.Reject"/>, or to add a new tier.
 ///
 /// Roles in <paramref name="unrestrictedRoles"/> (default: "Administrator") grant every
-/// action. Every other entry in <paramref name="roleGrants"/> (default: "Supervisor" →
-/// View/Approve/Reject/Assign/Dispatch/Cancel/Annotate) grants only its listed actions.
+/// action. Every other entry in <paramref name="roleGrants"/> (default: "Supervisor" and
+/// "OrderSupervisor" → View/Approve/Reject/Assign/Dispatch/Cancel/Annotate) grants only its listed actions.
 /// A principal with no matching role abstains, same as every other built-in rule.
 /// </summary>
 file sealed class RoleBasedActionRule(
@@ -405,6 +405,13 @@ file sealed class RoleBasedActionRule(
         new Dictionary<string, IReadOnlySet<OrderAction>>(StringComparer.OrdinalIgnoreCase)
         {
             ["Supervisor"] = new HashSet<OrderAction>
+            {
+                OrderAction.View, OrderAction.Approve, OrderAction.Reject,
+                OrderAction.Assign, OrderAction.Dispatch, OrderAction.Cancel,
+                OrderAction.Annotate,
+            },
+            // XD01-600: a Supervisor's order actions for a role that edits no features (the seeder gives it no features:edit).
+            ["OrderSupervisor"] = new HashSet<OrderAction>
             {
                 OrderAction.View, OrderAction.Approve, OrderAction.Reject,
                 OrderAction.Assign, OrderAction.Dispatch, OrderAction.Cancel,
