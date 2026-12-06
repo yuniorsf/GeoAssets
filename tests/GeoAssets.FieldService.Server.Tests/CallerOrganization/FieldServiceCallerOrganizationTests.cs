@@ -102,8 +102,8 @@ public sealed class FieldServiceCallerOrganizationTests : IClassFixture<FieldSer
     /// <summary>
     /// A kernel that maps the token's organization claim refuses a token naming another organization than the identity record
     /// (<c>403 organization.mismatch</c>, XD01-492) — so this host refuses the request too, for reads and writes alike, before
-    /// anything is read or written. The refusal reaches the caller as the chassis' <c>503 kernel.unavailable</c>, as on
-    /// NeutralOperator.Server (XD01-565).
+    /// anything is read or written. The refusal reaches the caller as the kernel answered it, <c>403 organization.mismatch</c>,
+    /// as on NeutralOperator.Server (XD01-583; the chassis' <c>503 kernel.unavailable</c> before).
     /// </summary>
     [Fact]
     public async Task ATokenTheKernelRefusesAsMismatched_IsRefusedForReadsAndWrites_AndNothingIsWritten()
@@ -130,8 +130,8 @@ public sealed class FieldServiceCallerOrganizationTests : IClassFixture<FieldSer
 
         foreach (var response in refused)
         {
-            response.StatusCode.Should().Be(HttpStatusCode.ServiceUnavailable);
-            (await ReadJsonAsync(response)).GetProperty("code").GetString().Should().Be(KernelFailureTranslation.UnavailableProblemCode);
+            response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+            (await ReadJsonAsync(response)).GetProperty("code").GetString().Should().Be("organization.mismatch");
         }
 
         (await CountLedgerAsync(host)).Should().Be(before, "nothing was written");

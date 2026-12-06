@@ -1,3 +1,4 @@
+using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using GeoAssets.Identity.Authorization.Models;
@@ -21,7 +22,9 @@ namespace GeoAssets.Workflow.Hosting;
 /// success, or that does not arrive (a network failure, a timeout, a body that is not the shape), is no entitlement — the
 /// caller is then allowed less than the kernel would allow, never more, and a request that needs no cross-organization
 /// access is served as before. A kernel 401 to the forwarded token still throws
-/// <see cref="KernelRejectedCallerTokenException"/> (XD01-390).
+/// <see cref="KernelRejectedCallerTokenException"/> (XD01-390), and a kernel 403 to the caller's own <c>me</c> or
+/// <c>policies</c> — the kernel refusing the caller, e.g. <c>organization.mismatch</c> — throws
+/// <see cref="KernelRefusedCallerException"/> with the kernel's problem code (XD01-583).
 /// </para>
 /// </summary>
 public sealed class KernelGeoAuthorizationService(HttpClient http) : IGeoAuthorizationService
@@ -29,6 +32,7 @@ public sealed class KernelGeoAuthorizationService(HttpClient http) : IGeoAuthori
     private static readonly JsonSerializerOptions _opts = new(JsonSerializerDefaults.Web);
     private static readonly Uri MeRoute = new("me", UriKind.Relative);
     private static readonly Uri EntitlementsRoute = new("me/cross-org-entitlements", UriKind.Relative);
+    private static readonly Uri PoliciesRoute = new("policies", UriKind.Relative);
 
     private Task<AuthorizationContext>? _home;
     private Task<AuthorizationContext>? _context;
@@ -122,7 +126,7 @@ public sealed class KernelGeoAuthorizationService(HttpClient http) : IGeoAuthori
 
     private async Task<AuthorizationContext> FetchHomeAsync(CancellationToken ct)
     {
-        var dto = await http.GetFromJsonAsync<AuthorizationContextDto>(MeRoute, _opts, ct).ConfigureAwait(false)
+        var dto = await GetCallerScopedAsync<AuthorizationContextDto>(MeRoute, ct).ConfigureAwait(false)
             ?? throw new InvalidOperationException("The kernel's GET /api/identity/me returned an empty response.");
 
         return new AuthorizationContext
@@ -143,7 +147,7 @@ public sealed class KernelGeoAuthorizationService(HttpClient http) : IGeoAuthori
 
     private async Task<IReadOnlyList<AppPolicy>> FetchPoliciesAsync(CancellationToken ct)
     {
-        var dtos = await http.GetFromJsonAsync<List<PolicyDto>>(new Uri("policies", UriKind.Relative), _opts, ct).ConfigureAwait(false) ?? [];
+        var dtos = await GetCallerScopedAsync<List<PolicyDto>>(PoliciesRoute, ct).ConfigureAwait(false) ?? [];
         return [.. dtos.Select(p => new AppPolicy
         {
             Id = p.Id,
@@ -153,4 +157,53 @@ public sealed class KernelGeoAuthorizationService(HttpClient http) : IGeoAuthori
             Requirements = [.. p.Requirements.Select(r => new PolicyRequirement { Type = r.Type, Value = r.Value, ClaimValue = r.ClaimValue })],
         })];
     }
+
+    /// <summary>
+    /// A caller-scoped identity route's JSON answer. A 403 is the kernel refusing the caller
+    /// (<see cref="KernelRefusedCallerException"/>, with what its problem body says); any other failure throws
+    /// <see cref="HttpRequestException"/> with the kernel's status, as <c>GetFromJsonAsync</c> does.
+    /// </summary>
+    private async Task<T?> GetCallerScopedAsync<T>(Uri route, CancellationToken ct)
+    {
+        using var response = await http.GetAsync(route, ct).ConfigureAwait(false);
+        if (response.StatusCode == HttpStatusCode.Forbidden)
+            throw await RefusalAsync(KernelPath(route), response, ct).ConfigureAwait(false);
+
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadFromJsonAsync<T>(_opts, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>The kernel's refusal of the caller, with its problem body's <c>code</c>, <c>title</c> and <c>detail</c> when it has them.</summary>
+    private static async Task<KernelRefusedCallerException> RefusalAsync(string kernelPath, HttpResponseMessage response, CancellationToken ct)
+    {
+        string? code = null;
+        string? title = null;
+        string? detail = null;
+        try
+        {
+            var stream = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
+            await using (stream.ConfigureAwait(false))
+            {
+                using var problem = await JsonDocument.ParseAsync(stream, cancellationToken: ct).ConfigureAwait(false);
+                if (problem.RootElement.ValueKind == JsonValueKind.Object)
+                {
+                    code = StringProperty(problem.RootElement, "code");
+                    title = StringProperty(problem.RootElement, "title");
+                    detail = StringProperty(problem.RootElement, "detail");
+                }
+            }
+        }
+        catch (JsonException)
+        {
+            // No problem body: the refusal stands without the kernel's code.
+        }
+
+        return new KernelRefusedCallerException(kernelPath, code, title, detail);
+    }
+
+    private string KernelPath(Uri route) =>
+        http.BaseAddress is { } baseAddress ? new Uri(baseAddress, route).AbsolutePath : route.OriginalString;
+
+    private static string? StringProperty(JsonElement element, string name) =>
+        element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
 }

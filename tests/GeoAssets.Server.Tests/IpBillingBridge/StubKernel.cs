@@ -136,6 +136,14 @@ internal sealed class StubKernel : IAsyncDisposable
                             return;
                         }
 
+                        if (BridgeCallers.ByToken.TryGetValue(BearerToken(context), out var caller) && caller.KernelRefusesAsMismatched)
+                        {
+                            context.Response.StatusCode = (int)HttpStatusCode.Forbidden;
+                            context.Response.ContentType = "application/problem+json";
+                            await context.Response.WriteAsync("""{ "title": "The caller's organization is ambiguous", "status": 403, "detail": "The token names an organization other than the one the user is a member of.", "code": "organization.mismatch" }""");
+                            return;
+                        }
+
                         if (GrantUpsertConflicts && HttpMethods.IsPut(context.Request.Method) && string.Equals(context.Request.Path.Value, "/api/identity/organization-grants", StringComparison.Ordinal))
                         {
                             context.Response.StatusCode = (int)HttpStatusCode.Conflict;
@@ -171,6 +179,11 @@ internal sealed class StubKernel : IAsyncDisposable
         using var scope = _host!.Services.CreateScope();
         return await scope.ServiceProvider.GetRequiredService<IOrganizationGrantRepository>().GetSyncBatchAsync(0, 1000);
     }
+
+    private static string BearerToken(HttpContext context) =>
+        context.Request.Headers.Authorization.ToString() is { } header && header.StartsWith("Bearer ", StringComparison.Ordinal)
+            ? header["Bearer ".Length..]
+            : string.Empty;
 
     private GeoIdentityDbContext NewContext() =>
         new(new DbContextOptionsBuilder<GeoIdentityDbContext>().UseSqlite(_connectionString).Options);

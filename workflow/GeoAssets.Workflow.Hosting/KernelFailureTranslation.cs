@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Net;
 using GeoAssets.Workflow.Rest;
 
@@ -11,6 +12,9 @@ namespace GeoAssets.Workflow.Hosting;
 ///   <item>the kernel rejecting the caller's forwarded token (<see cref="KernelRejectedCallerTokenException"/>, a kernel
 ///   401 to the caller's own token) — 502 <see cref="TokenRejectedProblemCode"/>: a deployment misconfiguration (the
 ///   kernel does not accept this host's audience), logged once at Error with what diagnoses it;</item>
+///   <item>the kernel refusing the caller itself on its caller-scoped identity routes (<see cref="KernelRefusedCallerException"/>,
+///   a kernel 403 to the caller's own token, e.g. <c>organization.mismatch</c>, XD01-583) — 403 with the kernel's problem
+///   code (else <see cref="ForbiddenProblemCode"/>), title and detail: an access decision, not an outage;</item>
 ///   <item>the kernel refusing what this host sent on the caller's behalf (an <see cref="HttpRequestException"/> with 400)
 ///   — 400 <see cref="RejectedProblemCode"/>;</item>
 ///   <item>the kernel refusing an organization-grant upsert because concurrent writes of its key raced it
@@ -26,6 +30,9 @@ public static partial class KernelFailureTranslation
     public const string RejectedProblemCode = "kernel.rejected";
     public const string TokenRejectedProblemCode = "kernel.token-rejected";
     public const string ConflictProblemCode = "kernel.conflict";
+    public const string ForbiddenProblemCode = "kernel.forbidden";
+
+    private const int MaxProblemCodeLength = 100;
 
     private const string TokenRejectedCause =
         "The kernel does not accept this token's audience — add it to the kernel's AzureAdCiam:AdditionalAudiences, or use the kernel's API audience.";
@@ -55,6 +62,10 @@ public static partial class KernelFailureTranslation
                         detail: detail,
                         extensions: new Dictionary<string, object?>(StringComparer.Ordinal) { ["code"] = TokenRejectedProblemCode })
                     .ExecuteAsync(context).ConfigureAwait(false);
+            }
+            catch (KernelRefusedCallerException ex) when (!context.Response.HasStarted)
+            {
+                await AnswerRefusedCallerAsync(context, ex).ConfigureAwait(false);
             }
             catch (OrganizationGrantConflictException ex) when (!context.Response.HasStarted)
             {
@@ -88,11 +99,36 @@ public static partial class KernelFailureTranslation
         });
     }
 
+    /// <summary>The kernel's refusal of the caller (XD01-583), passed on as the kernel answered it: 403, its code, title and detail.</summary>
+    private static Task AnswerRefusedCallerAsync(HttpContext context, KernelRefusedCallerException ex)
+    {
+        var code = IsProblemCode(ex.KernelProblemCode) ? ex.KernelProblemCode : ForbiddenProblemCode;
+        LogKernelRefusedCaller(Logger(context), context.Request.Path, ex.KernelPath, code);
+
+        return Results.Problem(
+                statusCode: StatusCodes.Status403Forbidden,
+                title: string.IsNullOrWhiteSpace(ex.KernelTitle) ? "The GeoAssets kernel refused the caller." : ex.KernelTitle,
+                detail: string.IsNullOrWhiteSpace(ex.KernelDetail) ? null : ex.KernelDetail,
+                extensions: new Dictionary<string, object?>(StringComparer.Ordinal) { ["code"] = code })
+            .ExecuteAsync(context);
+    }
+
+    /// <summary>
+    /// Whether the kernel's problem code can be passed on as it is: a short token of letters, digits and <c>.-_:</c> (as
+    /// <c>organization.mismatch</c>) — anything else is not echoed to the caller.
+    /// </summary>
+    private static bool IsProblemCode([NotNullWhen(true)] string? code) =>
+        code is { Length: > 0 and <= MaxProblemCodeLength }
+        && code.All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '-' or '_' or ':');
+
     private static ILogger Logger(HttpContext context) =>
         context.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger(typeof(KernelFailureTranslation).FullName!);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "A call to the kernel failed while serving {Path} (kernel status {KernelStatus}).")]
     private static partial void LogKernelFailure(ILogger logger, string path, int? kernelStatus, Exception exception);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The kernel refused the caller while serving {Path}: {KernelPath} answered 403 ({ProblemCode}).")]
+    private static partial void LogKernelRefusedCaller(ILogger logger, string path, string? kernelPath, string problemCode);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The kernel refused a concurrent organization-grant write while serving {Path}; the caller may repeat it.")]
     private static partial void LogKernelConflict(ILogger logger, string path, Exception exception);

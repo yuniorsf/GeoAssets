@@ -8,6 +8,7 @@ internal static class BridgeCallers
     public const string ReaderToken = "ip-billing-reader";
     public const string AdministratorToken = "administrator-without-the-permission";
     public const string WrongAudienceToken = "token-the-kernel-does-not-accept";
+    public const string MismatchedToken = "token-naming-another-organization";
 
     public const string ServiceCallerRole = "GeoAssets.ServiceCaller";
     public const string ManagePermission = "ip-billing:reference-manage";
@@ -19,5 +20,6 @@ internal static class BridgeCallers
         [ReaderToken] = new("reader", [], ["ip-billing:read"]),
         [AdministratorToken] = new("administrator", ["Administrator"], ["users:read"]),
         [WrongAudienceToken] = new("wrong-audience", [], [ManagePermission], KernelAcceptsToken: false),
+        [MismatchedToken] = new("mismatched", [], [ManagePermission, "ip-billing:read"], KernelRefusesAsMismatched: true),
     };
 }

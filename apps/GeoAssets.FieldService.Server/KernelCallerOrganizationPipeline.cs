@@ -6,9 +6,9 @@ namespace GeoAssets.FieldService.Server;
 /// The caller's organization for this host's data scope (XD01-579): the chassis' <c>UseKernelCallerOrganization</c> —
 /// the kernel's answer for the caller's own token, read into <see cref="KernelCallerOrganization"/>, which
 /// <see cref="KernelTenantContext"/> stamps every FieldService store with — behind the chassis'
-/// <c>UseKernelFailureTranslation</c>, so a kernel that refuses the caller (its <c>403 organization.mismatch</c>
-/// included), rejects the forwarded token or cannot be reached answers the chassis' problem (<c>503 kernel.unavailable</c>,
-/// <c>502 kernel.token-rejected</c>, …) and the request goes no further.
+/// <c>UseKernelFailureTranslation</c>, so a kernel that refuses the caller (its <c>403 organization.mismatch</c>, answered
+/// <c>403</c> with that code — XD01-583), rejects the forwarded token or cannot be reached answers the chassis' problem
+/// (<c>502 kernel.token-rejected</c>, <c>503 kernel.unavailable</c>, …) and the request goes no further.
 /// <para>
 /// Unlike the other vertical hosts, the translation wraps this lookup only, not the routes after it: this host's routes
 /// call other HTTP services (the kernel's asset routes, ERP and BSS/OSS systems) and keep their own answers for those
