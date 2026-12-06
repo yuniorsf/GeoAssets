@@ -54,12 +54,11 @@ builder.Services.AddSingleton(TimeProvider.System);
 // (see LoadRegistryFromDbAsync below). Modules add their own order types to this registry
 // (ConfigureOrderTypeRegistry) when AddGeoAssetsModules runs below.
 builder.Services.AddOrderTypeRegistry();
-builder.Services.AddWorkflowPersistence(o => o.UseNpgsql(
-    connectionString,
-    // ServiceOrderDbContext lives in GeoAssets.Workflow.EFCore (kept provider-agnostic —
-    // see its own doc comment), so migrations targeting Postgres are generated into this
-    // (Server) project instead, which already legitimately depends on Npgsql.
-    npgsql => npgsql.MigrationsAssembly("GeoAssets.Server")));
+// ServiceOrderDbContext lives in GeoAssets.Workflow.EFCore (kept provider-agnostic — see its own doc comment), so
+// migrations targeting Postgres are generated into this (Server) project instead, which already legitimately depends on
+// Npgsql. Its connections and transactions are stamped with the request's organization (HttpTenantContext) for the
+// workflow tables' row-level security, as on the vertical hosts (XD01-601).
+builder.Services.AddTenantScopedWorkflowPersistence(connectionString, "GeoAssets.Server");
 // The grant-aware read path (XD01-328), so GET /api/workflow/service-orders also lists the orders the caller's grants
 // reach (XD01-408) — see GrantedServiceOrderList.
 builder.Services.AddCrossOrganizationServiceOrderReader();

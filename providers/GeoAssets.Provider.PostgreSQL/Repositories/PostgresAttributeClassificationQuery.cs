@@ -183,6 +183,7 @@ public sealed class PostgresAttributeClassificationQuery : IAttributeClassificat
     {
         var cap = request.EffectiveMaxCategories;
         var (total, categories) = await ReadAsync(
+            scope,
             (connection, transaction) =>
             {
                 var command = new NpgsqlCommand(UniqueValuesSql, connection, transaction);
@@ -214,6 +215,7 @@ public sealed class PostgresAttributeClassificationQuery : IAttributeClassificat
         var classes = request.EffectiveClasses;
         var quantiles = request.Method == AttributeClassificationMethod.Quantiles;
         var summary = await ReadAsync(
+            scope,
             (connection, transaction) =>
             {
                 var command = quantiles
@@ -268,12 +270,12 @@ public sealed class PostgresAttributeClassificationQuery : IAttributeClassificat
 
     /// <exception cref="TimeoutException">The statement ran past <see cref="QueryTimeout"/>.</exception>
     private async Task<T> ReadAsync<T>(
-        Func<NpgsqlConnection, NpgsqlTransaction, NpgsqlCommand> prepare, Func<NpgsqlDataReader, CancellationToken, Task<T>> read)
+        FeatureReadScope scope, Func<NpgsqlConnection, NpgsqlTransaction, NpgsqlCommand> prepare, Func<NpgsqlDataReader, CancellationToken, Task<T>> read)
     {
         using var timeout = new CancellationTokenSource(QueryTimeout + ClientGrace, _timeProvider);
         try
         {
-            return await ExecuteAsync(prepare, read, timeout.Token).ConfigureAwait(false);
+            return await ExecuteAsync(scope, prepare, read, timeout.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException ex) when (timeout.IsCancellationRequested)
         {
@@ -293,6 +295,7 @@ public sealed class PostgresAttributeClassificationQuery : IAttributeClassificat
         new(string.Create(CultureInfo.InvariantCulture, $"An attribute classification ran past its {QueryTimeout.TotalSeconds:0} s timeout."), inner);
 
     private async Task<T> ExecuteAsync<T>(
+        FeatureReadScope scope,
         Func<NpgsqlConnection, NpgsqlTransaction, NpgsqlCommand> prepare,
         Func<NpgsqlDataReader, CancellationToken, Task<T>> read,
         CancellationToken timeout)
@@ -300,13 +303,15 @@ public sealed class PostgresAttributeClassificationQuery : IAttributeClassificat
         var db = new GeoAssetsDbContext(_dbOptions, _tenantContext);
         await using (db.ConfigureAwait(false))
         {
-            // The transaction exists for TenantTransactionInterceptor's transaction-local stamp and the local statement_timeout.
+            // The transaction exists for the transaction-local stamps (TenantTransactionInterceptor's, the scope's grants) and
+            // the local statement_timeout.
             var transaction = await db.Database.BeginTransactionAsync(timeout).ConfigureAwait(false);
             await using (transaction.ConfigureAwait(false))
             {
                 var connection = (NpgsqlConnection)db.Database.GetDbConnection();
                 var npgsqlTransaction = (NpgsqlTransaction)transaction.GetDbTransaction();
                 await LimitStatementTimeAsync(connection, npgsqlTransaction, timeout).ConfigureAwait(false);
+                await scope.StampAsync(connection, npgsqlTransaction, timeout).ConfigureAwait(false);
 
                 var command = prepare(connection, npgsqlTransaction);
                 await using (command.ConfigureAwait(false))

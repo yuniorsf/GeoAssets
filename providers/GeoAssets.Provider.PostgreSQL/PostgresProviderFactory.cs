@@ -28,14 +28,17 @@ public sealed class PostgresProviderFactory(
         var db     = new GeoAssetsDbContext(options);
         var logger = loggerFactory.CreateLogger<PostgresAssetProvider>();
 
-        // Apply any pending migrations (idempotent)
-        db.Database.Migrate();
+        // Apply any pending migrations (idempotent) — only when some are pending: EF Core's Migrate creates the history table
+        // "if not exists", which needs CREATE on the schema even when it exists, and the hosts' production role, which
+        // neither owns the tables nor may create any, finds nothing pending after the migration Job (XD01-601).
+        if (db.Database.GetPendingMigrations().Any())
+            db.Database.Migrate();
 
         return new PostgresAssetProvider(db, options, logger, timeProvider, tileInvalidation, featureWrites);
     }
 
     /// <summary>
-    /// Async counterpart to <see cref="Create"/> — migrates and pre-warms the cache before
+    /// Async counterpart to <see cref="Create"/> — migrates (when migrations are pending) and pre-warms the cache before
     /// returning, so the provider's sync read surface (<c>GetAll</c>, <c>GetById</c>, etc.) never
     /// falls through to a blocking DB round trip on first use (XD01-161).
     /// </summary>
@@ -57,7 +60,9 @@ public sealed class PostgresProviderFactory(
         var db     = new GeoAssetsDbContext(options);
         var logger = loggerFactory.CreateLogger<PostgresAssetProvider>();
 
-        await db.Database.MigrateAsync(ct).ConfigureAwait(false);
+        // Only when some are pending, as Create does (XD01-601).
+        if ((await db.Database.GetPendingMigrationsAsync(ct).ConfigureAwait(false)).Any())
+            await db.Database.MigrateAsync(ct).ConfigureAwait(false);
 
         var provider = new PostgresAssetProvider(db, options, logger, timeProvider, tileInvalidation, featureWrites);
         if (warmCache) await provider.WarmCacheAsync(ct).ConfigureAwait(false);

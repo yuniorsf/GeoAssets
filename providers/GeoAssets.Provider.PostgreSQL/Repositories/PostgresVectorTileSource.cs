@@ -327,16 +327,20 @@ public sealed class PostgresVectorTileSource : IVectorTileSource
         var db = new GeoAssetsDbContext(_dbOptions, _tenantContext);
         await using (db.ConfigureAwait(false))
         {
-            // The transaction exists for TenantTransactionInterceptor's transaction-local stamp; this is a single read.
+            // The transaction exists for the transaction-local stamps (TenantTransactionInterceptor's, the scope's grants);
+            // this is a single read.
             var transaction = await db.Database.BeginTransactionAsync(timeout.Token).ConfigureAwait(false);
             await using (transaction.ConfigureAwait(false))
             {
+                var connection = (NpgsqlConnection)db.Database.GetDbConnection();
+                var npgsqlTransaction = (NpgsqlTransaction)transaction.GetDbTransaction();
+                await scope.StampAsync(connection, npgsqlTransaction, timeout.Token).ConfigureAwait(false);
+
                 // Up to CellRollupMaxZoom the aggregates come from the cell rollup, with a scope-limited grant's features added.
                 var sql = address.Z > CellRollupMaxZoom ? LiveTileSql
                     : scope.Scopes.Length > 0 ? ScopedRollupTileSql
                     : RollupTileSql;
-                var command = new NpgsqlCommand(
-                    sql, (NpgsqlConnection)db.Database.GetDbConnection(), (NpgsqlTransaction)transaction.GetDbTransaction());
+                var command = new NpgsqlCommand(sql, connection, npgsqlTransaction);
                 await using (command.ConfigureAwait(false))
                 {
                     AddParameters(command, address, scope, layers, discrete, aggregate, properties);

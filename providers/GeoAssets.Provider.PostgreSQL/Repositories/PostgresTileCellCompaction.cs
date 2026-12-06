@@ -10,8 +10,10 @@ namespace GeoAssets.Provider.PostgreSQL.Repositories;
 /// pending changes together never sees a change twice or not at all. Changes are folded in id order, cells upserted in
 /// key order. A transaction-scoped advisory lock keeps one replica compacting at a time; the others answer 0.
 ///
-/// <para>Runs as the connection string's role: the rollup's Row-Level Security is enabled, not forced, so its owner (the
-/// role the hosts connect as) folds every organization's changes.</para>
+/// <para>Any role may run it: the fold is a SECURITY DEFINER function owned by the rollup's owner, whose Row-Level Security
+/// is enabled, not forced, so it folds every organization's changes even for a host connecting as a role that neither
+/// owns the tables nor bypasses their policies (XD01-601), which would otherwise see and fold its own organization's
+/// only.</para>
 /// </summary>
 public sealed class PostgresTileCellCompaction : ITileCellCompaction
 {
@@ -24,44 +26,16 @@ public sealed class PostgresTileCellCompaction : ITileCellCompaction
     /// <summary>The highest level the rollup keeps: a <see cref="PostgresVectorTileSource.CellRollupMaxZoom"/> tile's cells.</summary>
     public const int MaxLevel = PostgresVectorTileSource.CellRollupMaxZoom + PostgresVectorTileSource.AggregateGridLevels;
 
-    private const string CompactSql = """
-        WITH locked AS (
-            SELECT pg_try_advisory_xact_lock(hashtext('geoassets.geo_entity_tile_cell')) AS held
-        ),
-        batch AS (
-            DELETE FROM geo_entity_tile_cell_change
-            WHERE "Id" IN (
-                SELECT c."Id" FROM geo_entity_tile_cell_change c, locked
-                WHERE locked.held
-                ORDER BY c."Id"
-                LIMIT @batch)
-            RETURNING "OrganizationId", "AssetTypeId", "X", "Y", "Count"
-        ),
-        folded AS (
-            INSERT INTO geo_entity_tile_cell AS cell
-                ("OrganizationId", "AssetTypeId", "Level", "TileX", "TileY", "X", "Y", "Count", "SumX", "SumY")
-            SELECT s.organization, s.asset_type, s.level, s.x >> 6, s.y >> 6, s.x, s.y, sum(s.count), sum(s.sx), sum(s.sy)
-            FROM (
-                SELECT b."OrganizationId" AS organization, b."AssetTypeId" AS asset_type, l.level::smallint AS level,
-                       geo_entity_tile_cell_index(b."X", l.level) AS x, geo_entity_tile_cell_index(b."Y", l.level) AS y,
-                       b."Count" AS count, b."X" * b."Count" AS sx, b."Y" * b."Count" AS sy
-                FROM batch b
-                CROSS JOIN generate_series(@minLevel, @maxLevel) AS l(level)
-            ) AS s
-            GROUP BY s.organization, s.asset_type, s.level, s.x, s.y
-            HAVING sum(s.count) <> 0 OR sum(s.sx) <> 0 OR sum(s.sy) <> 0
-            ORDER BY s.organization, s.asset_type, s.level, s.x, s.y
-            ON CONFLICT ON CONSTRAINT "PK_geo_entity_tile_cell" DO UPDATE SET
-                "Count" = cell."Count" + EXCLUDED."Count",
-                "SumX" = CASE WHEN cell."Count" + EXCLUDED."Count" = 0 THEN 0 ELSE cell."SumX" + EXCLUDED."SumX" END,
-                "SumY" = CASE WHEN cell."Count" + EXCLUDED."Count" = 0 THEN 0 ELSE cell."SumY" + EXCLUDED."SumY" END
-        )
-        SELECT count(*)::int FROM batch
-        """;
+    /// <summary>
+    /// The fold itself is the <c>AdmitSharedAndGrantedReadsUnderRowLevelSecurity</c> migration's
+    /// <c>geo_entity_tile_cell_compact</c> (XD01-601): SECURITY DEFINER, so it runs as the tables' owner, whose row-level
+    /// security policies don't apply.
+    /// </summary>
+    private const string CompactSql = "SELECT geo_entity_tile_cell_compact(@batch, @minLevel, @maxLevel)";
 
     private readonly string _connectionString;
 
-    /// <param name="connectionString">The GeoAssets database's, migrated with <c>AddGeoEntityTileCells</c>.</param>
+    /// <param name="connectionString">The GeoAssets database's, migrated through <c>AdmitSharedAndGrantedReadsUnderRowLevelSecurity</c>.</param>
     /// <param name="batchSize">The most changes one compaction folds; <c>null</c> = <see cref="DefaultBatchSize"/>.</param>
     public PostgresTileCellCompaction(string connectionString, int? batchSize = null)
     {

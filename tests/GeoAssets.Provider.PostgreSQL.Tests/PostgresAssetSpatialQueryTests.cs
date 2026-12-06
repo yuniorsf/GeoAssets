@@ -366,10 +366,10 @@ public sealed class PostgresAssetSpatialQueryTests(PostgresContainerFixture fixt
             .UseNpgsql(appRoleConnectionString, npgsql => npgsql.UseNetTopologySuite())
             .Options;
 
-        // Control: with nothing stamped, the policy hides every row from this role — and
-        // IgnoreQueryFilters rules out the application-level filter as the reason.
+        // Control: a context without a tenant is stamped as the shared session (XD01-601), so the policy hides every
+        // organization's row from this role — and IgnoreQueryFilters rules out the application-level filter as the reason.
         await using (var unstamped = new GeoAssetsDbContext(appRoleOptions))
-            (await unstamped.GeoEntities.IgnoreQueryFilters().CountAsync()).Should().Be(0);
+            (await unstamped.GeoEntities.IgnoreQueryFilters().CountAsync(e => e.OrganizationId != Guid.Empty)).Should().Be(0);
 
         var forA = await IdsAsync(new PostgresAssetSpatialQuery(appRoleOptions, new FakeTenantContext(OrgA))
             .FindCoveredByAsync(Area, Unfiltered, CancellationToken.None));

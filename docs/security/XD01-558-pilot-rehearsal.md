@@ -27,7 +27,7 @@ fails on COELBA's own members' reads. Seven tickets block XD01-217: XD01-599, 60
 |---|---|---|---|
 | F1 | An ISP cannot create an order on COELBA's poles | XD01-599 (Done: by design) | no |
 | F2 | No built-in role creates or approves pole work without `features:edit` | XD01-600 (Done: `OrderSupervisor`) | no |
-| F3 | Row-level security hides shared rows and grant reads under a non-owner role | XD01-601 | yes |
+| F3 | Row-level security hides shared rows and grant reads under a non-owner role | XD01-601 (fixed locally); XD01-608, XD01-609 before the hosts switch roles | yes |
 | F4 | NeutralOperator.Server mirrors no organization grants: COELBA can't see or approve an ISP's attachment request | XD01-603 | yes |
 | F5 | An ISP's order list failed on a stale Web image | XD01-602 (Done: tests only) | no |
 | F6 | Counter-based alerts miss the first occurrence | XD01-604 | yes |
@@ -59,7 +59,10 @@ fails on COELBA's own members' reads. Seven tickets block XD01-217: XD01-599, 60
   (`OrganizationId = app.current_organization_id`) also hides the shared rows (all-zero organization) and the granted
   organization's rows that the tile source, the render query and `features/bounds` add with `IgnoreQueryFilters()`
   (§2.1, checks P2 and K1). An ISP would then see none of COELBA's poles, and organization callers none of the shared
-  features. This is a go-live blocker for the non-owner role, not a leak. XD01-601.
+  features. This is a go-live blocker for the non-owner role, not a leak. XD01-601. **Fixed locally (XD01-601):** the
+  policies read the shared rows and what the session's read grants add, writes stay the session's organization's, and
+  the kernel runs as a silo under a non-owner `NOBYPASSRLS` role in its tests; the performance and workflow items left
+  are in the go-live checklist's row 0.3.
 - **F4 — COELBA cannot see or approve an ISP's attachment request.** Both ISPs submitted one in the *Portal del
   Inquilino* (ISP A `575df14f-…` at 01:28, ISP B `8dfa3e1e-…` at 01:31 UTC). The attachment-request grants that let
   COELBA act on them exist in the kernel (Setup), but NeutralOperator.Server mirrors no organization grants, so its

@@ -44,7 +44,8 @@ install/upgrade and leaves the previous pods running. See [`../README.md`](../RE
 Production: Key Vault through the Secrets Store CSI driver (`secretsStoreCsi.*`, see the kernel chart's README) or
 External Secrets Operator. Locally `deploy/helm/kind/up.sh` creates `neutral-operator-secrets`, the client secret read
 from the git-ignored `deploy/neutral-operator/.env`. In production the connection string's role is neither a superuser
-nor the tables' owner and has `NOBYPASSRLS` (row-level security). The values are read at start: a rotated Secret takes
+nor the tables' owner and has `NOBYPASSRLS` (row-level security), granted by the owner as the kernel chart's README
+says, on the schemas `public` and `neutral_operator`. The values are read at start: a rotated Secret takes
 effect after `kubectl rollout restart` or through a reloader (e.g. `reloader.stakater.com/auto: "true"` in
 `podAnnotations`). The migration Jobs read `migrations.secretKey` of the same Secret (blank = `connectionString`): in
 production a key of its own whose role owns the tables.

@@ -41,4 +41,18 @@ public sealed class TenantSessionInterceptor(ITenantContext tenantContext) : DbC
 
         await base.ConnectionOpenedAsync(connection, eventData, cancellationToken).ConfigureAwait(false);
     }
+
+    /// <summary>The synchronous open (a synchronous EF Core query or <c>SaveChanges</c>) is stamped the same way.</summary>
+    public override void ConnectionOpened(DbConnection connection, ConnectionEndEventData eventData)
+    {
+        if (connection is NpgsqlConnection npgsqlConnection)
+        {
+            using var command = npgsqlConnection.CreateCommand();
+            command.CommandText = SetOrganizationIdSql;
+            command.Parameters.Add(new NpgsqlParameter("orgId", tenantContext.CurrentOrganizationId.ToString()));
+            command.ExecuteNonQuery();
+        }
+
+        base.ConnectionOpened(connection, eventData);
+    }
 }
