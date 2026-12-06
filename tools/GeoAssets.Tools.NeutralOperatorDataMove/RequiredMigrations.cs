@@ -11,10 +11,10 @@ namespace GeoAssets.Tools.NeutralOperatorDataMove;
 internal static class RequiredMigrations
 {
     /// <summary>The kernel <c>ServiceOrderDbContext</c> chain's head (in <c>GeoAssets.Server</c>).</summary>
-    public const string KernelServiceOrders = "20261202203550_AddServiceOrderSourceTenantDomain";
+    public const string KernelServiceOrders = "20261206150000_AddTargetLedgerCrossOrganizationChecks";
 
     /// <summary>NeutralOperator.Server's <c>ServiceOrderDbContext</c> chain's head (in <c>GeoAssets.NeutralOperator.Server</c>).</summary>
-    public const string NeutralOperatorServerServiceOrders = "20261202203534_AddServiceOrderSourceTenantDomain";
+    public const string NeutralOperatorServerServiceOrders = "20261206150020_AddServiceOrderTargetIdCheck";
 
     /// <summary>The history table of both <c>ServiceOrderDbContext</c> chains (EF's default).</summary>
     public const string ServiceOrderHistoryTable = "__EFMigrationsHistory";

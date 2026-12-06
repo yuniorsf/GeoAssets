@@ -104,8 +104,8 @@ public sealed class RefusalTests : IAsyncLifetime, IAsyncDisposable
 
     public static TheoryData<string, string, string> NotAtHead => new()
     {
-        { "kernel", """DELETE FROM public."__EFMigrationsHistory" WHERE "MigrationId" = '20261202203550_AddServiceOrderSourceTenantDomain'""", "migrations.service-orders" },
-        { "target", """DELETE FROM public."__EFMigrationsHistory" WHERE "MigrationId" = '20261202203534_AddServiceOrderSourceTenantDomain'""", "migrations.service-orders" },
+        { "kernel", """DELETE FROM public."__EFMigrationsHistory" WHERE "MigrationId" = '20261206150000_AddTargetLedgerCrossOrganizationChecks'""", "migrations.service-orders" },
+        { "target", """DELETE FROM public."__EFMigrationsHistory" WHERE "MigrationId" = '20261206150020_AddServiceOrderTargetIdCheck'""", "migrations.service-orders" },
         { "target", """DELETE FROM neutral_operator."__EFMigrationsHistory_neutral_operator" WHERE "MigrationId" = (SELECT max("MigrationId") FROM neutral_operator."__EFMigrationsHistory_neutral_operator")""", "migrations.neutral-operator" },
         { "kernel", """INSERT INTO neutral_operator."__EFMigrationsHistory_neutral_operator" ("MigrationId","ProductVersion") VALUES ('29991231000000_FromTheFuture','10.0.7')""", "migrations.neutral-operator" },
     };

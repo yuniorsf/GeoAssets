@@ -54,6 +54,7 @@ public sealed class IpBillingServiceOrderMigrationChainTests
         "service_order_recipient_action_is_granted",
         "service_order_recipient_actions_granted",
         "service_order_recipient_change_is_granted",
+        "service_order_target_ids_taken",
         "service_order_target_stays_on_order",
         "service_order_targets_set_kernel_order_id",
         "touch_service_orders_row_version",
@@ -105,8 +106,9 @@ public sealed class IpBillingServiceOrderMigrationChainTests
 
         await ipBilling.Database.MigrateAsync();
         var ipBillingTables = await QueryAsync(ipBilling, UserTablesSql);
-        (await serviceOrders.Database.GetPendingMigrationsAsync()).Should().ContainSingle()
-            .Which.Should().EndWith("_InitialIpBillingServiceOrderIsolation");
+        (await serviceOrders.Database.GetPendingMigrationsAsync()).Should().SatisfyRespectively(
+            first => first.Should().EndWith("_InitialIpBillingServiceOrderIsolation"),
+            second => second.Should().EndWith("_AddServiceOrderTargetIdCheck"));
 
         await serviceOrders.Database.MigrateAsync();
 

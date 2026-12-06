@@ -195,6 +195,50 @@ public sealed class TargetLedgerEndToEndTests
             return await db.Database.SqlQueryRaw<string>(sql).ToListAsync();
         }
 
+        /// <summary>
+        /// What <see cref="SecurityTestContainerFixture.TenantScopedRole"/> reads on a session of <paramref name="organization"/>:
+        /// the rows of "ServiceOrderTargets" and "ServiceOrders" it sees, and the usages of <c>shared</c> and <c>f2</c> that
+        /// <c>target_ledger_open_usages</c> answers for order <c>vertical-b/b1</c>.
+        /// </summary>
+        public async Task<(long Targets, long Orders, long Usages)> ReadAsRoleAsync(Guid organization)
+        {
+            await using var connection = new NpgsqlConnection(SecurityTestContainerFixture.AsScopedRole(OwnerConnectionString));
+            await connection.OpenAsync();
+            await using var read = new NpgsqlCommand(
+                """
+                SELECT set_config('app.current_organization_id', @org, false);
+                SELECT (SELECT count(*) FROM "ServiceOrderTargets"),
+                       (SELECT count(*) FROM "ServiceOrders"),
+                       (SELECT count(*) FROM target_ledger_open_usages(ARRAY['shared', 'f2'], 'vertical-b', 'b1'));
+                """,
+                connection);
+            read.Parameters.Add(new NpgsqlParameter("org", organization.ToString()));
+            await using var reader = await read.ExecuteReaderAsync();
+            await reader.NextResultAsync();
+            await reader.ReadAsync();
+            return (reader.GetInt64(0), reader.GetInt64(1), reader.GetInt64(2));
+        }
+
+        /// <summary>An in-process (kernel) order of <paramref name="organization"/> holding <paramref name="featureId"/>, written as the owner.</summary>
+        public async Task SeedKernelOrderAsync(string orderId, Guid organization, string featureId)
+        {
+            await using var owner = new NpgsqlConnection(OwnerConnectionString);
+            await owner.OpenAsync();
+            await using var insert = new NpgsqlCommand(
+                """
+                INSERT INTO "ServiceOrders" ("Id", "Title", "Description", "OrderTypeId", "Status", "Priority", "CreatedBy", "OrganizationId", "CreatedAt", "AttributesJson", "FeatureIdsJson")
+                VALUES (@order, 'Order', '', 'inspection', 'Draft', 0, 'tester', @org, now(), '{}', '[]');
+                INSERT INTO "ServiceOrderTargets" ("Id", "ServiceOrderId", "FeatureId", "AssetTypeId", "ActivityIdsJson", "Status", "ConflictLevel", "AddedAt", "AddedBy", "OrganizationId", "Version")
+                VALUES (@target, @order, @feature, 'pole', '[]', 'Pending', 0, now(), 'tester', @org, 0);
+                """,
+                owner);
+            insert.Parameters.Add(new NpgsqlParameter("order", orderId));
+            insert.Parameters.Add(new NpgsqlParameter("target", TargetLedger.TargetId(TargetLedger.KernelVerticalId, orderId, featureId)));
+            insert.Parameters.Add(new NpgsqlParameter("feature", featureId));
+            insert.Parameters.Add(new NpgsqlParameter("org", organization));
+            await insert.ExecuteNonQueryAsync();
+        }
+
         public async ValueTask DisposeAsync()
         {
             Client.Dispose();
@@ -462,5 +506,112 @@ public sealed class TargetLedgerEndToEndTests
         status.Should().Be(HttpStatusCode.Conflict);
         body.GetProperty("conflicts")[0].TryGetProperty("orderId", out var orderId).Should().BeFalse("another organization's holder is not named");
         orderId.ValueKind.Should().Be(JsonValueKind.Undefined);
+    }
+
+    // ── Across organizations, as the non-owner role and as the owner (XD01-609) ──────────────────────────────
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Routes_AnotherOrganizationsExclusiveHold_Is409_WhetherOrNotTheRoleIsSubjectToRowLevelSecurity(bool connectAsRole)
+    {
+        await using var host = await LedgerHost.StartAsync(connectAsRole);
+        (await SendAsync(host, Post($"{Base}/vertical-a/a1/reserve", ReserveBody(OrgY, "a-type", "shared")))).Status.Should().Be(HttpStatusCode.OK);
+
+        var (status, body) = await SendAsync(host, Post($"{Base}/vertical-b/b1/reserve", ReserveBody(OrgX, "b-type", "shared")));
+
+        status.Should().Be(HttpStatusCode.Conflict);
+        body.GetProperty("code").GetString().Should().Be("targets.conflict");
+        var conflict = body.GetProperty("conflicts").EnumerateArray().Should().ContainSingle().Subject;
+        conflict.GetProperty("featureId").GetString().Should().Be("shared");
+        conflict.GetProperty("verticalId").GetString().Should().Be("vertical-a");
+        conflict.TryGetProperty("orderId", out _).Should().BeFalse("another organization's holder is not named");
+        (await host.QueryAsync("""SELECT ("VerticalId" || ':' || "OrganizationId")::text AS "Value" FROM "ServiceOrderTargets" """))
+            .Should().Equal($"vertical-a:{OrgY}");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AnotherOrganizationsExclusiveHold_BlocksTheReservation_WithTheHolderRedacted(bool connectAsRole)
+    {
+        await using var host = await LedgerHost.StartAsync(connectAsRole);
+        await ReserveAsync(host, Order(host, "vertical-a", "a-type", "a1", OrgX), "shared");
+
+        var act = () => ReserveAsync(host, Order(host, "vertical-b", "b-type", "b1", OrgY), "shared");
+
+        (await act.Should().ThrowAsync<TargetLedgerConflictException>()).Which.Conflicts.Should()
+            .Equal(new TargetLedgerConflict("shared", "vertical-a", OrderTargetExclusivity.BlockOnOverlap, null, null));
+        (await host.QueryAsync("""SELECT count(*)::text AS "Value" FROM "ServiceOrderTargets" WHERE "OrganizationId" = 'd0d0d0d0-0000-4000-8000-000000000379' """))
+            .Should().Equal("0");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AnotherOrganizationsInProcessOrder_BlocksTheReservation_WithTheHolderRedacted(bool connectAsRole)
+    {
+        await using var host = await LedgerHost.StartAsync(connectAsRole);
+        await host.SeedKernelOrderAsync("kernel-order", OrgX, "shared");
+
+        var act = () => ReserveAsync(host, Order(host, "vertical-b", "b-type", "b1", OrgY), "shared");
+
+        (await act.Should().ThrowAsync<TargetLedgerConflictException>()).Which.Conflicts.Should()
+            .Equal(new TargetLedgerConflict("shared", TargetLedger.KernelVerticalId, OrderTargetExclusivity.None, null, null));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Routes_AnotherOrganizationsLedgerOrder_Is404_AndGetsNoTargetOfTheCaller(bool connectAsRole)
+    {
+        await using var host = await LedgerHost.StartAsync(connectAsRole);
+        (await SendAsync(host, Post($"{Base}/vertical-a/a1/reserve", ReserveBody(OrgX, "a-type", "f1")))).Status.Should().Be(HttpStatusCode.OK);
+
+        var (status, body) = await SendAsync(host, Post($"{Base}/vertical-a/a1/reserve", ReserveBody(OrgY, "a-type", "shared")));
+
+        status.Should().Be(HttpStatusCode.NotFound);
+        body.GetProperty("code").GetString().Should().Be("orders.not-found");
+        (await host.QueryAsync("""SELECT ("FeatureId" || ':' || "OrganizationId")::text AS "Value" FROM "ServiceOrderTargets" """))
+            .Should().Equal($"f1:{OrgX}");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ATargetWhoseIdAnotherOrganizationsTargetHolds_IsRefused_AndNothingIsWritten(bool connectAsRole)
+    {
+        await using var host = await LedgerHost.StartAsync(connectAsRole);
+        await ReserveAsync(host, Order(host, "vertical-a", "a-type", "a1", OrgX), "f1");
+        var takenId = TargetLedger.TargetId("vertical-a", "a1", "f1");
+        var order = Order(host, "vertical-b", "b-type", "b1", OrgY);
+        var target = new ServiceOrderTargetBuilder()
+            .WithId(takenId).WithOrderId("b1").WithFeatureId("shared").WithOrganizationId(OrgY).Build() with { VerticalId = "vertical-b" };
+
+        await using var scope = host.NewScope();
+        scope.ServiceProvider.GetRequiredService<ITenantOrganizationScope>().Enter(OrgY);
+        var store = scope.ServiceProvider.GetRequiredService<ITargetLedgerStore>();
+        var act = async () => await store.ReserveAsync(order, [target], CancellationToken.None);
+
+        (await act.Should().ThrowAsync<DbUpdateException>()).Which.Message.Should().Contain(takenId);
+        (await host.QueryAsync("""SELECT ("VerticalId" || ':' || "FeatureId")::text AS "Value" FROM "ServiceOrderTargets" """))
+            .Should().Equal("vertical-a:f1");
+    }
+
+    [Fact]
+    public async Task TheCrossOrganizationChecks_LeaveAnotherOrganizationsOrdersAndTargetsUnreadable_ToTheNonOwnerRole()
+    {
+        await using var host = await LedgerHost.StartAsync();
+        await ReserveAsync(host, Order(host, "vertical-a", "a-type", "a1", OrgX), "shared");
+        await host.SeedKernelOrderAsync("kernel-order", OrgX, "f2");
+        var blocked = () => ReserveAsync(host, Order(host, "vertical-b", "b-type", "b1", OrgY), "shared");
+        await blocked.Should().ThrowAsync<TargetLedgerConflictException>();
+
+        var other = await host.ReadAsRoleAsync(OrgY);
+        var holder = await host.ReadAsRoleAsync(OrgX);
+
+        (other.Targets, other.Orders).Should().Be((0, 0), "another organization reads none of the holder's rows");
+        other.Usages.Should().Be(2, "the function answers the check, and only with the columns it reads");
+        (holder.Targets, holder.Orders).Should().Be((2, 1), "the holder's own session reads its rows");
     }
 }

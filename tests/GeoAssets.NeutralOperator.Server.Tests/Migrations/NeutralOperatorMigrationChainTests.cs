@@ -41,7 +41,8 @@ public sealed class NeutralOperatorMigrationChainTests : IAsyncLifetime, IAsyncD
         (await serviceOrders.Database.GetAppliedMigrationsAsync()).Should().SatisfyRespectively(
             baseline => baseline.Should().EndWith("_InitialNeutralOperatorIsolation"),
             mirrors => mirrors.Should().EndWith("_AddCrossOrganizationSyncMirrors"),
-            source => source.Should().EndWith("_AddServiceOrderSourceTenantDomain"));
+            source => source.Should().EndWith("_AddServiceOrderSourceTenantDomain"),
+            idCheck => idCheck.Should().EndWith("_AddServiceOrderTargetIdCheck"));
         (await vertical.Database.GetPendingMigrationsAsync()).Should().NotBeEmpty("the vertical's chain waits for the kernel tables it adopts");
 
         await vertical.Database.MigrateAsync();

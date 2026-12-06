@@ -20,6 +20,15 @@ namespace GeoAssets.Workflow.Persistence;
 /// callers are service callers acting for a vertical, whose request names the organization. The global usage search
 /// is unscoped by design. On PostgreSQL the row-level-security policy is the backstop.</para>
 ///
+/// <para><b>Across organizations under row-level security (XD01-609).</b> The two reads that must see every organization's
+/// rows — <see cref="FindOpenUsagesAsync"/> and <see cref="FindOrganizationAsync"/> — go, on PostgreSQL, through the
+/// <c>SECURITY DEFINER</c> functions <c>target_ledger_open_usages</c> and <c>target_ledger_order_organization</c> of the
+/// kernel's <c>ServiceOrderDbContext</c> chain (migration <c>AddTargetLedgerCrossOrganizationChecks</c>), which run as the
+/// tables' owner and return only what the checks read: no other column of another organization's order or target. A
+/// role that neither owns the tables nor bypasses row-level security therefore gets the same answers as the owner, and
+/// still reads no other organization's row directly. Other providers (SQLite tests) have no row-level security and read
+/// the tables.</para>
+///
 /// <para><b>Writes return what they changed.</b> Each is one statement with <c>RETURNING</c> (understood by PostgreSQL
 /// and SQLite), so the rows reported are exactly the rows this call inserted or changed, even against a concurrent
 /// writer — never a read-then-write guess.</para>
@@ -54,6 +63,12 @@ public sealed class EFTargetLedgerStore : ITargetLedgerStore
         var usages = new List<TargetLedgerUsage>();
         foreach (var chunk in wanted.Chunk(EFServiceOrderTargetRepository.IdChunkSize))
         {
+            if (EFServiceOrderTargetRepository.IsPostgres(_db))
+            {
+                usages.AddRange(await PostgresUsagesAsync(chunk, excluding, ct).ConfigureAwait(false));
+                continue;
+            }
+
             usages.AddRange(await KernelUsagesAsync(chunk, excluding, ct).ConfigureAwait(false));
             usages.AddRange(await RemoteUsagesAsync(chunk, excluding, ct).ConfigureAwait(false));
         }
@@ -61,14 +76,25 @@ public sealed class EFTargetLedgerStore : ITargetLedgerStore
         return usages;
     }
 
-    public Task<Guid?> FindOrganizationAsync(TargetLedgerKey key, CancellationToken ct)
+    public async Task<Guid?> FindOrganizationAsync(TargetLedgerKey key, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(key);
         ct.ThrowIfCancellationRequested();
 
-        return TargetsOf(key)
+        if (EFServiceOrderTargetRepository.IsPostgres(_db))
+        {
+            var organizations = await _db.Database
+                .SqlQueryRaw<Guid?>(
+                    """SELECT target_ledger_order_organization({0}, {1}) AS "Value" """,
+                    key.VerticalId,
+                    key.OrderId)
+                .ToListAsync(ct).ConfigureAwait(false);
+            return organizations.SingleOrDefault();
+        }
+
+        return await TargetsOf(key)
             .Select(t => (Guid?)t.OrganizationId)
-            .FirstOrDefaultAsync(ct);
+            .FirstOrDefaultAsync(ct).ConfigureAwait(false);
     }
 
     public async Task<PagedResult<TargetLedgerEntry>> GetPageAsync(
@@ -256,6 +282,66 @@ public sealed class EFTargetLedgerStore : ITargetLedgerStore
                     row.VerticalId),
                 row.OrganizationId));
     }
+
+    /// <summary>
+    /// <see cref="KernelUsagesAsync"/> then <see cref="RemoteUsagesAsync"/>, read on PostgreSQL through
+    /// <c>target_ledger_open_usages</c> (XD01-609): the same predicates over every organization's rows, whatever role the
+    /// session runs as. Kernel rows carry their order's type, status and parent; remote rows the type and exclusivity
+    /// stored at reservation.
+    /// </summary>
+    private async Task<IEnumerable<TargetLedgerUsage>> PostgresUsagesAsync(string[] chunk, TargetLedgerKey excluding, CancellationToken ct)
+    {
+        var rows = await _db.Database
+            .SqlQueryRaw<OpenUsageRow>(
+                """
+                SELECT feature_id AS "FeatureId", vertical_id AS "VerticalId", order_id AS "OrderId", order_type_id AS "OrderTypeId",
+                       status AS "Status", parent_order_id AS "ParentOrderId", exclusivity AS "Exclusivity",
+                       organization_id AS "OrganizationId"
+                FROM target_ledger_open_usages({0}, {1}, {2})
+                """,
+                chunk,
+                excluding.VerticalId,
+                excluding.OrderId)
+            .ToListAsync(ct).ConfigureAwait(false);
+
+        var kernel = rows
+            .Where(row => TargetLedger.IsKernel(row.VerticalId))
+            .Select(row => new TargetLedgerUsage(
+                new OrderTargetUsage(
+                    row.FeatureId,
+                    row.OrderId,
+                    row.OrderTypeId ?? string.Empty,
+                    row.Status ?? string.Empty,
+                    row.ParentOrderId,
+                    _orderTypeRegistry?.Find(row.OrderTypeId ?? string.Empty)?.TargetPolicy?.Exclusivity ?? OrderTargetExclusivity.None),
+                row.OrganizationId));
+        var remote = rows
+            .Where(row => !TargetLedger.IsKernel(row.VerticalId))
+            .DistinctBy(row => (row.FeatureId, row.VerticalId, row.OrderId))
+            .Select(row => new TargetLedgerUsage(
+                new OrderTargetUsage(
+                    row.FeatureId,
+                    row.OrderId,
+                    row.OrderTypeId ?? string.Empty,
+                    string.Empty,
+                    null,
+                    ToExclusivity(row.Exclusivity),
+                    row.VerticalId),
+                row.OrganizationId));
+
+        return [.. kernel, .. remote];
+    }
+
+    /// <summary>One row of <c>target_ledger_open_usages</c>.</summary>
+    private sealed record OpenUsageRow(
+        string FeatureId,
+        string VerticalId,
+        string OrderId,
+        string? OrderTypeId,
+        string? Status,
+        string? ParentOrderId,
+        int? Exclusivity,
+        Guid OrganizationId);
 
     /// <summary>
     /// <c>UPDATE … SET <paramref name="set"/> WHERE</c> the open targets of <paramref name="key"/> (in
