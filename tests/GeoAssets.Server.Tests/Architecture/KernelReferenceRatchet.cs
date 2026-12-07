@@ -1,9 +1,12 @@
+using System.Reflection;
+
 namespace GeoAssets.Server.Tests.Architecture;
 
 /// <summary>
 /// Kernel reference ratchet (XD01-352, ADR-001 invariant I1 / smell O): no <c>GeoAssets.Server</c> type may
 /// reference a provider, domain or vertical namespace unless it is on <see cref="Allowlist"/>, and the allowlist
-/// may only shrink — an entry whose owner no longer violates fails the build until it is removed.
+/// may only shrink — an entry whose owner no longer violates fails the build until it is removed. The kernel assembly
+/// references no vertical assembly at all (<see cref="ForbiddenAssemblyPrefixes"/>).
 /// </summary>
 internal static class KernelReferenceRatchet
 {
@@ -21,6 +24,43 @@ internal static class KernelReferenceRatchet
         "GeoAssets.Integrations.Scada",
         "GeoAssets.Workflow.SlaGuard",
     ];
+
+    /// <summary>
+    /// The vertical assemblies (by name prefix) the kernel assembly may not reach at all — not even from its
+    /// <see cref="ModuleQuarantineNamespace"/>, directly or through another GeoAssets assembly it references: the IP-billing
+    /// vertical and SlaGuard since XD01-385, the NeutralOperator vertical since XD01-404 removed its kernel-hosted module.
+    /// </summary>
+    public static IReadOnlyList<string> ForbiddenAssemblyPrefixes { get; } =
+    [
+        "GeoAssets.IpBilling",
+        "GeoAssets.NeutralOperator",
+        "GeoAssets.Workflow.SlaGuard",
+    ];
+
+    /// <summary>
+    /// The GeoAssets assemblies <paramref name="kernel"/> references, transitively, whose name starts with one of
+    /// <see cref="ForbiddenAssemblyPrefixes"/>; empty when it reaches none.
+    /// </summary>
+    public static IReadOnlyList<string> FindForbiddenAssemblyReferences(Assembly kernel)
+    {
+        ArgumentNullException.ThrowIfNull(kernel);
+
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var pending = new Queue<AssemblyName>([kernel.GetName()]);
+        while (pending.Count > 0)
+        {
+            var name = pending.Dequeue();
+            if (!seen.Add(name.Name!) || IsForbiddenAssembly(name.Name!)) continue;
+
+            foreach (var reference in Assembly.Load(name).GetReferencedAssemblies().Where(r => r.Name!.StartsWith("GeoAssets.", StringComparison.Ordinal)))
+                pending.Enqueue(reference);
+        }
+
+        return [.. seen.Where(IsForbiddenAssembly).Order(StringComparer.Ordinal)];
+    }
+
+    private static bool IsForbiddenAssembly(string name) =>
+        ForbiddenAssemblyPrefixes.Any(prefix => IsInNamespace(name, prefix));
 
     /// <summary>
     /// The ADR-001 Phase 1 quarantine (<c>apps/GeoAssets.Server/Modules/</c>): vertical modules hosted in the Server

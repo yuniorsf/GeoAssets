@@ -7,7 +7,8 @@ using Microsoft.EntityFrameworkCore.Migrations;
 namespace GeoAssets.Tools.NeutralOperatorDataMove.Tests;
 
 /// <summary>
-/// The tool names the heads of the two <c>ServiceOrderDbContext</c> chains it was built against (<see cref="RequiredMigrations"/>) because
+/// The tool names the heads of the two <c>ServiceOrderDbContext</c> chains it was built against (<see cref="RequiredMigrations"/>; the
+/// kernel's head is XD01-404's drop of the tables it moves, so it runs on the migration before) because
 /// those chains live in host assemblies a tool does not reference. These tests do reference them, so a migration added to either chain
 /// without the tool being reviewed (and its constant updated) fails here rather than in an operator's preflight.
 /// </summary>
@@ -26,11 +27,15 @@ public sealed class MigrationHeadGuardTests
     }
 
     [Fact]
-    public void KernelServiceOrdersHead_IsTheLatestServiceOrderDbContextMigrationOfGeoAssetsServer()
+    public void TheKernelHead_IsTheDropOfTheNeutralOperatorTables_AndTheToolsRequiredMigrationTheOneBeforeIt()
     {
         HeadOf("GeoAssets.Server").Should().Be(
-            RequiredMigrations.KernelServiceOrders,
-            "a migration added to the kernel's ServiceOrderDbContext chain must be reviewed against this tool and its constant updated");
+            RequiredMigrations.KernelNeutralOperatorTablesDropped,
+            "a migration added to the kernel's ServiceOrderDbContext chain must be reviewed against this tool and its constants updated");
+        using var context = ChainContext("GeoAssets.Server");
+        Microsoft.EntityFrameworkCore.RelationalDatabaseFacadeExtensions.GetMigrations(context.Database).TakeLast(2).Should().Equal(
+            [RequiredMigrations.KernelServiceOrders, RequiredMigrations.KernelNeutralOperatorTablesDropped],
+            "the tool runs on the kernel chain just before XD01-404's drop, which removes what it moves");
     }
 
     [Fact]
@@ -44,7 +49,7 @@ public sealed class MigrationHeadGuardTests
     [Fact]
     public void TheTwoHeads_AreIdsOfMigrationsTheEfChainsReallyApply()
     {
-        foreach (var (assembly, head) in new[] { ("GeoAssets.Server", RequiredMigrations.KernelServiceOrders), ("GeoAssets.NeutralOperator.Server", RequiredMigrations.NeutralOperatorServerServiceOrders) })
+        foreach (var (assembly, head) in new[] { ("GeoAssets.Server", RequiredMigrations.KernelNeutralOperatorTablesDropped), ("GeoAssets.NeutralOperator.Server", RequiredMigrations.NeutralOperatorServerServiceOrders) })
         {
             var context = ChainContext(assembly);
             using (context)

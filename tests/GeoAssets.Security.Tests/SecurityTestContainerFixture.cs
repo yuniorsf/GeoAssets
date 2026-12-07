@@ -6,6 +6,8 @@ using GeoAssets.Server;
 using GeoAssets.Testing.Postgres;
 using GeoAssets.Workflow.Persistence;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
 using Npgsql;
 
 namespace GeoAssets.Security.Tests;
@@ -52,6 +54,16 @@ internal static class SecurityTestContainerFixture
         await MigrateServiceOrdersAsync(connectionString);
     }, typeof(GeoIdentityDbContext), typeof(ServiceOrderDbContext), typeof(HttpTenantContext));
 
+    /// <summary>
+    /// <see cref="ServiceOrderSchema"/> but for the chain's head, XD01-404's <c>DropNeutralOperatorTablesFromKernel</c>: the
+    /// occupancy tables and their policies stay in <c>public</c>, for the facts about those policies.
+    /// </summary>
+    public static readonly DatabaseTemplate ServiceOrderHoldingTheOccupancyTablesSchema = new("security-so-occupancy", async connectionString =>
+    {
+        await MigrateIdentityAsync(connectionString);
+        await MigrateServiceOrdersHoldingTheOccupancyTablesAsync(connectionString);
+    }, typeof(GeoIdentityDbContext), typeof(ServiceOrderDbContext), typeof(HttpTenantContext));
+
     /// <summary><see cref="ServiceOrderSchema"/>, then the NeutralOperator chain.</summary>
     public static readonly DatabaseTemplate ServiceOrderWithNeutralOperatorSchema = new("security-service-orders-no", async connectionString =>
     {
@@ -86,7 +98,11 @@ internal static class SecurityTestContainerFixture
         // (GeoIdentityDbContext), so that table must exist too before ServiceOrders'
         // migrations can run.
         await MigrateIdentityAsync(connectionString);
-        await MigrateServiceOrdersAsync(connectionString);
+
+        // Up to the migration before the chain's head, XD01-404's DropNeutralOperatorTablesFromKernel: the occupancy tables'
+        // policies (pole occupancy, staged changes) stay under test here, in public, where the NeutralOperator chain's
+        // baseline adopts them from.
+        await MigrateServiceOrdersHoldingTheOccupancyTablesAsync(connectionString);
 
         // The FieldService vertical's tables (XD01-381) come from its own chain, on the kernel schema it requires.
         await MigrateFieldServiceAsync(connectionString);
@@ -242,6 +258,15 @@ internal static class SecurityTestContainerFixture
     {
         await using var serviceOrders = new ServiceOrderDbContext(BuildServiceOrderOptions(connectionString));
         await serviceOrders.Database.MigrateAsync();
+    }
+
+    /// <summary>The kernel's <see cref="ServiceOrderDbContext"/> chain up to the migration before <c>DropNeutralOperatorTablesFromKernel</c> (XD01-404).</summary>
+    public static async Task MigrateServiceOrdersHoldingTheOccupancyTablesAsync(string connectionString)
+    {
+        await using var serviceOrders = new ServiceOrderDbContext(BuildServiceOrderOptions(connectionString));
+        var chain = serviceOrders.Database.GetMigrations().ToList();
+        var drop = chain.FindIndex(id => id.EndsWith("_DropNeutralOperatorTablesFromKernel", StringComparison.Ordinal));
+        await serviceOrders.GetService<IMigrator>().MigrateAsync(chain[drop - 1]);
     }
 
     public static DbContextOptions<GeoAssetsDbContext> BuildGeoAssetsOptions(string connectionString) =>

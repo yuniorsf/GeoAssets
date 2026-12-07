@@ -73,6 +73,13 @@ The kernel migrates `GeoAssetsDbContext` at startup as well (`PostgresProviderFa
 pending: after the Job nothing is, so the hosts' role needs no DDL privilege (XD01-601). The other kernel chains and NeutralOperator.Server's were applied by hand until now
 (`deploy/neutral-operator/README.md` "First-run database setup" stays the Compose procedure).
 
+`kernel-service-orders`' head, `DropNeutralOperatorTablesFromKernel` (XD01-404), drops the NeutralOperator vertical's
+occupancy tables the chain once created in the kernel's (and each silo's) database. It is guarded: while `ServiceOrders`
+holds an order of a NeutralOperator order type, or any of those tables a row, it raises before dropping anything and the
+Job fails the release like any failed migration — move them to NeutralOperator.Server's database first with
+`tools/GeoAssets.Tools.NeutralOperatorDataMove` (`deploy/neutral-operator/README.md` "Moving the kernel's NeutralOperator
+orders"), then run the release again. On a database that never held NeutralOperator data it only drops the empty tables.
+
 - **Connection string** from the release's Secret: `secret.name`, key `migrations.secretKey` (blank = the hosts' own
   `connectionString`). In production give the migrations a key of their own whose role owns the tables, while the hosts'
   role neither owns them nor bypasses row-level security (the charts' "Secrets" sections).

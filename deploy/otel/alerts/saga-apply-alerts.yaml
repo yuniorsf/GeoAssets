@@ -1,7 +1,7 @@
 # XD01-383 — alert rules of the occupancy approval saga (ADR-001 Phase 7, risks 3.3), Prometheus rule-file format.
 #
-# The instruments are emitted by every host running the NeutralOperator module (GeoAssets.NeutralOperator.Server, and
-# GeoAssets.Server while it hosts the module) on the GeoAssets meter, exported over OTLP; the names below are their
+# The instruments are emitted by every host running the NeutralOperator module (GeoAssets.NeutralOperator.Server, its only
+# host since XD01-404) on the GeoAssets meter, exported over OTLP; the names below are their
 # Prometheus forms (dots → underscores, counters get _total, units are suffixed):
 #   geoassets.saga.apply.timeouts            → geoassets_saga_apply_timeouts_total
 #   geoassets.saga.apply.outcomes{outcome}   → geoassets_saga_apply_outcomes_total

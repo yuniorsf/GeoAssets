@@ -13,10 +13,8 @@ namespace GeoAssets.NeutralOperator.Modules;
 /// <summary>
 /// The ISP neutral-operator vertical as an order-type chassis module (XD01-358, ADR-001 Phase 1; lifted out of the kernel
 /// into this library by XD01-382, Phase 7): its order types, feature-action descriptors, permissions, occupancy staging and
-/// commit, shared-use dispatch and clandestine-notice actions, and their routes. Both hosts compose this same unit:
-/// <c>GeoAssets.NeutralOperator.Server</c> always, and <c>GeoAssets.Server</c> while its <c>GeoAssets:Modules</c> lists
-/// <see cref="ModuleId"/> (the cut-over's rollback flag — the kernel wraps this module in its quarantine namespace with the
-/// two things only the kernel host does: the in-process asset-mutation apply and the GIS export over its own catalog).
+/// commit, shared-use dispatch and clandestine-notice actions, and their routes, composed by
+/// <c>GeoAssets.NeutralOperator.Server</c> — its only host since XD01-404 removed the kernel-hosted rollback.
 /// The module registers no connection string of its own: the host's <c>ServiceOrderDbContext</c> is the one it joins.
 /// </summary>
 public sealed class NeutralOperatorModule : IGeoAssetsModule
@@ -25,9 +23,8 @@ public sealed class NeutralOperatorModule : IGeoAssetsModule
 
     /// <summary>
     /// The vertical's service-order collection as clients reach it (XD01-384): the gateway's <c>/api/v/neutral-operator/**</c>
-    /// route, which rewrites the prefix to <c>/api/**</c> on whichever host serves the vertical — <c>NeutralOperator.Server</c>,
-    /// or the kernel while it still hosts this module (the rollback). The same value from both hosts, since the gateway
-    /// reaches either; its parent (<c>/api/v/neutral-operator/workflow</c>) is the vertical's workflow API root.
+    /// route, which rewrites the prefix to <c>/api/**</c> on <c>NeutralOperator.Server</c>; its parent
+    /// (<c>/api/v/neutral-operator/workflow</c>) is the vertical's workflow API root.
     /// </summary>
     public const string ApiBaseRoute = "/api/v/neutral-operator/workflow/service-orders";
 

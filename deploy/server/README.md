@@ -82,7 +82,7 @@ against the CIAM tenant (XD01-398): set `AzureAdCiam__Instance`/`AzureAdCiam__Te
 same two); unset, the gateway only decodes the token and logs a startup warning. The gateway's NeutralOperator destination
 is `deploy/neutral-operator`'s `GeoAssets.NeutralOperator.Server` (`NEUTRAL_OPERATOR_DESTINATION`, default
 `http://neutral-operator:8080`; XD01-551), so `/api/v/neutral-operator/**` answers 502 while that stack is not running —
-see [NeutralOperator: NeutralOperator.Server or the kernel](#neutraloperator-neutraloperatorserver-or-the-kernel-xd01-551).
+see [NeutralOperator: NeutralOperator.Server](#neutraloperator-neutraloperatorserver-xd01-551).
 
 ## The workflow broker (XD01-551)
 
@@ -100,11 +100,12 @@ Helm chart's `broker.transport: Kafka`; this file ships none), create `geoassets
 `geoassets.workflow`, with its partitions and retention: the kernel's consumers dead-letter a message that keeps failing
 there, and no host creates it (XD01-585, `deploy/broker/README.md` "Kafka dead-letter topic").
 
-## NeutralOperator: NeutralOperator.Server or the kernel (XD01-551)
+## NeutralOperator: NeutralOperator.Server (XD01-551)
 
-By default the vertical runs in `GeoAssets.NeutralOperator.Server` (`deploy/neutral-operator`): the kernel hosts no module
-beyond `postgres-spatial`, and the gateway sends `/api/v/neutral-operator/**` there. That host needs `GeoAssets.ServiceCaller`
-credentials and the broker; see its README. It is the only mode that takes orders on a distributor silo's features (ADR-003).
+The vertical runs in `GeoAssets.NeutralOperator.Server` (`deploy/neutral-operator`): the kernel hosts no module beyond
+`postgres-spatial` — since XD01-404 it cannot host the vertical at all (`neutral-operator` in `GeoAssets:Modules` fails its
+startup) — and the gateway sends `/api/v/neutral-operator/**` there. That host needs `GeoAssets.ServiceCaller` credentials
+and the broker; see its README.
 
 An order on the kernel's own features by a member of an organization (a CIAM token carries no organization claim) needs
 the kernel to take the caller's membership as its data scope: `GeoAssets__Tenancy__OrganizationFromMembership=true` in
@@ -112,17 +113,9 @@ the kernel to take the caller's membership as its data scope: `GeoAssets__Tenanc
 of their organization's poles finds nothing. On, organization users can no longer edit shared features and their new
 features are organization-owned (`apps/GeoAssets.Server/appsettings.json`, XD01-471).
 
-The rollback mode has the kernel host the module in process, as before XD01-551. Set these in `.env`, then recreate
-`server` and `gateway`:
-
-```bash
-KERNEL_NEUTRAL_OPERATOR_MODULE=neutral-operator
-NEUTRAL_OPERATOR_DESTINATION=http://server:8080
-WORKFLOW_OUTBOX_TRANSPORT=None     # the module's saga consumers have no subscription of their own in deploy/broker
-```
-
-In that mode silo orders answer `422 orders.source-unsupported`. Orders either host created stay in that host's database:
-`deploy/neutral-operator/README.md` "Moving the kernel's NeutralOperator orders".
+NeutralOperator orders the kernel created while it still hosted the vertical stay in its database until
+`deploy/neutral-operator/README.md` "Moving the kernel's NeutralOperator orders" moves them — which must happen before the
+kernel's `DropNeutralOperatorTablesFromKernel` migration (below) is applied.
 
 The kernel's default `GeoAssets:Modules` is `[ "postgres-spatial" ]` (XD01-385); an unknown module id — such as the retired
 `ip-billing-bridge` — fails the startup with the list of known ids, so remove it from any older configuration. The município
@@ -406,17 +399,14 @@ dotnet ef database update \
   --connection "Host=localhost;Port=5433;Database=geoassets;Username=postgres;Password=<POSTGRES_PASSWORD from .env>"
 ```
 
-With the `neutral-operator` module enabled (the rollback mode, `KERNEL_NEUTRAL_OPERATOR_MODULE=neutral-operator`), also apply `NeutralOperatorDbContext` (XD01-380: pole
-occupancies and occupancy change sets, schema `neutral_operator`) — **after** `ServiceOrderDbContext`,
-whose tables its baseline adopts:
-
-```bash
-dotnet ef database update \
-  --project verticals/NeutralOperator/GeoAssets.NeutralOperator.Persistence \
-  --startup-project verticals/NeutralOperator/GeoAssets.NeutralOperator.Persistence \
-  --context NeutralOperatorDbContext \
-  --connection "Host=localhost;Port=5433;Database=geoassets;Username=postgres;Password=<POSTGRES_PASSWORD from .env>"
-```
+Since XD01-404 the chain's `DropNeutralOperatorTablesFromKernel` also drops the NeutralOperator vertical's tables from this
+database — the occupancy tables in `public` (or in `neutral_operator`, with the approval-saga tables, the
+`NeutralOperatorDbContext` history and the schema when nothing else is in it, where that chain was once applied here). Don't
+apply `NeutralOperatorDbContext` to this database any more: it belongs to NeutralOperator.Server's. The migration aborts,
+changing nothing, while `ServiceOrders` holds an order of a NeutralOperator order type (`Cannot drop the NeutralOperator
+tables from the kernel database: it holds N NeutralOperator order(s). Move them …`) or any of the tables holds a row
+(`Cannot drop <schema>.<table> from the kernel database: it holds N row(s). Move them to NeutralOperator.Server's database
+first.`): move them first with `tools/GeoAssets.Tools.NeutralOperatorDataMove` (`deploy/neutral-operator/README.md`).
 
 Since XD01-381 the `ServiceOrderDbContext` chain above also drops the FieldService vertical's tables
 (`ContractorUsLedgerEntries`, `UsCatalogItems`, `field_contractor_us_postings`,

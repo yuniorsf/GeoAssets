@@ -5,10 +5,9 @@ namespace GeoAssets.Gateway.Tests.EndToEnd;
 
 /// <summary>
 /// The kernel as the gateway sees it: it answers the order-type registry (<c>GET /api/registry/order-types</c>, with
-/// <paramref name="descriptorsJson"/>) and every other request with <paramref name="rest"/> — nothing (404) while the kernel does not host
-/// the vertical, the workflow API of the host standing in for the kernel-hosted module in the rollback.
+/// <paramref name="descriptorsJson"/>) and every other request with nothing (404) — the kernel does not host the vertical.
 /// </summary>
-internal sealed class KernelEdge(string descriptorsJson, HttpMessageHandler? rest = null) : HttpMessageHandler
+internal sealed class KernelEdge(string descriptorsJson) : HttpMessageHandler
 {
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
@@ -17,8 +16,6 @@ internal sealed class KernelEdge(string descriptorsJson, HttpMessageHandler? res
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(descriptorsJson, Encoding.UTF8, "application/json") });
         }
 
-        return rest is null
-            ? Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound))
-            : new HttpMessageInvoker(rest, disposeHandler: false).SendAsync(request, cancellationToken);
+        return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
     }
 }

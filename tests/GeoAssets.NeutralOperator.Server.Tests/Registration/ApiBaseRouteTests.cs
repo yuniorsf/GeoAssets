@@ -9,9 +9,8 @@ using Xunit;
 namespace GeoAssets.NeutralOperator.Server.Tests.Registration;
 
 /// <summary>
-/// XD01-384: the descriptors tell clients to reach the vertical through the gateway's <c>/api/v/neutral-operator/**</c> route,
-/// whichever host publishes them — this host over the wire, or the kernel while it still hosts the module (the rollback) —
-/// so a client's routes never depend on where the vertical runs.
+/// XD01-384: the descriptors this host publishes over the wire tell clients to reach the vertical through the gateway's
+/// <c>/api/v/neutral-operator/**</c> route, so a client's routes never depend on where the vertical runs.
 /// </summary>
 public sealed class ApiBaseRouteTests
 {

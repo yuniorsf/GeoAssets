@@ -27,10 +27,17 @@ internal static class NeutralOperatorMigrationContract
     public const string LedgerMigrationName = "AddTargetLedgerVertical";
 
     /// <summary>
+    /// XD01-404's kernel migration in the Server history: it drops the occupancy tables (refusing while they hold a row), so the
+    /// facts below stop that history one migration earlier (<see cref="MigrateKernelToTheLastMigrationHoldingTheTablesAsync"/>);
+    /// the FieldService history has no such migration and goes to its head. The drop itself has its own facts (Security.Tests).
+    /// </summary>
+    public const string ServerDropMigrationName = "DropNeutralOperatorTablesFromKernel";
+
+    /// <summary>
     /// The kernel migrations that follow <see cref="KernelMigrationName"/> and have nothing to do with the occupancy tables:
     /// XD01-381's, one per history — the Server chain drops the FieldService tables, the FieldService chain only changes its model.
     /// </summary>
-    private static readonly string[] LaterKernelMigrationNames = ["DropFieldServiceTablesFromKernel", "RemoveFieldServiceTablesFromKernelModel", "AddCrossOrganizationSyncMirrors", "AddServiceOrderSourceTenantDomain", "AddTargetLedgerCrossOrganizationChecks", "AddServiceOrderTargetIdCheck"];
+    private static readonly string[] LaterKernelMigrationNames = ["DropFieldServiceTablesFromKernel", "RemoveFieldServiceTablesFromKernelModel", "AddCrossOrganizationSyncMirrors", "AddServiceOrderSourceTenantDomain", "AddTargetLedgerCrossOrganizationChecks", "AddServiceOrderTargetIdCheck", ServerDropMigrationName];
 
     private const string Poles = "field_pole_occupancies";
     private const string Entries = "field_pole_occupancy_entries";
@@ -66,8 +73,8 @@ internal static class NeutralOperatorMigrationContract
         before[Entries].Should().StartWith("rows 5\n");
         before[ChangeSets].Should().StartWith("rows 5\n");
 
-        await db.Database.MigrateAsync();
-        (await SnapshotAsync(db, "public")).Should().BeEquivalentTo(before, "the kernel's head migration touches nothing");
+        await MigrateKernelToTheLastMigrationHoldingTheTablesAsync(db);
+        (await SnapshotAsync(db, "public")).Should().BeEquivalentTo(before, "the kernel's later migrations, up to the one before XD01-404's drop, touch nothing");
         await using var neutralOperator = NewNeutralOperator(db);
         await MigrateToBaselineAsync(neutralOperator);
 
@@ -108,7 +115,7 @@ internal static class NeutralOperatorMigrationContract
         await using var db = await newEmptyDatabase();
         await MigrateKernelToAsync(db, LedgerMigrationName);
         await SeedAsync(db);
-        await db.Database.MigrateAsync();
+        await MigrateKernelToTheLastMigrationHoldingTheTablesAsync(db);
         await using var neutralOperator = NewNeutralOperator(db);
         await MigrateToBaselineAsync(neutralOperator);
         var applied = await SnapshotAsync(db, NeutralOperatorSchema);
@@ -130,7 +137,7 @@ internal static class NeutralOperatorMigrationContract
         await using var db = await newEmptyDatabase();
         await MigrateKernelToAsync(db, LedgerMigrationName);
         await SeedAsync(db);
-        await db.Database.MigrateAsync();
+        await MigrateKernelToTheLastMigrationHoldingTheTablesAsync(db);
         var before = await SnapshotAsync(db, "public");
         // The third table of the baseline's loop: the first two are moved before it is reached, so the whole step must roll back.
         await ExecuteAsync(db, $"""CREATE SCHEMA IF NOT EXISTS neutral_operator; CREATE TABLE neutral_operator."{ChangeSets}" (stray integer); INSERT INTO neutral_operator."{ChangeSets}" VALUES (7);""");
@@ -204,13 +211,13 @@ internal static class NeutralOperatorMigrationContract
     {
         ArgumentNullException.ThrowIfNull(newEmptyDatabase);
         await using var moved = await newEmptyDatabase();
-        await moved.Database.MigrateAsync();
+        await MigrateKernelToTheLastMigrationHoldingTheTablesAsync(moved);
         await using var movedNeutralOperator = NewNeutralOperator(moved);
         await MigrateToBaselineAsync(movedNeutralOperator);
         var movedShape = await SnapshotAsync(moved, NeutralOperatorSchema);
 
         await using var created = await newEmptyDatabase();
-        await created.Database.MigrateAsync();
+        await MigrateKernelToTheLastMigrationHoldingTheTablesAsync(created);
         await ExecuteAsync(created, $"""DROP TABLE public."{ChangeSets}"; DROP TABLE public.{Entries}; DROP TABLE public.{Poles};""");
         foreach (var table in Tables)
             (await ExistsAsync(created, "public", table)).Should().BeFalse();
@@ -233,7 +240,7 @@ internal static class NeutralOperatorMigrationContract
         await MigrateKernelToAsync(db, LedgerMigrationName);
         await SeedAsync(db);
         var original = await SnapshotAsync(db, "public");
-        await db.Database.MigrateAsync();
+        await MigrateKernelToTheLastMigrationHoldingTheTablesAsync(db);
         await using var neutralOperator = NewNeutralOperator(db);
         await MigrateToBaselineAsync(neutralOperator);
         var moved = await SnapshotAsync(db, NeutralOperatorSchema);
@@ -259,7 +266,7 @@ internal static class NeutralOperatorMigrationContract
         await using var db = await newEmptyDatabase();
         await MigrateKernelToAsync(db, LedgerMigrationName);
         await SeedAsync(db);
-        await db.Database.MigrateAsync();
+        await MigrateKernelToTheLastMigrationHoldingTheTablesAsync(db);
         await using var neutralOperator = NewNeutralOperator(db);
         await MigrateToBaselineAsync(neutralOperator);
         var moved = await SnapshotAsync(db, NeutralOperatorSchema);
@@ -292,7 +299,7 @@ internal static class NeutralOperatorMigrationContract
         await using var db = await newEmptyDatabase();
         await MigrateKernelToAsync(db, LedgerMigrationName);
         await SeedAsync(db);
-        await db.Database.MigrateAsync();
+        await MigrateKernelToTheLastMigrationHoldingTheTablesAsync(db);
         await using var neutralOperator = NewNeutralOperator(db);
         await MigrateToBaselineAsync(neutralOperator);
         await using var scoped = await OpenScopedRoleAsync(db);
@@ -352,7 +359,7 @@ internal static class NeutralOperatorMigrationContract
         previous.Should().EndWith("_" + LedgerMigrationName, "the migration that carries the model change follows the ledger migration");
         chain.Skip(chain.IndexOf(migration) + 1).Should().OnlyContain(
             id => LaterKernelMigrationNames.Any(later => id.EndsWith("_" + later, StringComparison.Ordinal)),
-            "nothing but the later kernel migrations that leave the occupancy tables alone (XD01-381 removed the FieldService tables, not these; XD01-328 added the sync mirrors; XD01-519 the order source; XD01-609 functions) follows it");
+            "nothing but the later kernel migrations follows it: those that leave the occupancy tables alone (XD01-381 removed the FieldService tables, not these; XD01-328 added the sync mirrors; XD01-519 the order source; XD01-609 functions) and, in the Server history, XD01-404's drop, which this fact stops before");
 
         await migrator.MigrateAsync(previous);
         await SeedAsync(db);
@@ -369,7 +376,7 @@ internal static class NeutralOperatorMigrationContract
         (await SnapshotAsync(db, "public")).Should().BeEquivalentTo(beforeTables);
         (await RelationsAsync(db)).Should().Equal(beforeRelations, "Down created and dropped nothing");
 
-        await db.Database.MigrateAsync();
+        await MigrateKernelToTheLastMigrationHoldingTheTablesAsync(db);
         (await SnapshotAsync(db, "public")).Should().BeEquivalentTo(beforeTables);
 
         var occupancyTables = new[] { Poles, Entries, ChangeSets };
@@ -523,6 +530,17 @@ internal static class NeutralOperatorMigrationContract
     {
         var target = neutralOperator.Database.GetMigrations().Single(id => id.EndsWith("_" + BaselineName, StringComparison.Ordinal));
         return neutralOperator.GetService<IMigrator>().MigrateAsync(target);
+    }
+
+    /// <summary>
+    /// The kernel chain to its head — or, in the Server history, to the migration before <see cref="ServerDropMigrationName"/>:
+    /// the last one under which the kernel's database still holds the occupancy tables.
+    /// </summary>
+    private static Task MigrateKernelToTheLastMigrationHoldingTheTablesAsync(ServiceOrderDbContext db)
+    {
+        var chain = db.Database.GetMigrations().ToList();
+        var drop = chain.FindIndex(id => id.EndsWith("_" + ServerDropMigrationName, StringComparison.Ordinal));
+        return drop < 0 ? db.Database.MigrateAsync() : db.GetService<IMigrator>().MigrateAsync(chain[drop - 1]);
     }
 
     private static Task MigrateKernelToAsync(ServiceOrderDbContext db, string migrationName)

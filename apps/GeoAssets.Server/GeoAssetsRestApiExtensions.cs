@@ -72,8 +72,8 @@ public static class GeoAssetsRestApiExtensions
     /// <summary>
     /// The kernel's asset endpoints under <paramref name="prefix"/>, with the WFS alias. The WMS alias
     /// (<c>{prefix}/wms</c>) renders straight from PostGIS, so the PostgreSQL spatial module maps it (XD01-359); the GIS
-    /// export (<c>{prefix}/export/gis/v1</c>) projects through a vertical's projector, so the NeutralOperator module maps it
-    /// while the kernel hosts that module (XD01-382).
+    /// export (<c>{prefix}/export/gis/v1</c>) projects through a vertical's projector, so it is the NeutralOperator
+    /// vertical's to map — never the kernel's (XD01-404 removed the kernel-hosted module that did).
     /// </summary>
     public static IEndpointRouteBuilder MapGeoAssetsApi(
         this IEndpointRouteBuilder routes,

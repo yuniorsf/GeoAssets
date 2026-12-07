@@ -27,7 +27,7 @@ namespace GeoAssets.Gateway.Tests.EndToEnd;
 /// in-process stand-in) and everything else to the kernel. The flow: the order is created, its poles selected (preview and apply)
 /// into the kernel's ledger and the host's mirror, dispatched (one notice per occupant), completed, its occupancy staged, and
 /// approved — the approval then waits for the kernel's apply, whose answer is delivered to the host's saga handler as the broker
-/// would; the order is Approved. In the rollback configuration the gateway's NeutralOperator destination is the kernel itself.
+/// would; the order is Approved.
 /// </summary>
 [Trait("Category", "Integration")]
 [Trait("SubCategory", "Gateway")]
@@ -67,7 +67,7 @@ public sealed class GatewayEndToEndTests : IAsyncLifetime
         public ServiceProvider Clients { get; } = web;
     }
 
-    private async Task<Stack> StartAsync(bool rollback)
+    private async Task<Stack> StartAsync()
     {
         var host = await NeutralOperatorServerHost.StartAsync();
         _disposables.Add(host);
@@ -78,12 +78,11 @@ public sealed class GatewayEndToEndTests : IAsyncLifetime
         var descriptors = host.Kernel.To(HttpMethod.Put, "/order-types")[^1].Body!;
 
         var verticalHost = new RecordingHandler(host.CreateHandler());
-        var kernelEdge = new RecordingHandler(new KernelEdge(descriptors, rollback ? verticalHost : null));
-        var verticalDestination = rollback ? "kernel.test" : "neutral-operator.test";
+        var kernelEdge = new RecordingHandler(new KernelEdge(descriptors));
         var hosts = new Dictionary<string, HttpMessageHandler>(StringComparer.Ordinal) { ["kernel.test"] = kernelEdge, ["neutral-operator.test"] = verticalHost };
 
         var gateway = GatewayFactory.ForAddresses(
-            "http://kernel.test", $"http://{verticalDestination}", services => services.AddSingleton<Yarp.ReverseProxy.Forwarder.IForwarderHttpClientFactory>(new HostRoutingForwarder(hosts)));
+            "http://kernel.test", "http://neutral-operator.test", services => services.AddSingleton<Yarp.ReverseProxy.Forwarder.IForwarderHttpClientFactory>(new HostRoutingForwarder(hosts)));
         _disposables.Add(gateway);
 
         var gatewayHandler = gateway.Server.CreateHandler();
@@ -97,7 +96,7 @@ public sealed class GatewayEndToEndTests : IAsyncLifetime
         var web = services.BuildServiceProvider();
         _disposables.Add(web);
 
-        return new Stack(host, kernelEdge, rollback ? kernelEdge : verticalHost, webToGateway, gatewayHandler, web);
+        return new Stack(host, kernelEdge, verticalHost, webToGateway, gatewayHandler, web);
     }
 
     private sealed class BearerHandler(string token) : DelegatingHandler
@@ -214,7 +213,7 @@ public sealed class GatewayEndToEndTests : IAsyncLifetime
     [Fact]
     public async Task TheWebCreatesTargetsDispatchesAndApprovesASharedUseOrder_ThroughTheGateway_AgainstTheNeutralOperatorHost()
     {
-        var stack = await StartAsync(rollback: false);
+        var stack = await StartAsync();
 
         var seen = await RunSharedUseFlowAsync(stack);
 
@@ -224,7 +223,7 @@ public sealed class GatewayEndToEndTests : IAsyncLifetime
     [Fact]
     public async Task EveryCallOfTheVertical_ReachedTheNeutralOperatorHost_AsApiWorkflow_AndNoneTheKernelsWorkflowRoutes()
     {
-        var stack = await StartAsync(rollback: false);
+        var stack = await StartAsync();
 
         await RunSharedUseFlowAsync(stack);
 
@@ -250,7 +249,7 @@ public sealed class GatewayEndToEndTests : IAsyncLifetime
     [Fact]
     public async Task TheKernelsRegistry_IsReadOnceThroughTheGateway_AndEveryOrderIsFoundWithoutProbing()
     {
-        var stack = await StartAsync(rollback: false);
+        var stack = await StartAsync();
 
         await RunSharedUseFlowAsync(stack);
 
@@ -259,33 +258,9 @@ public sealed class GatewayEndToEndTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task TheWebCreatesTargetsDispatchesAndApprovesASharedUseOrder_ThroughTheGateway_InTheRollbackConfiguration()
-    {
-        var stack = await StartAsync(rollback: true);
-
-        var seen = await RunSharedUseFlowAsync(stack);
-
-        AssertTheFlowWorked(seen);
-    }
-
-    [Fact]
-    public async Task InTheRollbackConfiguration_TheVerticalRouteIsRewrittenToTheKernelsWorkflowApi_AndNothingReachesAVerticalHost()
-    {
-        var stack = await StartAsync(rollback: true);
-
-        await RunSharedUseFlowAsync(stack);
-
-        stack.Web.Paths.Where(path => !string.Equals(path, "/api/registry/order-types", StringComparison.Ordinal))
-            .Should().OnlyContain(path => path.StartsWith(VerticalRoot, StringComparison.Ordinal), "the Web's calls are the same in both configurations");
-        stack.Kernel.Paths.Should().Contain("/api/registry/order-types");
-        stack.Kernel.Paths.Where(path => !string.Equals(path, "/api/registry/order-types", StringComparison.Ordinal))
-            .Should().NotBeEmpty().And.OnlyContain(path => path.StartsWith("/api/workflow/", StringComparison.Ordinal));
-    }
-
-    [Fact]
     public async Task ACallerWithoutAToken_IsRefusedByTheVerticalsHost_BehindTheGateway()
     {
-        var stack = await StartAsync(rollback: false);
+        var stack = await StartAsync();
         using var anonymous = new HttpClient(stack.GatewayHandler) { BaseAddress = new Uri("http://gateway.test/") };
 
         var response = await anonymous.GetAsync(new Uri($"api/v/neutral-operator/workflow/service-orders/{OrderId}", UriKind.Relative));

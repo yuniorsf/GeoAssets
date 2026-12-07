@@ -13,7 +13,7 @@ namespace GeoAssets.Server.Tests.Routing;
 
 /// <summary>
 /// XD01-381 on the real <c>Program</c>: the FieldService vertical's <c>FieldServiceDbContext</c>, its five stores and the inspection
-/// commit belong to <c>GeoAssets.FieldService.Server</c> alone — the kernel host registers none of them, with every module or with
+/// commit belong to <c>GeoAssets.FieldService.Server</c> alone — the kernel host registers none of them, with its modules or with
 /// <c>GeoAssets:Modules = []</c> — and the kernel's <c>AddWorkflowPersistence</c> registers none either.
 /// </summary>
 [Trait("Category", "RouteInventory")]
@@ -43,9 +43,9 @@ public sealed class FieldServicePersistenceWiringTests
     [Fact]
     [Trait("Category", "Integration")]
     [Trait("SubCategory", "Postgres")]
-    public async Task Server_WithEveryModule_RegistersNeitherTheFieldServiceContextNorAnyOfItsStores()
+    public async Task Server_WithItsDefaultModules_RegistersNeitherTheFieldServiceContextNorAnyOfItsStores()
     {
-        var services = await ServerHostFixture.GetNeutralOperatorEnabledServicesAsync();
+        var services = await ServerHostFixture.GetServicesAsync();
         await using var scope = services.CreateAsyncScope();
 
         AssertNoneIsRegistered(scope.ServiceProvider);

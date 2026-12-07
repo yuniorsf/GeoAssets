@@ -4,13 +4,16 @@ using GeoAssets.NeutralOperator.Persistence;
 using GeoAssets.Testing.Postgres;
 using GeoAssets.Workflow.Persistence;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
 using Npgsql;
 
 namespace GeoAssets.Tools.NeutralOperatorDataMove.Tests.Support;
 
 /// <summary>
 /// The test project's databases on the shared PostGIS server (XD01-525, <see cref="SharedPostgis"/>; never connects anywhere
-/// else), from two templates — the kernel's (the kernel's <c>ServiceOrderDbContext</c> chain from <c>GeoAssets.Server</c>, then
+/// else), from two templates — the kernel's (the kernel's <c>ServiceOrderDbContext</c> chain from <c>GeoAssets.Server</c> up to
+/// <see cref="RequiredMigrations.KernelServiceOrders"/>, then
 /// the vertical's <c>NeutralOperatorDbContext</c> chain) and NeutralOperator.Server's (its own <c>ServiceOrderDbContext</c>
 /// chain, then the vertical's) — handing each test a copy of both as one <see cref="PostgisDatabaseSet"/>
 /// (<see cref="CreatePairAsync"/>), so a test starts on migrated databases of its own in
@@ -28,9 +31,10 @@ internal static class MoveDatabases
             new DbContextOptionsBuilder<GeoIdentityDbContext>().UseNpgsql(kernel, npgsql => npgsql.MigrationsAssembly(KernelMigrationsAssembly)).Options);
         await using (identity.ConfigureAwait(false))
             await identity.Database.MigrateAsync().ConfigureAwait(false);
+        // The kernel chain up to the migration the tool runs against — its head would drop the very tables the tool moves (XD01-404).
         var ctx = ServiceOrderContext(kernel, KernelMigrationsAssembly);
         await using (ctx.ConfigureAwait(false))
-            await ctx.Database.MigrateAsync().ConfigureAwait(false);
+            await ctx.GetService<IMigrator>().MigrateAsync(RequiredMigrations.KernelServiceOrders).ConfigureAwait(false);
         var kernelVertical = VerticalContext(kernel);
         await using (kernelVertical.ConfigureAwait(false))
             await kernelVertical.Database.MigrateAsync().ConfigureAwait(false);

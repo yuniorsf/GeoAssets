@@ -162,9 +162,9 @@ public partial class ServiceOrderMigrationChainTests
         (await db.Database.GetAppliedMigrationsAsync()).Should().NotContain([tables, rowLevelSecurity]);
         (await QueryAsync(db, """SELECT (to_regclass('public."ServiceOrderTargets"') IS NOT NULL)::text AS "Value" """)).Should().Equal("true");
 
-        // Up again.
-        await db.Database.MigrateAsync();
-        (await db.Database.GetPendingMigrationsAsync()).Should().BeEmpty();
+        // Up again, to the last migration under which the kernel still holds the table (XD01-404 drops it).
+        await MigrateToTheLastMigrationHoldingTheNeutralOperatorTablesAsync(db);
+        (await db.Database.GetPendingMigrationsAsync()).Should().Equal(DropNeutralOperatorAndPreviousMigrations(db).Drop);
         (await QueryAsync(db, OccupancyRowLevelSecuritySql)).Should().Equal(
             "field_pole_occupancies:true:false:1", "field_pole_occupancy_entries:true:false:1");
     }
@@ -173,7 +173,7 @@ public partial class ServiceOrderMigrationChainTests
     public async Task PoleOccupancies_InTheMigratedSchema_HoldAnyNumberOfEntriesBeyondTheSixSlots_ButOneEntryPerSlotOfTheirOwnPole()
     {
         await using var db = await NewContextOnEmptyDatabaseAsync();
-        await db.Database.MigrateAsync();
+        await MigrateToTheLastMigrationHoldingTheNeutralOperatorTablesAsync(db);
         await db.Database.ExecuteSqlRawAsync(InsertOccupancyPoleSql);
         for (var slotIndex = 1; slotIndex <= 6; slotIndex++)
             await db.Database.ExecuteSqlRawAsync(InsertOccupancyEntrySql(slotIndex));

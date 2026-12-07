@@ -34,13 +34,12 @@ internal static class ServerHostFixture
     private static readonly SemaphoreSlim StartLock = new(1, 1);
     private static string? _connectionString;
     private static WebApplicationFactory<HttpTenantContext>? _factory;
-    private static WebApplicationFactory<HttpTenantContext>? _neutralOperatorEnabledFactory;
     private static WebApplicationFactory<HttpTenantContext>? _neutralOperatorDisabledFactory;
     private static WebApplicationFactory<HttpTenantContext>? _kernelOnlyFactory;
     private static WebApplicationFactory<HttpTenantContext>? _secondCatalogFactory;
     private static WebApplicationFactory<HttpTenantContext>? _providerPluginDirectoryFactory;
 
-    /// <summary>The host as <c>appsettings.json</c> composes it — since the XD01-384 cut-over, without the neutral-operator module.</summary>
+    /// <summary>The host as <c>appsettings.json</c> composes it: the postgres-spatial module only (XD01-385, XD01-404).</summary>
     public static async Task<IServiceProvider> GetServicesAsync()
     {
         await StartLock.WaitAsync().ConfigureAwait(false);
@@ -56,28 +55,8 @@ internal static class ServerHostFixture
     }
 
     /// <summary>
-    /// The same host on the same database with every built-in module listed explicitly — postgres-spatial, neutral-operator
-    /// (the cut-over's rollback configuration, XD01-384): what the host maps and registers while it still hosts the ISP
-    /// neutral-operator vertical.
-    /// </summary>
-    public static async Task<IServiceProvider> GetNeutralOperatorEnabledServicesAsync()
-    {
-        await StartLock.WaitAsync().ConfigureAwait(false);
-        try
-        {
-            _neutralOperatorEnabledFactory ??= ProcessDatabases.DisposeAtExit(CreateFactory(
-                await GetConnectionStringAsync().ConfigureAwait(false), modules: ["postgres-spatial", "neutral-operator"]));
-            return _neutralOperatorEnabledFactory.Services;
-        }
-        finally
-        {
-            StartLock.Release();
-        }
-    }
-
-    /// <summary>
-    /// The same host on the same database with the modules listed explicitly without neutral-operator (XD01-358): what the
-    /// host maps and registers without the ISP neutral-operator vertical, whatever <c>appsettings.json</c> lists.
+    /// The same host on the same database with the modules listed explicitly — postgres-spatial alone (XD01-358): what the
+    /// host maps and registers whatever <c>appsettings.json</c> lists.
     /// </summary>
     public static async Task<IServiceProvider> GetNeutralOperatorDisabledServicesAsync()
     {
