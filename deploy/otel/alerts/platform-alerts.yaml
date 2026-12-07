@@ -54,6 +54,28 @@ groups:
             kernel refuses its registration (ServiceCaller credentials, the kernel down): check its logs for the
             registration warnings. A kernel's or the gateway's /healthz failing means the process does not answer.
 
+  - name: geoassets-paging
+    rules:
+      - alert: GeoAssetsSev1HostDown
+        # XD01-615: XD01-217's Sev-1 "the silo down for 30 minutes or more" — and the gateway, without which every silo is
+        # unreachable. The same probe as GeoAssetsHostNotReady, kept to the gateway and the silos by their probe host
+        # names: gateway[.<namespace>…] everywhere, silo-<company>[.<namespace>…] in Kubernetes,
+        # geoasset-server-<company> in Compose (the kernel is "server"/"kernel", never matched). page="true" routes it at
+        # any hour (alertmanager.yml); GeoAssetsHostNotReady still raises the 5-minute warning in business hours.
+        expr: >-
+          max by (http_url) (max_over_time(httpcheck_status{http_status_class="2xx",
+            http_url=~"https?://(gateway|silo-[^.:/]+|geoasset-server-[^.:/]+)[.:/].*"}[1m])) == 0
+        for: 30m
+        labels:
+          severity: critical
+          page: "true"
+        annotations:
+          summary: "Sev-1: {{ $labels.http_url }} has not been ready for 30 minutes"
+          description: >-
+            A silo or the gateway has answered its readiness probe with no 2xx for 30 minutes: a Sev-1 of the pilot
+            (docs/runbooks/pilot-incident.md). It restarts the pilot's 4-week clock. Start with the host's pods or
+            container, its Postgres and the last release.
+
   - name: geoassets-postgres-capacity
     # The storage each Postgres server has, by the name the Collector gives it (resource attribute postgresql.server, set
     # per receiver in collector/checks.*.yaml). The pilot's Flexible Servers (deploy/terraform/azure/production/main.tf:

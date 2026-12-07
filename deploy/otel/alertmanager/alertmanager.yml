@@ -41,6 +41,11 @@ route:
         - severity=~"warning|critical"
     # Every other environment (the pilot): the team, in business hours only. An alert still firing when the window
     # opens is sent at the next group interval; one that resolved outside it is never sent.
+    # XD01-615: a Sev-1 (XD01-217 — here a silo or the gateway not ready for 30 minutes, GeoAssetsSev1HostDown) pages at
+    # any hour. Only alerts labelled page="true" take this route; every other alert waits for business hours below.
+    - receiver: team-page
+      matchers:
+        - page="true"
     - receiver: team
       matchers:
         - severity=~"warning|critical"
@@ -49,12 +54,17 @@ route:
 receivers:
   - name: "null"
   - name: team
-    email_configs:
+    email_configs: &team_email
       - to: "${ALERT_EMAIL_TO:-root@localhost}"
         send_resolved: true
-    telegram_configs:
+    telegram_configs: &team_telegram
       - api_url: "${ALERT_TELEGRAM_API_URL:-https://api.telegram.org}"
         bot_token: "${ALERT_TELEGRAM_BOT_TOKEN:-unset}"
         chat_id: ${ALERT_TELEGRAM_CHAT_ID:--1}
         parse_mode: HTML
         send_resolved: true
+  # XD01-615: the same people and channels as team, at any hour — a receiver of its own so the routing tests (amtool
+  # config routes test) can tell a page from a business-hours alert.
+  - name: team-page
+    email_configs: *team_email
+    telegram_configs: *team_telegram
