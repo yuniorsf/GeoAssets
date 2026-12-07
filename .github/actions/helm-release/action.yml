@@ -20,7 +20,7 @@ inputs:
     description: The tagged commit's SHA
     required: true
   digests-dir:
-    description: Directory of the image digests, one file per image (server, gateway, web, neutral-operator, migrations)
+    description: Directory of the image digests, one file per image (server, gateway, web, neutral-operator, fieldservice, migrations)
     required: true
   acr-name:
     description: The container registry's name (<name>.azurecr.io), the repository variable ACR_NAME

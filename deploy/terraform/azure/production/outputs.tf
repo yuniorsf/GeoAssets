@@ -38,6 +38,11 @@ output "neutral_operator_identity_client_id" {
   value       = module.environment.neutral_operator_identity_client_id
 }
 
+output "field_service_identity_client_id" {
+  description = "GeoAssets.FieldService.Server's workload identity."
+  value       = module.environment.field_service_identity_client_id
+}
+
 output "app_gateway_public_ip_address" {
   description = "Address of the app/api DNS records."
   value       = module.environment.app_gateway_public_ip_address

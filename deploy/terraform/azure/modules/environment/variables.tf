@@ -128,6 +128,7 @@ variable "shared_databases" {
   default = {
     geoassets                  = "kernel-connection-string"
     geoassets_neutral_operator = "neutral-operator-connection-string"
+    geoassets_fieldservice     = "field-service-connection-string"
   }
 }
 
@@ -157,6 +158,18 @@ variable "neutral_operator_release" {
 
 variable "neutral_operator_service_account" {
   description = "Service account of GeoAssets.NeutralOperator.Server's pods; null = the release name (the chart's default)."
+  type        = string
+  default     = null
+}
+
+variable "field_service_release" {
+  description = "Helm release of GeoAssets.FieldService.Server (XD01-617): its pods' and its migration Jobs' (<release>-migrations) service accounts are federated to its workload identity."
+  type        = string
+  default     = "field-service"
+}
+
+variable "field_service_service_account" {
+  description = "Service account of GeoAssets.FieldService.Server's pods; null = the release name (the chart's default)."
   type        = string
   default     = null
 }

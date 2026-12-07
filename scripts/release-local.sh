@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # XD01-557: the local equivalent of .github/workflows/release.yml, against the kind cluster of deploy/helm/kind — so a
 # release is rehearsed while GitHub Actions cannot run on this repository. The same three steps as the workflow:
-#   1. build every image once (kernel, gateway, Web, NeutralOperator.Server, migrations) from this checkout and push it to
-#      kind's registry as localhost:5001/geoassets/<name>:<tag> and :<commit SHA>, with OCI labels naming both;
+#   1. build every image once (kernel, gateway, Web, NeutralOperator.Server, FieldService.Server, migrations) from this
+#      checkout and push it to kind's registry as localhost:5001/geoassets/<name>:<tag> and :<commit SHA>, with OCI
+#      labels naming both;
 #   2. deploy those digests with deploy/helm/release.sh — every release of deploy/helm/kind/values, in order, each
 #      `helm upgrade --install --wait` after its migration Jobs;
 #   3. the smoke check, deploy/helm/smoke.sh, through the gateway (http://api.localhost:8081) and in the cluster.
