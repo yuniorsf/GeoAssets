@@ -33,6 +33,10 @@ networkPolicy:
         matchLabels:
           app.kubernetes.io/name: geoassets-neutral-operator
           app.kubernetes.io/instance: neutral-operator
+    - podSelector:
+        matchLabels:
+          app.kubernetes.io/name: geoassets-fieldservice
+          app.kubernetes.io/instance: field-service
     # XD01-555: the OpenTelemetry Collector of deploy/otel/kubernetes, which probes the readiness endpoint.
     - namespaceSelector:
         matchLabels:

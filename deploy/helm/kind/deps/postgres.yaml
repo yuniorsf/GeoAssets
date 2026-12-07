@@ -1,6 +1,6 @@
 # The kind test's Postgres + PostGIS (XD01-553): one server for every database of the test — geoassets (the shared kernel),
-# geoassets_coelba (the COELBA silo's own database), geoassets_neutral_operator — on the shared node pool, data on an
-# emptyDir (a new cluster starts empty). Production: Azure Database for PostgreSQL Flexible Server, one per silo.
+# geoassets_coelba (the COELBA silo's own database), geoassets_neutral_operator, geoassets_fieldservice — on the shared
+# node pool, data on an emptyDir (a new cluster starts empty). Production: Azure Database for PostgreSQL Flexible Server, one per silo.
 # The image is deploy/server's pinned postgis/postgis (linux/amd64 only, emulated on Apple Silicon); up.sh loads it into
 # the nodes as geoassets-kind/postgis:16-3.5. The password comes from the Secret "postgres" up.sh generates.
 apiVersion: v1

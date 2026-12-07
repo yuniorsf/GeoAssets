@@ -51,6 +51,17 @@ variable "azure_ad_ciam_client_id" {
   type        = string
 }
 
+variable "kernel_base_url" {
+  description = "The kernel's root URL as this cluster reaches it, e.g. http://kernel.geoassets.svc:8080 (the chart's kernelBaseUrl: GeoCoreServer:BaseUrl = <it>/api/geoassets)."
+  type        = string
+}
+
+variable "migrations_image_repository" {
+  description = "The migration image (deploy/migrations/Dockerfile, same tag as image_tag). When set, the chart's pre-install/pre-upgrade Jobs migrate the tenant's database; null leaves it to the manual procedure of the runbook."
+  type        = string
+  default     = null
+}
+
 variable "postgres_statement_timeout_ms" {
   description = "Optional XD01-214 statement_timeout backstop in milliseconds. Less critical on a dedicated silo (no other tenant shares the database), but still available."
   type        = number

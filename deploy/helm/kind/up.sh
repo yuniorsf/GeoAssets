@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # XD01-553: the local kind test of the GeoAssets Helm charts, reproducible end to end — creates (or reuses) the kind
 # cluster "geoassets" and its local image registry, builds and pushes the images, deploys Postgres and the Service Bus
-# emulator inside the cluster, creates the Secrets, installs the five releases (kernel, silo-coelba, gateway, web,
-# neutral-operator) — whose pre-install/pre-upgrade Jobs migrate their databases (XD01-554) — seeds a small sample dataset
-# and checks them. Re-running it upgrades in place.
+# emulator inside the cluster, creates the Secrets, installs the six releases (kernel, silo-coelba, gateway, web,
+# neutral-operator, field-service) — whose pre-install/pre-upgrade Jobs migrate their databases (XD01-554) — seeds a small
+# sample dataset and checks them. Re-running it upgrades in place.
 #
 #   deploy/helm/kind/up.sh [--no-build] [--tag <tag>] [--env-root <dir>] [--with-gdal] [--skip-checks]
 #
@@ -17,8 +17,8 @@
 #
 # Everything secret is generated here (Postgres and SQL Server passwords, `openssl rand`) or read from those env files at
 # run time, and only ever written to Kubernetes Secrets — never to a file of the repository. Without the env files the
-# hosts start with appsettings.json's CIAM placeholders (every authenticated call 401) and NeutralOperator.Server never
-# becomes Ready (its /readyz needs the service-caller credentials).
+# hosts start with appsettings.json's CIAM placeholders (every authenticated call 401) and NeutralOperator.Server and
+# FieldService.Server never become Ready (their /readyz needs the service-caller credentials).
 #
 # Requires docker, kind, kubectl, helm, openssl, curl and jq (bash 3.2+). Ports: 127.0.0.1:8081 (the ingress) and
 # 127.0.0.1:5001 (the registry) must be free. Tear down with deploy/helm/kind/down.sh.
@@ -262,9 +262,14 @@ if [[ "$service_auth_enabled" == "true" ]]; then
   put_secret_key neutral-operator-secrets serviceAuthClientSecret "$(env_get "$no_env" SERVICE_AUTH_CLIENT_SECRET)"
 else
   service_auth_enabled=false
-  warn "SERVICE_AUTH_ENABLED is not true in $no_env: NeutralOperator.Server will not become Ready"
+  warn "SERVICE_AUTH_ENABLED is not true in $no_env: NeutralOperator.Server and FieldService.Server will not become Ready"
 fi
-for name in kernel-secrets silo-coelba-secrets neutral-operator-secrets; do
+# FieldService.Server (XD01-616): its own database, and NeutralOperator.Server's service-caller credentials.
+put_secret_key field-service-secrets connectionString "$(connection geoassets_fieldservice)"
+if [[ "$service_auth_enabled" == "true" ]]; then
+  put_secret_key field-service-secrets serviceAuthClientSecret "$(env_get "$no_env" SERVICE_AUTH_CLIENT_SECRET)"
+fi
+for name in kernel-secrets silo-coelba-secrets neutral-operator-secrets field-service-secrets; do
   apply_secret "$apps_ns" "$name"
 done
 
@@ -275,7 +280,8 @@ kind_write_release_values "$work/values" "$env_root" "$kind_dir/values"
 # ── 8. Releases ────────────────────────────────────────────────────────────────────────────────────────────────────
 # deploy/helm/release.sh (XD01-557, the release workflow's deploy step): every release of values/, in order, with the
 # generated values on top — the shared kernel and the silos first, then (after the seed) the gateway, Web and
-# NeutralOperator.Server. The tag is re-pushed by every build, so the images are pulled again (--pull-always).
+# NeutralOperator.Server and FieldService.Server. The tag is re-pushed by every build, so the images are pulled again
+# (--pull-always).
 install() {
   local args=() release
   for release in "$@"; do
@@ -310,7 +316,7 @@ if [[ "$(seeded_features)" != "$before" ]]; then
   k rollout status deployment/silo-coelba -n "$apps_ns" --timeout 10m || die 5 "silo-coelba did not become ready after the seed"
 fi
 
-install gateway web neutral-operator
+install gateway web neutral-operator field-service
 
 # ── 9. Checks ──────────────────────────────────────────────────────────────────────────────────────────────────────
 log "Checks"
@@ -334,6 +340,10 @@ expect "silo via gateway: GET /silos/coelba.local/tiles/style.json" 401 http://a
 expect "gateway: an unknown silo's /silos/… path" 404 http://api.localhost:8081/silos/unknown.local/tiles/style.json
 expect "gateway: no example silo (acme.example.com) configured" 404 http://api.localhost:8081/silos/acme.example.com/tiles/style.json
 expect "silo via gateway: X-Tenant-Domain coelba.local, /tiles/style.json" 401 http://api.localhost:8081/tiles/style.json -H 'X-Tenant-Domain: coelba.local'
+# FieldService.Server through the gateway's /api/field-service/** route (XD01-616), which no other cluster serves: its
+# 401 without a token (502 when the gateway has no field-service destination or the release is down).
+expect "field-service via gateway: GET /api/field-service/sync/service-orders" 401 \
+  http://api.localhost:8081/api/field-service/sync/service-orders
 expect "gateway: CORS preflight from http://localhost:8081" 204 http://api.localhost:8081/api/geoassets/features \
   -X OPTIONS -H 'Origin: http://localhost:8081' -H 'Access-Control-Request-Method: GET'
 

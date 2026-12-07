@@ -27,7 +27,8 @@ RUN --mount=type=cache,id=nuget,target=/root/.nuget/packages,sharing=locked \
       *) echo "unsupported TARGETARCH: $TARGETARCH" >&2; exit 1 ;; \
     esac && \
     for p in apps/GeoAssets.Server apps/GeoAssets.NeutralOperator.Server providers/GeoAssets.Provider.PostgreSQL \
-             verticals/NeutralOperator/GeoAssets.NeutralOperator.Persistence; do \
+             verticals/NeutralOperator/GeoAssets.NeutralOperator.Persistence apps/GeoAssets.FieldService.Server \
+             verticals/FieldService/GeoAssets.FieldService.Persistence; do \
       dotnet restore "$p" -r "$RID" -p:IncludeGdalPlugin=false || exit 1; \
     done
 COPY . .
@@ -41,10 +42,13 @@ ENV ASPNETCORE_ENVIRONMENT=Production \
     GeoAssets__Modules__2= \
     ConnectionStrings__GeoAssets="Host=unused;Database=unused;Username=unused;Password=unused" \
     ConnectionStrings__NeutralOperator="Host=unused;Database=unused;Username=unused;Password=unused" \
+    ConnectionStrings__FieldService="Host=unused;Database=unused;Username=unused;Password=unused" \
     GeoCoreServer__BaseUrl=http://unused \
     Protobuf_ProtocFullPath=/usr/bin/protoc \
     IncludeGdalPlugin=false \
     DOTNET_CLI_TELEMETRY_OPTOUT=1
+# FieldService.Server's database (XD01-616) runs field-service-service-orders, then the neutral-operator bundle (the same
+# NeutralOperatorDbContext chain, on that database), then field-service.
 # Each chain: /migrations/<chain>/efbundle, the startup project's appsettings.json (the bundle's content root is its
 # working directory), chain.conf (its history table, for the guard) and, when the chain's migrations directory has one,
 # table-rewrites.txt — whose every entry must name a migration of that directory, or the build fails.
@@ -83,6 +87,11 @@ RUN --mount=type=cache,id=nuget,target=/root/.nuget/packages,sharing=locked \
     bundle neutral-operator verticals/NeutralOperator/GeoAssets.NeutralOperator.Persistence NeutralOperatorDbContext \
       verticals/NeutralOperator/GeoAssets.NeutralOperator.Persistence/Migrations \
       'neutral_operator."__EFMigrationsHistory_neutral_operator"'; \
+    bundle field-service-service-orders apps/GeoAssets.FieldService.Server ServiceOrderDbContext \
+      apps/GeoAssets.FieldService.Server/Migrations "$kernel_history"; \
+    bundle field-service verticals/FieldService/GeoAssets.FieldService.Persistence FieldServiceDbContext \
+      verticals/FieldService/GeoAssets.FieldService.Persistence/Migrations \
+      'field_service."__EFMigrationsHistory_field_service"'; \
     ls -l /migrations/*
 
 FROM mcr.microsoft.com/dotnet/aspnet:10.0.15@sha256:12b1135f5f8b3c0a214f2a680ff2033dff4f684f445d6c697d9524ceeb303586

@@ -91,8 +91,31 @@ resource "helm_release" "fieldservice" {
     value = var.tenant_name
   }
   set {
-    name  = "existingSecretName"
+    name  = "secret.name"
     value = kubernetes_secret.fieldservice_db.metadata[0].name
+  }
+  set {
+    name  = "kernelBaseUrl"
+    value = var.kernel_base_url
+  }
+  # The chart's migration Jobs (XD01-616) run when the migration image is given; without it the tenant's database is
+  # migrated by hand, as before (docs/runbooks/tier2-silo-onboarding.md).
+  set {
+    name  = "migrations.enabled"
+    value = var.migrations_image_repository != null
+  }
+  dynamic "set" {
+    for_each = var.migrations_image_repository != null ? [var.migrations_image_repository] : []
+    content {
+      name  = "migrations.image.repository"
+      value = set.value
+    }
+  }
+  # The chart's NetworkPolicy admits the "gateway" release of the same namespace only; a silo's namespace has none, so
+  # the release keeps the chart's pre-XD01-616 shape (no policy) until the silo's ingress path is decided.
+  set {
+    name  = "networkPolicy.enabled"
+    value = false
   }
   set {
     name  = "azureAdCiam.instance"

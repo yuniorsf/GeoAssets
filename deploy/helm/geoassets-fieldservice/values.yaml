@@ -1,42 +1,70 @@
-# Default values target the shared multi-tenant SaaS tier. A Tier-2 dedicated
-# silo is the *same* chart with a different values file/--set overrides — see
-# values-dedicated-silo.yaml and docs/runbooks/tier2-silo-onboarding.md.
+# GeoAssets.FieldService.Server (apps/GeoAssets.FieldService.Server/Dockerfile). See README.md.
+# Default values target the shared multi-tenant tier (release "field-service"). A Tier-2 dedicated silo (XD01-215) is the
+# same chart and image with values-dedicated-silo.yaml on top.
 
 image:
-  repository: ""   # e.g. ghcr.io/yourorg/geoassets-fieldservice-server — no registry/CI push exists yet (tracked gap, see chart README)
-  tag: ""          # required — pin an explicit digest/tag, never "latest"
+  repository: ""   # required, e.g. <registry>/geoassets/fieldservice
+  tag: ""          # required unless digest is set; never "latest"
+  digest: ""       # sha256:… — wins over tag
   pullPolicy: IfNotPresent
+
+imagePullSecrets: []
 
 replicaCount: 2
 
+aspnetcoreEnvironment: Production
+
+# "Shared" | "DedicatedSingleTenant": labelling only (pod labels multitenancy.geoassets.io/*, the MultiTenancy__* variables).
+# No code branches on it; what isolates a silo is which database secret.name points at (XD01-215's "Zero Code Branching
+# Invariant").
 multiTenancy:
-  # "Shared" | "DedicatedSingleTenant" — informational/operational labeling only (surfaced as an
-  # env var and a pod label for telemetry and `kubectl` filtering). No application code branches
-  # on this value today — the actual isolation mechanism is simply which database
-  # connectionString below points at, per the "Zero Code Branching Invariant".
   mode: Shared
-  tenantName: ""   # required when mode=DedicatedSingleTenant — becomes the "tenant" pod label
+  tenantName: ""   # required when mode is DedicatedSingleTenant; becomes the multitenancy.geoassets.io/tenant label
 
-# This host's own FieldService Postgres connection string (maps to ConnectionStrings__FieldService).
-# Required. Since XD01-386 the host never opens the core GeoAssets database — core assets are
-# read over the core's API.
-# Supplied directly only for local/dev use — in any real cluster, leave this empty and set
-# existingSecretName instead (see README "Secrets").
-connectionString: ""
+# The kernel's root (no /api/geoassets suffix), e.g. http://kernel:8080. Required. The chart sets GeoCoreServer:BaseUrl to
+# <kernelBaseUrl>/api/geoassets (the kernel's asset API, its identity lookup and the mutation batches this host's outbox
+# sends — FieldService.Server has no broker) and the identity sync's feeds to <kernelBaseUrl>/api/identity.
+kernelBaseUrl: ""
 
-# Name of a pre-existing Secret (e.g. provisioned by External Secrets Operator / the Key Vault
-# CSI driver, or by the Terraform module in deploy/terraform/tier2-silo) with keys
-# "connectionString" and, optionally, "azureAdCiamClientSecret". When set, this chart never
-# renders a Secret of its own and `connectionString` above is ignored.
-existingSecretName: ""
-
-azureAdCiam:
-  instance: ""     # e.g. https://<tenant>.ciamlogin.com/
+# GeoAssets.ServiceCaller client credentials (XD01-299). Disabled: the kernel refuses the identity sync's feeds (401), so
+# /readyz stays 503 and the pods never become Ready. The client secret is read from the Secret
+# (secret.keys.serviceAuthClientSecret), never from here.
+serviceAuth:
+  enabled: false
+  instance: ""     # https://<tenant subdomain>.ciamlogin.com/ — blank = azureAdCiam.instance; never login.microsoftonline.com
   tenantId: ""
   clientId: ""
+  scope: ""        # api://<kernel API client id>/.default
+
+# The kernel identity sync (XD01-290/XD01-603, OrganizationGrantSync:*): the organization-grant and scoped-role mirrors
+# this host's row-level security admits other organizations' orders by, polled as the service caller above. A kernel that
+# keeps refusing them makes /readyz 503.
+identitySync:
+  coreApiBaseUrl: ""   # blank = kernelBaseUrl + /api/identity
+  pollInterval: ""     # blank = appsettings.json's 00:00:15, the bound on how stale a revoked grant can be here
+
+# Bearer-token validation: this host's own API registration (CIAM model (b)) or the kernel's (model (a)). Blank values are
+# not rendered (appsettings.json's placeholders stay).
+azureAdCiam:
+  instance: ""
+  tenantId: ""
+  clientId: ""
+  lastKnownGoodLifetime: ""
+
+# An existing Secret (README.md "Secrets"); the chart renders none.
+secret:
+  name: ""   # required
+  keys:
+    connectionString: connectionString                 # ConnectionStrings:FieldService (required key)
+    serviceAuthClientSecret: serviceAuthClientSecret   # read when serviceAuth.enabled
+
+secretsStoreCsi:
+  enabled: false
+  secretProviderClass: ""
+  mountPath: /mnt/secrets-store
 
 postgres:
-  statementTimeoutMs: null   # XD01-214 "noisy neighbor" backstop — unset leaves Postgres' own default untouched
+  statementTimeoutMs: null   # XD01-214 "noisy neighbor" backstop; null leaves Postgres' own default
 
 modules:
   electrical:
@@ -46,27 +74,88 @@ modules:
   neutralPole:
     enabled: true
 
+# Database migrations (XD01-554, XD01-616): Helm pre-install/pre-upgrade Jobs, one per EF Core chain of this host's
+# database, in the order listed, running the migration image (deploy/migrations/Dockerfile) built with the release's app
+# images. A failed Job fails the install/upgrade before any pod changes. See README.md "Database migrations".
+migrations:
+  enabled: true
+  image:
+    repository: ""   # required while enabled, e.g. <registry>/geoassets/migrations
+    tag: ""          # blank = image.tag
+    digest: ""
+    pullPolicy: IfNotPresent
+  # This host's ServiceOrderDbContext, then NeutralOperatorDbContext (its baseline refuses to run before the first), then
+  # FieldServiceDbContext (its baseline refuses to run before the first as well).
+  chains:
+    - field-service-service-orders
+    - neutral-operator
+    - field-service
+  secretKey: ""                 # blank = secret.keys.connectionString
+  commandTimeoutSeconds: 1800   # 0 = no limit
+  lockTimeout: 60s              # empty = wait forever
+  allowTableRewrites: []        # no chain of this database lists a table-rewriting migration
+  waitSeconds: 120
+  backoffLimit: 0
+  activeDeadlineSeconds: 3600
+  ttlSecondsAfterFinished: 86400
+  tmpSizeLimit: 512Mi
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      cpu: "1"
+      memory: 512Mi
+  serviceAccount:
+    create: true
+    name: ""          # blank = <release>-migrations
+    annotations: {}   # blank = serviceAccount.annotations
+
 observability:
-  serviceName: geoassets-fieldservice-server
-  serviceVersion: "1.0.0"
-  exportEnabled: false # telemetry leaves the pod only when true (and otlpEndpoint is set)
-  otlpEndpoint: ""     # e.g. https://otlp.nr-data.net:4317 — see deploy/otel/README.md
+  serviceName: ""      # blank = the release name
+  serviceVersion: ""   # blank = the chart's appVersion
+  exportEnabled: false
+  otlpEndpoint: ""
   otlpProtocol: Grpc
+
+extraEnv: []
 
 service:
   type: ClusterIP
   port: 8080
 
+# Readiness on /readyz (503 until the kernel identity sync has run — KernelIdentitySyncHealthCheck), liveness on /healthz
+# (200 even while the kernel is unreachable, so a kernel outage never restarts this host).
+probes:
+  startup:
+    path: /healthz
+    periodSeconds: 5
+    timeoutSeconds: 3
+    failureThreshold: 60
+  readiness:
+    path: /readyz
+    periodSeconds: 10
+    timeoutSeconds: 3
+    failureThreshold: 3
+  liveness:
+    path: /healthz
+    periodSeconds: 20
+    timeoutSeconds: 3
+    failureThreshold: 3
+
+preStopSleepSeconds: 5
+terminationGracePeriodSeconds: 30
+
 resources:
   requests:
     cpu: 100m
-    memory: 256Mi
+    memory: 384Mi
   limits:
     cpu: "1"
-    memory: 512Mi
+    memory: 768Mi
 
-# Pod Security Standards "restricted": the image runs as its unprivileged "app" user (APP_UID=1654, see
-# apps/GeoAssets.FieldService.Server/Dockerfile), on a read-only root filesystem with an emptyDir at /tmp.
+# Pod Security Standards "restricted": the image's unprivileged "app" user (APP_UID 1654), a read-only root filesystem
+# with an emptyDir at /tmp.
 podSecurityContext:
   runAsNonRoot: true
   runAsUser: 1654
@@ -78,14 +167,47 @@ podSecurityContext:
 securityContext:
   allowPrivilegeEscalation: false
   readOnlyRootFilesystem: true
+  runAsNonRoot: true
   capabilities:
     drop:
       - ALL
 
-# Size limit of the writable /tmp emptyDir the read-only root filesystem leaves the process.
 tmpSizeLimit: 64Mi
 
+serviceAccount:
+  create: true
+  name: ""
+  annotations: {}
+
 podAnnotations: {}
+podLabels: {}
+
+podDisruptionBudget:
+  enabled: true
+  maxUnavailable: 1
+
+# NetworkPolicy (enforced only with a network-policy engine: kindnet in kind, Cilium in deploy/terraform/azure's AKS).
+# Ingress: only the gateway's release reaches this host (its routes are /api/field-service/** on the gateway), matched by
+# chart name and release name. An empty list fails the render unless allowAll is true. Egress is not restricted.
+networkPolicy:
+  enabled: true
+  allowAll: false
+  from:
+    - podSelector:
+        matchLabels:
+          app.kubernetes.io/name: geoassets-gateway
+          app.kubernetes.io/instance: gateway
+
+# Spread over nodes and zones. Size every pool for it: at least 2 nodes across zones, or a drain leaves no replica
+# elsewhere.
+topologySpreadConstraints:
+  - maxSkew: 1
+    topologyKey: topology.kubernetes.io/zone
+    whenUnsatisfiable: ScheduleAnyway
+  - maxSkew: 1
+    topologyKey: kubernetes.io/hostname
+    whenUnsatisfiable: ScheduleAnyway
+
 nodeSelector: {}
 tolerations: []
 affinity: {}

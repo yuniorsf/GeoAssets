@@ -2,13 +2,14 @@
 # XD01-557: what deploy/helm/kind/up.sh and scripts/release-local.sh share — sourced, never run. bash 3.2+, jq, curl.
 
 # The images of a release, built from the repository root, and their Dockerfiles.
-kind_image_names() { echo server gateway web neutral-operator migrations; }
+kind_image_names() { echo server gateway web neutral-operator fieldservice migrations; }
 kind_dockerfile() {
   case "$1" in
     server) echo apps/GeoAssets.Server/Dockerfile ;;
     gateway) echo apps/GeoAssets.Gateway/Dockerfile ;;
     web) echo apps/GeoAssets.Web/Dockerfile ;;
     neutral-operator) echo apps/GeoAssets.NeutralOperator.Server/Dockerfile ;;
+    fieldservice) echo apps/GeoAssets.FieldService.Server/Dockerfile ;;
     migrations) echo deploy/migrations/Dockerfile ;;
     *) return 1 ;;
   esac
@@ -42,7 +43,9 @@ yaml_str() { jq -Rn --arg v "$1" '$v'; }
 # kind_write_release_values <out dir> <env root> <values dir>
 # Writes <out dir>/<release>.yaml for every release of <values dir> (deploy/helm/kind/values): the CIAM settings read from
 # the git-ignored deploy/server/.env (kernel and every silo), deploy/web/.env (web) and deploy/neutral-operator/.env
-# (neutral-operator, with serviceAuth.enabled = its SERVICE_AUTH_ENABLED) of <env root>. Not secrets, but the repository
+# (neutral-operator, with serviceAuth.enabled = its SERVICE_AUTH_ENABLED) of <env root>. field-service (XD01-616) takes the
+# kernel's API registration (CIAM model (a): there is no FieldService API registration) and NeutralOperator.Server's
+# service-caller credentials, whose service principal holds the GeoAssets.ServiceCaller role. Not secrets, but the repository
 # is public: <out dir> must be a private temporary directory. deploy/helm/release.sh applies them last
 # (--extra-values-dir), like the workflow's HELM_VALUES_<RELEASE>.
 kind_write_release_values() {
@@ -110,4 +113,19 @@ kind_write_release_values() {
       done
     fi
   } > "$out/neutral-operator.yaml"
+
+  {
+    echo "azureAdCiam:"
+    [[ -z "$ciam_instance" ]] || echo "  instance: $(yaml_str "$ciam_instance")"
+    [[ -z "$ciam_tenant" ]] || echo "  tenantId: $(yaml_str "$ciam_tenant")"
+    value="$(env_get "$server_env" AzureAdCiam__ClientId)"
+    [[ -z "$value" ]] || echo "  clientId: $(yaml_str "$value")"
+    echo "serviceAuth:"
+    echo "  enabled: $service_auth_enabled"
+    if [[ "$service_auth_enabled" == true ]]; then
+      for pair in instance:SERVICE_AUTH_INSTANCE tenantId:SERVICE_AUTH_TENANT_ID clientId:SERVICE_AUTH_CLIENT_ID scope:SERVICE_AUTH_SCOPE; do
+        echo "  ${pair%%:*}: $(yaml_str "$(env_get "$no_env" "${pair#*:}")")"
+      done
+    fi
+  } > "$out/field-service.yaml"
 }

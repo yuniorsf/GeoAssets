@@ -1,0 +1,25 @@
+{{- if .Values.networkPolicy.enabled }}
+{{- if and (not .Values.networkPolicy.from) (not .Values.networkPolicy.allowAll) }}
+{{- fail "networkPolicy.from is empty: list the peers that may reach this host (the gateway), or set networkPolicy.allowAll: true" }}
+{{- end }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "geoassets-fieldservice.fullname" . }}
+  labels:
+    {{- include "geoassets-fieldservice.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "geoassets-fieldservice.selectorLabels" . | nindent 6 }}
+  policyTypes:
+    - Ingress
+  ingress:
+    - ports:
+        - port: http
+          protocol: TCP
+      {{- if not .Values.networkPolicy.allowAll }}
+      from:
+        {{- toYaml .Values.networkPolicy.from | nindent 8 }}
+      {{- end }}
+{{- end }}
