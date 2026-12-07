@@ -395,7 +395,9 @@ Push the first tag; staging's run is the first proof of the AKS values (`deploy/
 `deploy/helm/check.sh` — `helm template` + `kubeconform` — but have never met a cluster): the internal load balancers on
 `10.4x.3.232`/`.233`, the Application Gateway reaching them (`externalTrafficPolicy: Local`, NetworkPolicies admitting
 `snet-app-gateway`), the CSI-synced Secrets for the pods and the migration Jobs. Then sign in at the Web client and
-check a silo's map before approving production.
+check a silo's map before approving production, and run the CIAM model (b) checks 1–7 of
+[`ciam-model-b-rollout.md`](ciam-model-b-rollout.md) ("Checks") in staging, then again after production's first release,
+recording them in the sign-off record (XD01-572; the smoke check already covers check 1).
 
 ## Adding a silo
 

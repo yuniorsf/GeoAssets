@@ -13,7 +13,7 @@ Both are off in the shipped defaults, so a deployment changes nothing until thes
 |---|---|---|
 | Local `deploy/server` stack | Model (b) end to end for the Web client, and validated partitioning | XD01-537 |
 | A physical iPhone against the local stack, with NeutralOperator.Server standalone | MAUI sign-in consents to the extra scope; per-route tokens are acquired silently | XD01-403, 2026-12-04 (check 8). It needed the fix of XD01-581: before it, a successful sign-in landed back on the sign-in page. The iOS Simulator can't complete an MSAL sign-in (it ignores the app's keychain entitlements), so this check needs a device. |
-| Each deployed environment | This runbook | XD01-572 (no deployed environment existed on 2026-12-03) |
+| Each deployed environment | This runbook | The pilot's staging and production are new: `release.md` "Go-live setup" configures model (b) from their first deploy, and checks 1–7 run after each first release and are recorded in XD01-217's sign-off record (XD01-572, 2026-12-07). Check 1 also runs in `deploy/helm/smoke.sh` on every release |
 
 The repository is public: client and tenant ids below are placeholders. The real ones are in the tenant and on the Jira
 tickets (XD01-403, XD01-537), never in a committed file.
@@ -81,7 +81,7 @@ Run them in the order below once the settings are made. Each check names what it
 
 | # | Check | Expect |
 |---|---|---|
-| 1 | Gateway startup log | **No** "Token validation is not configured (AzureAdCiam:Instance and AzureAdCiam:TenantId …)" warning. |
+| 1 | Gateway startup log | **No** "Token validation is not configured (AzureAdCiam:Instance and AzureAdCiam:TenantId …)" warning. Automated: `deploy/helm/smoke.sh` fails a release whose gateway pods logged it (XD01-572). |
 | 2 | Signed-in traffic through the gateway | `geoassets.gateway.rate_limit_partition` counts with `validation=valid` (`source=sub`, or `org` when an organization claim is configured). |
 | 3 | Anonymous tile request (`/tiles/**`, `/wms` with no token) | `validation=absent`, `source=ip`. The kernel itself still answers 401 for want of `features:read`. |
 | 4 | A request with a deliberately expired token | `validation=invalid`, `source=ip`. The gateway still forwards it, so the backend answers it (401 from the kernel). Nothing is rejected at the gateway for its token. |

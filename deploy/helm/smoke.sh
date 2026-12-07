@@ -20,7 +20,9 @@
 #   - every Deployment of the releases has rolled out: generation observed, every replica updated and available;
 #   - every container of those Deployments runs the released image: <…>@<digest> of --digests-dir, or <…>:<tag>;
 #   - every pod is Ready (a completed migration Job's pod and a replaced pod still terminating excepted) —
-#     NeutralOperator.Server's readiness probe is its /readyz, so Ready means the kernel accepted its registration.
+#     NeutralOperator.Server's readiness probe is its /readyz, so Ready means the kernel accepted its registration;
+#   - no gateway pod logged "Token validation is not configured": its CIAM tenant is set, so rate limits key on validated
+#     tokens (CIAM model (b) check 1, XD01-572).
 #
 # With a user token the tile style itself would answer 200; that is the release runbook's manual check, not this script's.
 # Writes a Markdown table to $GITHUB_STEP_SUMMARY when set.
@@ -36,6 +38,9 @@ digests_dir=""
 tag=""
 attempts=12
 interval=5
+# The gateway's startup warning when its CIAM tenant is unset (GatewayRateLimitPartitioning; pinned by
+# tests/GeoAssets.Gateway.Tests/RateLimits/SmokeTokenValidationWarningTests.cs).
+token_validation_warning='Token validation is not configured'
 
 usage() {
   sed -n '2,/^set -euo pipefail/p' "$0" | sed -e '$d' -e 's/^# \{0,1\}//'
@@ -169,6 +174,25 @@ if [[ -z "$not_ready" ]]; then
   record ok "every pod Ready (neutral-operator: /readyz)" "$(jq '[.[] | select(.status.phase == "Running")] | length' <<< "$pods") running"
 else
   record FAIL "every pod Ready" "not: $(tr '\n' ' ' <<< "$not_ready")"
+fi
+
+# CIAM model (b) check 1 (XD01-572, docs/runbooks/ciam-model-b-rollout.md): a gateway released without its CIAM tenant
+# (azureAdCiam.instance/tenantId, HELM_VALUES_GATEWAY) runs, but keys rate limits on unvalidated token claims and says so
+# once, at startup. The current pods' logs only (a terminating one is excepted above); the logs are read before grep, so
+# a match is never lost to pipefail.
+gateway_pods="$(jq -r '.[] | select(.metadata.labels["app.kubernetes.io/name"] == "geoassets-gateway") | .metadata.name' <<< "$pods")"
+if [[ -n "$gateway_pods" ]]; then
+  unvalidated=()
+  for pod in $gateway_pods; do
+    pod_logs="$(k logs -n "$namespace" "$pod" --all-containers 2>/dev/null || true)"
+    if grep -qF "$token_validation_warning" <<< "$pod_logs"; then unvalidated+=("$pod"); fi
+  done
+  if [[ ${#unvalidated[@]} -eq 0 ]]; then
+    record ok "gateway validates tokens (no '$token_validation_warning' warning)" "$(wc -w <<< "$gateway_pods" | tr -d ' ') pod(s)"
+  else
+    record FAIL "gateway validates tokens: set azureAdCiam.instance/tenantId (HELM_VALUES_GATEWAY)" \
+      "warned: ${unvalidated[*]}"
+  fi
 fi
 
 if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
