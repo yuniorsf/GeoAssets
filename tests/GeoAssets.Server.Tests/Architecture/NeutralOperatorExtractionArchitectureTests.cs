@@ -24,7 +24,7 @@ public sealed class NeutralOperatorExtractionArchitectureTests
     public void ForbiddenPrefixes_CoverEveryNeutralOperatorNamespace_TheModuleLibraryIncluded()
     {
         KernelReferenceRatchet.IsForbidden(typeof(NeutralOperatorModule)).Should().BeTrue("GeoAssets.NeutralOperator.Modules is the vertical's");
-        KernelReferenceRatchet.IsForbidden(typeof(GeoAssets.NeutralOperator.Domain.GisExport.GisExportProjector)).Should().BeTrue();
+        KernelReferenceRatchet.IsForbidden(typeof(GeoAssets.NeutralOperator.Domain.Occupancy.PoleOccupancyEntry)).Should().BeTrue();
         KernelReferenceRatchet.IsForbidden(typeof(GeoAssets.NeutralOperator.Application.SharedUse.SharedUseOrderTypes)).Should().BeTrue();
         KernelReferenceRatchet.IsForbidden(typeof(GeoAssets.NeutralOperator.Persistence.NeutralOperatorDbContext)).Should().BeTrue();
         KernelReferenceRatchet.ForbiddenNamespacePrefixes.Should().Contain(NeutralOperatorNamespace);

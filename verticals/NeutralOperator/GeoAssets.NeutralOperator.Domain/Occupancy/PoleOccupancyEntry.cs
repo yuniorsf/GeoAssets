@@ -81,7 +81,7 @@ public sealed record PoleOccupancyEntry
     /// <summary>
     /// True when a cable is physically there: every status except
     /// <see cref="PoleAttachmentOccupantStatus.ActiveReservation"/> (a slot held for a future
-    /// tenant). The same reading as <c>GisExportProjector</c>'s occupied-slot count.
+    /// tenant).
     /// </summary>
     public bool IsOccupied => Status != PoleAttachmentOccupantStatus.ActiveReservation;
 

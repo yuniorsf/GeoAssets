@@ -213,7 +213,7 @@ dotnet ef database update \
 ## Cut-over (gateway destination)
 
 Since XD01-384 the kernel's `GeoAssets:Modules` is `[ "postgres-spatial" ]` (XD01-385 retired `ip-billing-bridge`), so it
-maps none of the module's routes (occupancy, shared-use dispatch, the GIS export `GET /api/geoassets/export/gis/v1`) and
+maps none of the module's routes (occupancy, shared-use dispatch) and
 registers none of its services. Since XD01-404 it cannot host the vertical at all: the kernel-hosted module — the cut-over's
 rollback — is gone, `neutral-operator` in its `GeoAssets:Modules` fails its startup as an unknown module id, and its
 `ServiceOrderDbContext` chain drops the vertical's tables from its database (`DropNeutralOperatorTablesFromKernel`, after
