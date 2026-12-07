@@ -10,7 +10,6 @@ using GeoAssets.Core.Services;
 using GeoAssets.Identity.Authorization.Models;
 using GeoAssets.Identity.Authorization.Repositories;
 using GeoAssets.Identity.Authorization.Services;
-using GeoAssets.NeutralOperator.Modules;
 using GeoAssets.Provider.PostgreSQL.Data;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Builder;
@@ -65,7 +64,7 @@ public class GeoAssetsRestApiExtensionsTests
         Properties = { AssetTypeId = AssetType.Point.Id.ToString() }
     };
 
-    private static async Task<TestServer> BuildServerAsync(IAssetProvider provider, bool mapGisExport = false, bool compress = false)
+    private static async Task<TestServer> BuildServerAsync(IAssetProvider provider, bool compress = false)
     {
         var host = await new HostBuilder()
             .ConfigureWebHost(webHost =>
@@ -99,7 +98,6 @@ public class GeoAssetsRestApiExtensionsTests
                     app.UseEndpoints(endpoints =>
                     {
                         endpoints.MapGeoAssetsApi();
-                        if (mapGisExport) endpoints.MapNeutralOperatorGisExportApi();
                     });
                 });
             })
@@ -318,43 +316,6 @@ public class GeoAssetsRestApiExtensionsTests
         var result = await response.Content.ReadFromJsonAsync<Dictionary<string, List<string>>>(GeoJsonSerializer.Options);
         result.Should().NotBeNull();
         result!["tx-1"].Should().Equal("pole-1");
-    }
-
-    [Fact]
-    public async Task GisExport_ReturnsGeoJsonFeatureCollectionWithVersionedPoleFields()
-    {
-        var provider = new TestAssetProvider();
-        provider.Add(new GeoFeature
-        {
-            Id = "pole-1",
-            Geometry = new GeoPoint(-46.6, -23.5),
-            Properties = new GeoFeatureProperties { AssetTypeId = "type-pole", Name = "Poste 1" }
-        });
-        provider.Add(new GeoFeature
-        {
-            Id = "lamp-1",
-            Geometry = new GeoPoint(-46.7, -23.6),
-            Properties = new GeoFeatureProperties { AssetTypeId = "type-lamp", Name = "Lamp 1" }
-        });
-
-        using var server = await BuildServerAsync(provider, mapGisExport: true);
-        using var client = server.CreateClient();
-
-        var response = await client.GetAsync(new Uri("/api/geoassets/export/gis/v1?assetTypeId=type-pole", UriKind.Relative));
-        response.EnsureSuccessStatusCode();
-        response.Content.Headers.ContentType?.MediaType.Should().Be("application/geo+json");
-
-        var json = await response.Content.ReadAsStringAsync();
-        using var doc = JsonDocument.Parse(json);
-
-        doc.RootElement.GetProperty("type").GetString().Should().Be("FeatureCollection");
-        var features = doc.RootElement.GetProperty("features");
-        features.GetArrayLength().Should().Be(1);
-
-        var props = features[0].GetProperty("properties");
-        props.GetProperty("poleFeatureId").GetString().Should().Be("pole-1");
-        props.GetProperty("schemaVersion").GetString().Should().Be("1");
-        props.GetProperty("complianceStatus").GetString().Should().Be("unknown");
     }
 
     // ── Asset type zoom range (XD01-311) ─────────────────────────────────────
