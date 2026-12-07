@@ -9,6 +9,8 @@ destinations:
       coelba.local: http://silo-coelba:8080
   neutralOperator:
     shared: http://neutral-operator:8080
+  fieldService:
+    shared: http://field-service:8080
 cors:
   allowedOrigins:
     - http://localhost:8081

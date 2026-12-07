@@ -6,6 +6,7 @@ metadata:
     {{- include "geoassets-fieldservice.labels" . | nindent 4 }}
 spec:
   replicas: {{ .Values.replicaCount }}
+  revisionHistoryLimit: 5
   selector:
     matchLabels:
       {{- include "geoassets-fieldservice.selectorLabels" . | nindent 6 }}
@@ -13,54 +14,88 @@ spec:
     metadata:
       labels:
         {{- include "geoassets-fieldservice.labels" . | nindent 8 }}
+        {{- with .Values.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
       {{- with .Values.podAnnotations }}
       annotations:
         {{- toYaml . | nindent 8 }}
       {{- end }}
     spec:
+      serviceAccountName: {{ include "geoassets-fieldservice.serviceAccountName" . }}
       automountServiceAccountToken: false
-      {{- with .Values.podSecurityContext }}
-      securityContext:
+      terminationGracePeriodSeconds: {{ .Values.terminationGracePeriodSeconds }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
         {{- toYaml . | nindent 8 }}
       {{- end }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
       containers:
-        - name: geoassets-fieldservice-server
-          image: "{{ required "image.repository is required" .Values.image.repository }}:{{ required "image.tag is required" .Values.image.tag }}"
+        - name: fieldservice
+          image: {{ include "geoassets-fieldservice.image" . | quote }}
           imagePullPolicy: {{ .Values.image.pullPolicy }}
-          {{- with .Values.securityContext }}
           securityContext:
-            {{- toYaml . | nindent 12 }}
-          {{- end }}
+            {{- toYaml .Values.securityContext | nindent 12 }}
           ports:
             - name: http
               containerPort: 8080
+              protocol: TCP
           env:
+            - name: ASPNETCORE_ENVIRONMENT
+              value: {{ .Values.aspnetcoreEnvironment | quote }}
             - name: ConnectionStrings__FieldService
               valueFrom:
                 secretKeyRef:
                   name: {{ include "geoassets-fieldservice.secretName" . }}
-                  key: connectionString
+                  key: {{ .Values.secret.keys.connectionString }}
+            {{- $kernel := required "kernelBaseUrl is required (the kernel's root URL)" .Values.kernelBaseUrl | trimSuffix "/" }}
+            - name: GeoCoreServer__BaseUrl
+              value: {{ printf "%s/api/geoassets" $kernel | quote }}
+            - name: OrganizationGrantSync__CoreApiBaseUrl
+              value: {{ .Values.identitySync.coreApiBaseUrl | default (printf "%s/api/identity" $kernel) | quote }}
+            - name: ServiceAuth__Enabled
+              value: {{ .Values.serviceAuth.enabled | quote }}
+            {{- if .Values.serviceAuth.enabled }}
+            {{- with .Values.serviceAuth.instance }}
+            - name: ServiceAuth__Instance
+              value: {{ . | quote }}
+            {{- end }}
+            - name: ServiceAuth__TenantId
+              value: {{ required "serviceAuth.tenantId is required when serviceAuth.enabled" .Values.serviceAuth.tenantId | quote }}
+            - name: ServiceAuth__ClientId
+              value: {{ required "serviceAuth.clientId is required when serviceAuth.enabled" .Values.serviceAuth.clientId | quote }}
+            - name: ServiceAuth__ClientSecret
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "geoassets-fieldservice.secretName" . }}
+                  key: {{ .Values.secret.keys.serviceAuthClientSecret }}
+            - name: ServiceAuth__Scope
+              value: {{ required "serviceAuth.scope is required when serviceAuth.enabled" .Values.serviceAuth.scope | quote }}
+            {{- end }}
+            {{- with .Values.azureAdCiam.instance }}
             - name: AzureAdCiam__Instance
-              value: {{ .Values.azureAdCiam.instance | quote }}
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .Values.azureAdCiam.tenantId }}
             - name: AzureAdCiam__TenantId
-              value: {{ .Values.azureAdCiam.tenantId | quote }}
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .Values.azureAdCiam.clientId }}
             - name: AzureAdCiam__ClientId
-              value: {{ .Values.azureAdCiam.clientId | quote }}
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .Values.azureAdCiam.lastKnownGoodLifetime }}
+            - name: AzureAdCiam__LastKnownGoodLifetime
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .Values.identitySync.pollInterval }}
+            - name: OrganizationGrantSync__PollInterval
+              value: {{ . | quote }}
+            {{- end }}
             {{- if .Values.postgres.statementTimeoutMs }}
             - name: Postgres__StatementTimeoutMs
               value: {{ .Values.postgres.statementTimeoutMs | quote }}
-            {{- end }}
-            - name: Observability__ServiceName
-              value: {{ .Values.observability.serviceName | quote }}
-            - name: Observability__ServiceVersion
-              value: {{ .Values.observability.serviceVersion | quote }}
-            - name: Observability__ExportEnabled
-              value: {{ .Values.observability.exportEnabled | default false | quote }}
-            {{- if .Values.observability.otlpEndpoint }}
-            - name: Observability__Otlp__Endpoint
-              value: {{ .Values.observability.otlpEndpoint | quote }}
-            - name: Observability__Otlp__Protocol
-              value: {{ .Values.observability.otlpProtocol | quote }}
             {{- end }}
             - name: Modules__Electrical__Enabled
               value: {{ .Values.modules.electrical.enabled | quote }}
@@ -68,35 +103,70 @@ spec:
               value: {{ .Values.modules.sanitation.enabled | quote }}
             - name: Modules__NeutralPole__Enabled
               value: {{ .Values.modules.neutralPole.enabled | quote }}
-            # Informational only — see values.yaml's multiTenancy.mode comment; no application
-            # code reads these today.
+            # Labelling only (values.yaml multiTenancy): no code reads these.
             - name: MultiTenancy__Mode
               value: {{ .Values.multiTenancy.mode | quote }}
-            {{- if .Values.multiTenancy.tenantName }}
+            {{- if eq .Values.multiTenancy.mode "DedicatedSingleTenant" }}
             - name: MultiTenancy__TenantName
-              value: {{ .Values.multiTenancy.tenantName | quote }}
+              value: {{ required "multiTenancy.tenantName is required when multiTenancy.mode is DedicatedSingleTenant" .Values.multiTenancy.tenantName | quote }}
             {{- end }}
-          livenessProbe:
+            {{- with (include "geoassets-fieldservice.observabilityEnv" . | trim) }}{{ . | nindent 12 }}{{ end }}
+            {{- with .Values.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          startupProbe:
             httpGet:
-              path: /healthz
+              path: {{ .Values.probes.startup.path }}
               port: http
-            initialDelaySeconds: 10
-            periodSeconds: 15
+            periodSeconds: {{ .Values.probes.startup.periodSeconds }}
+            timeoutSeconds: {{ .Values.probes.startup.timeoutSeconds }}
+            failureThreshold: {{ .Values.probes.startup.failureThreshold }}
           readinessProbe:
             httpGet:
-              path: /healthz
+              path: {{ .Values.probes.readiness.path }}
               port: http
-            initialDelaySeconds: 5
-            periodSeconds: 10
+            periodSeconds: {{ .Values.probes.readiness.periodSeconds }}
+            timeoutSeconds: {{ .Values.probes.readiness.timeoutSeconds }}
+            failureThreshold: {{ .Values.probes.readiness.failureThreshold }}
+          livenessProbe:
+            httpGet:
+              path: {{ .Values.probes.liveness.path }}
+              port: http
+            periodSeconds: {{ .Values.probes.liveness.periodSeconds }}
+            timeoutSeconds: {{ .Values.probes.liveness.timeoutSeconds }}
+            failureThreshold: {{ .Values.probes.liveness.failureThreshold }}
+          {{- if gt (int .Values.preStopSleepSeconds) 0 }}
+          lifecycle:
+            preStop:
+              sleep:
+                seconds: {{ .Values.preStopSleepSeconds }}
+          {{- end }}
           resources:
             {{- toYaml .Values.resources | nindent 12 }}
           volumeMounts:
             - name: tmp
               mountPath: /tmp
+            {{- if .Values.secretsStoreCsi.enabled }}
+            - name: secrets-store
+              mountPath: {{ .Values.secretsStoreCsi.mountPath }}
+              readOnly: true
+            {{- end }}
       volumes:
         - name: tmp
           emptyDir:
             sizeLimit: {{ .Values.tmpSizeLimit }}
+        {{- if .Values.secretsStoreCsi.enabled }}
+        - name: secrets-store
+          csi:
+            driver: secrets-store.csi.k8s.io
+            readOnly: true
+            volumeAttributes:
+              secretProviderClass: {{ required "secretsStoreCsi.secretProviderClass is required when secretsStoreCsi.enabled" .Values.secretsStoreCsi.secretProviderClass | quote }}
+        {{- end }}
+      {{- with .Values.topologySpreadConstraints }}
+      topologySpreadConstraints:
+        {{- include "geoassets-fieldservice.topologySpreadConstraints" $ | nindent 8 }}
+      {{- end }}
       {{- with .Values.nodeSelector }}
       nodeSelector:
         {{- toYaml . | nindent 8 }}

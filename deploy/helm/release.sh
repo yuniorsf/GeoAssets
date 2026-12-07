@@ -11,6 +11,7 @@
 #   gateway.yaml           release gateway           chart geoassets-gateway           image gateway
 #   web.yaml               release web               chart geoassets-web               image web
 #   neutral-operator.yaml  release neutral-operator  chart geoassets-neutral-operator  image neutral-operator (+ migrations)
+#   field-service.yaml     release field-service     chart geoassets-fieldservice      image fieldservice (+ migrations)
 # Silos go after the shared kernel and before the gateway that routes to them. A silo is added by its values files
 # (and its gateway destination), never by a change here. Any other *.yaml file is refused; other files are ignored.
 #
@@ -21,7 +22,8 @@
 #   --registry <registry>     image registry: the images are <registry>/geoassets/<name>
 #   --tag <tag>               the image tag (the release tag)
 #   --digests-dir <dir>       pin every image by digest: <dir>/<name> holds the sha256:… of <registry>/geoassets/<name>
-#                             (server, gateway, web, neutral-operator, migrations) — the tag is then only recorded
+#                             (server, gateway, web, neutral-operator, fieldservice, migrations) — the tag is then
+#                             only recorded
 #   --namespace <ns>          the releases' namespace (default geoassets; it must exist)
 #   --kube-context <ctx>      the kubeconfig context (default: the current one)
 #   --timeout <duration>      helm --timeout: each migration Job, then the rollout (default 30m)
@@ -93,19 +95,19 @@ for file in "$values_dir"/*.yaml; do
   [[ -e "$file" ]] || continue
   name="$(basename "$file" .yaml)"
   case "$name" in
-    kernel|gateway|web|neutral-operator) ;;
+    kernel|gateway|web|neutral-operator|field-service) ;;
     silo-*)
       [[ "$name" =~ ^silo-[a-z0-9]+$ ]] || die 3 "$file: a silo's file is silo-<company>.yaml (lowercase letters and digits)"
       [[ -f "$helm_dir/geoassets-kernel/values-$name.yaml" ]] \
         || die 3 "$file: no geoassets-kernel/values-$name.yaml (a silo's chart values: copy values-silo-coelba.yaml)"
       silos+=("$name") ;;
-    *) die 3 "$file: not a release of this script (kernel, silo-<company>, gateway, web, neutral-operator)" ;;
+    *) die 3 "$file: not a release of this script (kernel, silo-<company>, gateway, web, neutral-operator, field-service)" ;;
   esac
 done
 releases=()
 [[ -f "$values_dir/kernel.yaml" ]] && releases+=(kernel)
 [[ ${#silos[@]} -eq 0 ]] || releases+=("${silos[@]}")
-for name in gateway web neutral-operator; do
+for name in gateway web neutral-operator field-service; do
   [[ -f "$values_dir/$name.yaml" ]] && releases+=("$name")
 done
 [[ ${#releases[@]} -gt 0 ]] || die 3 "no release in $values_dir"
@@ -137,16 +139,18 @@ fi
 chart_of() {
   case "$1" in
     kernel|silo-*) echo geoassets-kernel ;;
+    field-service) echo geoassets-fieldservice ;;
     *) echo "geoassets-$1" ;;
   esac
 }
 image_of() {
   case "$1" in
     kernel|silo-*) echo server ;;
+    field-service) echo fieldservice ;;
     *) echo "$1" ;;
   esac
 }
-has_migrations() { [[ "$1" == kernel || "$1" == silo-* || "$1" == neutral-operator ]]; }
+has_migrations() { [[ "$1" == kernel || "$1" == silo-* || "$1" == neutral-operator || "$1" == field-service ]]; }
 
 digest_of() {
   local file="$digests_dir/$1" digest

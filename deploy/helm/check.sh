@@ -27,7 +27,7 @@ done
 
 # The values every chart requires (image, Secret name, URLs) — placeholders that only make the templates render.
 common=(--set image.repository=registry.invalid/geoassets --set image.tag=check)
-# The migration image of the charts with migration Jobs (XD01-554: kernel, neutral-operator).
+# The migration image of the charts with migration Jobs (XD01-554: kernel, neutral-operator; XD01-616: fieldservice).
 migrations=(--set migrations.image.repository=registry.invalid/geoassets-migrations)
 failed=0
 
@@ -72,6 +72,13 @@ run "neutral-operator (defaults)" geoassets-neutral-operator --set secret.name=n
   "${migrations[@]}"
 run "neutral-operator (kind)" geoassets-neutral-operator -f "$kind/neutral-operator.yaml" --set serviceAuth.enabled=true \
   --set serviceAuth.tenantId=check --set serviceAuth.clientId=check --set serviceAuth.scope=check
+run "fieldservice (defaults)" geoassets-fieldservice --set secret.name=field-service-secrets --set kernelBaseUrl=http://kernel:8080 \
+  "${migrations[@]}"
+run "fieldservice (kind)" geoassets-fieldservice -f "$kind/field-service.yaml" --set serviceAuth.enabled=true \
+  --set serviceAuth.tenantId=check --set serviceAuth.clientId=check --set serviceAuth.scope=check
+run "fieldservice (Tier-2 dedicated silo, no migration Jobs)" geoassets-fieldservice \
+  -f "$helm_dir/geoassets-fieldservice/values-dedicated-silo.yaml" --set multiTenancy.tenantName=check \
+  --set kernelBaseUrl=http://kernel:8080 --set migrations.enabled=false --set networkPolicy.enabled=false
 
 # The release workflow's environments (XD01-557): every release of environments/<env>, composed by release.sh exactly as
 # the workflow deploys them (silo values layered, images by digest), with placeholders for what the GitHub environment
@@ -90,7 +97,7 @@ networkPolicy:
             cidr: 10.40.4.4/32
 YAML
 printf 'gatewayUrl: https://api.example.invalid\n' > "$placeholders/values/web.yaml"
-for name in server gateway web neutral-operator migrations; do
+for name in server gateway web neutral-operator fieldservice migrations; do
   printf 'sha256:%064d\n' 0 > "$placeholders/digests/$name"
 done
 for environment in staging production; do
@@ -124,6 +131,16 @@ refuse "kernel NetworkPolicy without peers" "networkPolicy.from is empty" geoass
   --set-json 'networkPolicy.from=[]'
 refuse "neutral-operator NetworkPolicy without peers" "networkPolicy.from is empty" geoassets-neutral-operator \
   --set secret.name=s --set kernelBaseUrl=http://kernel:8080 "${migrations[@]}" --set-json 'networkPolicy.from=[]'
+refuse "fieldservice NetworkPolicy without peers" "networkPolicy.from is empty" geoassets-fieldservice \
+  --set secret.name=s --set kernelBaseUrl=http://kernel:8080 "${migrations[@]}" --set-json 'networkPolicy.from=[]'
+refuse "fieldservice without the kernel's URL" "kernelBaseUrl is required" geoassets-fieldservice --set secret.name=s \
+  "${migrations[@]}"
+refuse "fieldservice without a Secret" "secret.name is required" geoassets-fieldservice --set kernelBaseUrl=http://kernel:8080 \
+  "${migrations[@]}"
+refuse "fieldservice dedicated silo without a tenant name" "multiTenancy.tenantName is required" geoassets-fieldservice \
+  --set secret.name=s --set kernelBaseUrl=http://kernel:8080 "${migrations[@]}" --set multiTenancy.mode=DedicatedSingleTenant
+refuse "fieldservice migration Jobs without their image" "migrations.image.repository is required" geoassets-fieldservice \
+  --set secret.name=s --set kernelBaseUrl=http://kernel:8080
 refuse "kernel migration Jobs without their image" "migrations.image.repository is required" geoassets-kernel \
   --set secret.name=s
 refuse "neutral-operator migration Jobs without their image" "migrations.image.repository is required" \

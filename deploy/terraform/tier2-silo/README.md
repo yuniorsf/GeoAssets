@@ -24,6 +24,9 @@ module "acme_utility_silo" {
   tenant_name      = "acme-utility"
   image_repository = "ghcr.io/yourorg/geoassets-fieldservice-server"
   image_tag        = "1.0.0"
+  kernel_base_url  = "http://kernel.geoassets.svc:8080"
+  # The chart's migration Jobs (XD01-616); omit to migrate the tenant's database by hand.
+  migrations_image_repository = "ghcr.io/yourorg/geoassets-migrations"
 
   azure_ad_ciam_instance  = "https://acme-utility.ciamlogin.com/"
   azure_ad_ciam_tenant_id = "<entra-ciam-tenant-id>"

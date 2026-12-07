@@ -1,12 +1,10 @@
 apiVersion: v2
 name: geoassets-fieldservice
 description: >-
-  GeoAssets.FieldService.Server — deploys the exact same container image for
-  both the shared multi-tenant SaaS tier and a Tier-2 dedicated-silo tenant
-  (XD01-215). Which one a release produces is entirely a function of this
-  chart's values (connectionString, multiTenancy.mode) — no image variant,
-  build flag, or source change distinguishes them ("Zero Code Branching
-  Invariant").
+  GeoAssets.FieldService.Server (XD01-215, XD01-616): the FieldService vertical (contractor field work, the US ledger,
+  mobile offline sync) over its own database, reaching the kernel only over REST — the caller's identity with the
+  caller's token, the identity sync and the mutation batches as GeoAssets.ServiceCaller. The same chart and image deploy
+  the shared tier and a Tier-2 dedicated silo; only the values differ.
 type: application
-version: 0.2.0
+version: 0.3.0
 appVersion: "1.0.0"

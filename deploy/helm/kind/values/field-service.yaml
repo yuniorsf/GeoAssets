@@ -1,0 +1,44 @@
+# kind overlay of FieldService.Server (release "field-service", chart geoassets-fieldservice, XD01-616). up.sh adds the
+# image tag, the kernel's CIAM registration (model (a)) and the service-caller credentials (NeutralOperator.Server's,
+# from the git-ignored deploy/neutral-operator/.env; the client secret goes to the Secret field-service-secrets).
+replicaCount: 1
+image:
+  repository: localhost:5001/geoassets/fieldservice
+# The migration Jobs: the migration image of the same tag, pulled again on every run like the app images.
+migrations:
+  image:
+    repository: localhost:5001/geoassets/migrations
+    pullPolicy: Always
+kernelBaseUrl: http://kernel:8080
+secret:
+  name: field-service-secrets
+observability:
+  serviceName: geoassets-fieldservice-server
+  # XD01-555: telemetry to the in-cluster Collector of deploy/otel/kubernetes (install.sh). Without that stack the exporter
+  # finds no endpoint and the host only loses its telemetry.
+  exportEnabled: true
+  otlpEndpoint: http://otel-collector.observability.svc.cluster.local:4317
+# The chart's peer (the gateway) and the Collector.
+networkPolicy:
+  from:
+    - podSelector:
+        matchLabels:
+          app.kubernetes.io/name: geoassets-gateway
+          app.kubernetes.io/instance: gateway
+    # XD01-555: the OpenTelemetry Collector of deploy/otel/kubernetes, which probes the readiness endpoint.
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: observability
+      podSelector:
+        matchLabels:
+          app.kubernetes.io/name: opentelemetry-collector
+          app.kubernetes.io/instance: otel-collector
+nodeSelector:
+  geoassets.io/tier: shared
+resources:
+  requests:
+    cpu: 100m
+    memory: 256Mi
+  limits:
+    cpu: "1"
+    memory: 768Mi

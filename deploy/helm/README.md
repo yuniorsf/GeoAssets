@@ -6,7 +6,7 @@
 | [`geoassets-gateway`](geoassets-gateway/README.md) | `apps/GeoAssets.Gateway` | `gateway` |
 | [`geoassets-web`](geoassets-web/README.md) | `apps/GeoAssets.Web` (nginx) | `web` |
 | [`geoassets-neutral-operator`](geoassets-neutral-operator/README.md) | `apps/GeoAssets.NeutralOperator.Server` | `neutral-operator` |
-| [`geoassets-fieldservice`](geoassets-fieldservice/README.md) | `apps/GeoAssets.FieldService.Server` | (XD01-215, not part of the pilot) |
+| [`geoassets-fieldservice`](geoassets-fieldservice/README.md) | `apps/GeoAssets.FieldService.Server` | `field-service` (XD01-616: the contractor pilot XD01-218 on the shared tier; not in COELBA's) |
 
 ## Layout: one chart per host (XD01-553)
 
@@ -18,15 +18,18 @@ Each host has a chart of its own, installed as a release of its own — not an u
   shared tier to add one.
 - **Independent lifecycles.** The kernel, the gateway, the Web client and the vertical hosts roll out, scale and roll
   back on their own (a gateway route change never restarts a kernel), as the Compose stacks already do.
-- **The existing convention.** `geoassets-fieldservice` (XD01-215) is a standalone chart; these follow its shape: the
-  release name is the Service's DNS name (`kernel`, `silo-coelba`, `gateway`, …), so releases find each other by it.
+- **The existing convention.** `geoassets-fieldservice` (XD01-215) was the first standalone chart; these follow its
+  shape, and since XD01-616 it follows theirs: the release name is the Service's DNS name (`kernel`, `silo-coelba`,
+  `gateway`, `field-service`, …), so releases find each other by it.
 
 The releases meet only through Service names and the shared labels `app.kubernetes.io/part-of: geoassets` and
-`app.kubernetes.io/component` (`kernel`, `gateway`, `web`, `neutral-operator`), which the NetworkPolicies select on.
+`app.kubernetes.io/component` (`kernel`, `gateway`, `web`, `neutral-operator`, `field-service`), which the
+NetworkPolicies select on.
 
 ## What every chart does
 
-- **Probes:** readiness on `/readyz` and liveness on `/healthz` where the host has them (NeutralOperator.Server), `/healthz`
+- **Probes:** readiness on `/readyz` and liveness on `/healthz` where the host has them (NeutralOperator.Server,
+  FieldService.Server), `/healthz`
   for both where it has only that (kernel, gateway), the site root for nginx; a startup probe covers a slow first start.
 - **Resources:** requests and limits on every container (the defaults are production-sized; `kind/values/*` shrink them).
 - **Pod Security `restricted`:** non-root user, `allowPrivilegeEscalation: false`, every capability dropped,
@@ -35,7 +38,7 @@ The releases meet only through Service names and the shared labels `app.kubernet
 - **PodDisruptionBudget** (`maxUnavailable: 1`), `topologySpreadConstraints` across zones and nodes (pools of at least
   2 nodes across zones), a `preStop` pause so endpoints drain before SIGTERM.
 - **NetworkPolicy** on ingress: the kernel accepts only the gateway and the vertical hosts, a silo only the gateway,
-  NeutralOperator.Server only the gateway — releases matched by `app.kubernetes.io/name` + `app.kubernetes.io/instance`,
+  NeutralOperator.Server and FieldService.Server only the gateway — releases matched by `app.kubernetes.io/name` + `app.kubernetes.io/instance`,
   and an empty peer list refused unless `networkPolicy.allowAll`; the gateway and the Web client only their port (narrow
   them to the ingress controller or the Application Gateway subnet per environment). Egress: an allow-list on every silo
   (DNS, its database, the broker, CIAM, OTLP; never `169.254.169.254`). Enforced only by a network-policy engine —
@@ -68,6 +71,7 @@ images (`migrations.image.tag` defaults to `image.tag`).
 | The shared kernel's (`geoassets`) | `kernel` | `kernel-geoassets` (`GeoAssetsDbContext`), `kernel-identity` (`GeoIdentityDbContext` — before the next: the `ServiceOrders` row-level-security policies read `"OrganizationGrants"`), `kernel-service-orders` (`ServiceOrderDbContext`), `kernel-projects` (`ProjectDbContext`) |
 | Each silo's own (`geoassets_<company>`) | `silo-<company>` | the same four, the same order (`deploy/distributor-silo/provision-database.sh`'s) |
 | NeutralOperator.Server's (`geoassets_neutral_operator`) | `neutral-operator` | `neutral-operator-service-orders` (its `ServiceOrderDbContext`), then `neutral-operator` (`NeutralOperatorDbContext` — its baseline refuses to run before the first) |
+| FieldService.Server's (`geoassets_fieldservice`, XD01-616) | `field-service` | `field-service-service-orders` (its `ServiceOrderDbContext`), then `neutral-operator` (the same chain, on this database), then `field-service` (`FieldServiceDbContext` — its baseline refuses to run before the first) |
 
 The kernel migrates `GeoAssetsDbContext` at startup as well (`PostgresProviderFactory`), only when a migration is
 pending: after the Job nothing is, so the hosts' role needs no DDL privilege (XD01-601). The other kernel chains and NeutralOperator.Server's were applied by hand until now
@@ -111,7 +115,8 @@ orders"), then run the release again. On a database that never held NeutralOpera
   pod and, where the release has an egress allow-list (every silo), lets it reach only DNS and the database.
 - **Pod Security `restricted`** like the hosts: uid 1654, read-only root filesystem with a writable `/tmp`, no
   capabilities, `RuntimeDefault` seccomp, no service-account token. The migration pods carry labels of their own
-  (`app.kubernetes.io/name: geoassets-kernel-migrations` / `geoassets-neutral-operator-migrations`), so they are never a
+  (`app.kubernetes.io/name: geoassets-kernel-migrations` / `geoassets-neutral-operator-migrations` /
+  `geoassets-fieldservice-migrations`), so they are never a
   Service endpoint or a PodDisruptionBudget member; they take the release's `nodeSelector`/`tolerations` (a silo's on its
   company's pool).
 - **GitOps:** Argo CD maps Helm's `pre-install`/`pre-upgrade` hooks to `PreSync` hooks, so the order holds there too.

@@ -225,6 +225,10 @@ networkPolicy:
         matchLabels:
           app.kubernetes.io/name: geoassets-neutral-operator
           app.kubernetes.io/instance: neutral-operator
+    - podSelector:
+        matchLabels:
+          app.kubernetes.io/name: geoassets-fieldservice
+          app.kubernetes.io/instance: field-service
   # Egress allow-list (on for every silo, values-silo-coelba.yaml): DNS, the database, the broker, the CIAM tenant and
   # OTLP — and never the cloud's instance metadata endpoint (169.254.169.254, excluded from every ipBlock below). A rule
   # whose `to` is empty is not rendered; the database's is required once egress is enabled.

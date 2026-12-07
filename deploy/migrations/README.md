@@ -25,10 +25,14 @@ defaults to `image.tag`. `deploy/helm/kind/up.sh` does that for kind.
 | `kernel-projects` | `ProjectDbContext` | `apps/GeoAssets.Server/Migrations` | `public."__EFMigrationsHistory"` |
 | `neutral-operator-service-orders` | `ServiceOrderDbContext` (NeutralOperator.Server) | `apps/GeoAssets.NeutralOperator.Server/Migrations` | `public."__EFMigrationsHistory"` |
 | `neutral-operator` | `NeutralOperatorDbContext` | `verticals/NeutralOperator/GeoAssets.NeutralOperator.Persistence/Migrations` | `neutral_operator."__EFMigrationsHistory_neutral_operator"` |
+| `field-service-service-orders` | `ServiceOrderDbContext` (FieldService.Server) | `apps/GeoAssets.FieldService.Server/Migrations` | `public."__EFMigrationsHistory"` |
+| `field-service` | `FieldServiceDbContext` | `verticals/FieldService/GeoAssets.FieldService.Persistence/Migrations` | `field_service."__EFMigrationsHistory_field_service"` |
 
-Not in the image (no chart of the pilot runs them): the FieldService database's chains (`deploy/helm/geoassets-fieldservice`,
-XD01-215) and IpBilling's (`apps/GeoAssets.IpBilling.Server`, no chart yet). Add a chain here and to its chart when one
-gets a release.
+FieldService.Server's database (XD01-616) runs `field-service-service-orders`, then `neutral-operator` (the same chain and
+bundle as NeutralOperator.Server's, on FieldService's database), then `field-service`.
+
+Not in the image (no chart runs them): IpBilling's chains (`apps/GeoAssets.IpBilling.Server`, no chart yet). Add a chain
+here and to its chart when one gets a release.
 
 The bundles are framework-dependent single-file executables for the target RID (`linux-arm64`/`linux-x64` from
 BuildKit's `TARGETARCH`) on the hosts' pinned ASP.NET Core runtime image: the kernel's `GeoIdentityDbContext`,

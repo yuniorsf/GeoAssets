@@ -39,7 +39,11 @@ an infrastructure operation (Terraform + Helm), with zero source changes.
    namespace, a connection-string Secret, and installs the
    `geoassets-fieldservice` Helm chart pointed at them.
 
-2. **Apply database migrations.** The dedicated database starts empty.
+2. **Apply database migrations.** The dedicated database starts empty. With the module's
+   `migrations_image_repository` set (XD01-616), the release's pre-install/pre-upgrade Jobs apply
+   FieldService's three chains (`field-service-service-orders`, `neutral-operator`, `field-service`;
+   `deploy/helm/geoassets-fieldservice/README.md` "Database migrations") and this step is skipped.
+   Without it, migrate by hand:
    `GeoAssetsDbContext` does not auto-migrate on this host (see
    `apps/GeoAssets.FieldService.Server/Program.cs`'s own comments) — apply
    migrations the same way `deploy/server/README.md` documents for the
