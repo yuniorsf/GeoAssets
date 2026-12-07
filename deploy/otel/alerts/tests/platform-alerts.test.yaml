@@ -62,6 +62,94 @@ tests:
         alertname: GeoAssetsHostNotReady
         exp_alerts: []
 
+  # XD01-615: the gateway and the silos (Compose and Kubernetes names) down for 30 minutes page; at 29 minutes nothing
+  # pages yet. The kernel and the vertical hosts never page (GeoAssetsHostNotReady covers them in business hours), and a
+  # silo that answers again within 30 minutes (silo-cemar, back after 20) never pages.
+  - interval: 30s
+    input_series:
+      - series: 'httpcheck_status{http_url="http://gateway:8080/healthz", http_status_class="2xx"}'
+        values: '0x90'
+      - series: 'httpcheck_status{http_url="http://geoasset-server-coelba:8080/healthz", http_status_class="2xx"}'
+        values: '0x90'
+      - series: 'httpcheck_status{http_url="http://silo-coelba.geoassets.svc.cluster.local:8080/healthz", http_status_class="2xx"}'
+        values: '0x90'
+      - series: 'httpcheck_status{http_url="http://gateway.geoassets.svc.cluster.local:8080/healthz", http_status_class="2xx"}'
+        values: '0x90'
+      - series: 'httpcheck_status{http_url="http://server:8080/healthz", http_status_class="2xx"}'
+        values: '0x90'
+      - series: 'httpcheck_status{http_url="http://kernel.geoassets.svc.cluster.local:8080/healthz", http_status_class="2xx"}'
+        values: '0x90'
+      - series: 'httpcheck_status{http_url="http://neutral-operator:8080/readyz", http_status_class="2xx"}'
+        values: '0x90'
+      - series: 'httpcheck_status{http_url="http://silo-cemar.geoassets.svc.cluster.local:8080/healthz", http_status_class="2xx"}'
+        values: '0x40 1x50'
+    alert_rule_test:
+      - eval_time: 29m
+        alertname: GeoAssetsSev1HostDown
+        exp_alerts: []
+      - eval_time: 31m
+        alertname: GeoAssetsSev1HostDown
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              page: "true"
+              http_url: http://gateway:8080/healthz
+            exp_annotations:
+              summary: "Sev-1: http://gateway:8080/healthz has not been ready for 30 minutes"
+              description: "A silo or the gateway has answered its readiness probe with no 2xx for 30 minutes: a Sev-1 of the pilot (docs/runbooks/pilot-incident.md). It restarts the pilot's 4-week clock. Start with the host's pods or container, its Postgres and the last release."
+          - exp_labels:
+              severity: critical
+              page: "true"
+              http_url: http://geoasset-server-coelba:8080/healthz
+            exp_annotations:
+              summary: "Sev-1: http://geoasset-server-coelba:8080/healthz has not been ready for 30 minutes"
+              description: "A silo or the gateway has answered its readiness probe with no 2xx for 30 minutes: a Sev-1 of the pilot (docs/runbooks/pilot-incident.md). It restarts the pilot's 4-week clock. Start with the host's pods or container, its Postgres and the last release."
+          - exp_labels:
+              severity: critical
+              page: "true"
+              http_url: http://silo-coelba.geoassets.svc.cluster.local:8080/healthz
+            exp_annotations:
+              summary: "Sev-1: http://silo-coelba.geoassets.svc.cluster.local:8080/healthz has not been ready for 30 minutes"
+              description: "A silo or the gateway has answered its readiness probe with no 2xx for 30 minutes: a Sev-1 of the pilot (docs/runbooks/pilot-incident.md). It restarts the pilot's 4-week clock. Start with the host's pods or container, its Postgres and the last release."
+          - exp_labels:
+              severity: critical
+              page: "true"
+              http_url: http://gateway.geoassets.svc.cluster.local:8080/healthz
+            exp_annotations:
+              summary: "Sev-1: http://gateway.geoassets.svc.cluster.local:8080/healthz has not been ready for 30 minutes"
+              description: "A silo or the gateway has answered its readiness probe with no 2xx for 30 minutes: a Sev-1 of the pilot (docs/runbooks/pilot-incident.md). It restarts the pilot's 4-week clock. Start with the host's pods or container, its Postgres and the last release."
+      - eval_time: 40m
+        alertname: GeoAssetsSev1HostDown
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              page: "true"
+              http_url: http://gateway:8080/healthz
+            exp_annotations:
+              summary: "Sev-1: http://gateway:8080/healthz has not been ready for 30 minutes"
+              description: "A silo or the gateway has answered its readiness probe with no 2xx for 30 minutes: a Sev-1 of the pilot (docs/runbooks/pilot-incident.md). It restarts the pilot's 4-week clock. Start with the host's pods or container, its Postgres and the last release."
+          - exp_labels:
+              severity: critical
+              page: "true"
+              http_url: http://geoasset-server-coelba:8080/healthz
+            exp_annotations:
+              summary: "Sev-1: http://geoasset-server-coelba:8080/healthz has not been ready for 30 minutes"
+              description: "A silo or the gateway has answered its readiness probe with no 2xx for 30 minutes: a Sev-1 of the pilot (docs/runbooks/pilot-incident.md). It restarts the pilot's 4-week clock. Start with the host's pods or container, its Postgres and the last release."
+          - exp_labels:
+              severity: critical
+              page: "true"
+              http_url: http://silo-coelba.geoassets.svc.cluster.local:8080/healthz
+            exp_annotations:
+              summary: "Sev-1: http://silo-coelba.geoassets.svc.cluster.local:8080/healthz has not been ready for 30 minutes"
+              description: "A silo or the gateway has answered its readiness probe with no 2xx for 30 minutes: a Sev-1 of the pilot (docs/runbooks/pilot-incident.md). It restarts the pilot's 4-week clock. Start with the host's pods or container, its Postgres and the last release."
+          - exp_labels:
+              severity: critical
+              page: "true"
+              http_url: http://gateway.geoassets.svc.cluster.local:8080/healthz
+            exp_annotations:
+              summary: "Sev-1: http://gateway.geoassets.svc.cluster.local:8080/healthz has not been ready for 30 minutes"
+              description: "A silo or the gateway has answered its readiness probe with no 2xx for 30 minutes: a Sev-1 of the pilot (docs/runbooks/pilot-incident.md). It restarts the pilot's 4-week clock. Start with the host's pods or container, its Postgres and the last release."
+
   # Storage: 120 GiB of databases on the shared server's 128 GiB fires; the COELBA silo's 100 GiB of 256 does not.
   - interval: 1m
     input_series:
