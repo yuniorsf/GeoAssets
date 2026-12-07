@@ -15,8 +15,8 @@ builder.Services.AddHealthChecks();
 
 // ── Destination addresses (XD01-213) — read from configuration so a real deployment points
 // these at its own service discovery (Kubernetes service names, Docker Compose service names,
-// etc.) rather than this project hardcoding one. NeutralOperator (XD01-384) is the vertical's host — or the kernel itself
-// while the kernel still hosts the module (the cut-over's rollback): the routes are the same. ─────────────────────────
+// etc.) rather than this project hardcoding one. NeutralOperator (XD01-384) is the vertical's host,
+// GeoAssets.NeutralOperator.Server. ─────────────────────────
 var geoAssets = ReadServiceDestinations(builder.Configuration, "GeoAssets");
 var ipBilling = ReadServiceDestinations(builder.Configuration, "IpBilling");
 var fieldService = ReadServiceDestinations(builder.Configuration, "FieldService");

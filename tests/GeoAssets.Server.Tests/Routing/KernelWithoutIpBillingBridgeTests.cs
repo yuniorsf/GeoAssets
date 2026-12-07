@@ -108,9 +108,9 @@ public sealed class KernelWithoutIpBillingBridgeTests
     }
 
     [Fact]
-    public void TheBuiltInModules_AreOnlyPostgresSpatialAndTheKernelHostedNeutralOperator()
+    public void TheBuiltInModules_AreOnlyPostgresSpatial()
     {
-        ServerModules.BuiltIns().Select(m => m.Id).Should().Equal("postgres-spatial", "neutral-operator");
+        ServerModules.BuiltIns().Select(m => m.Id).Should().Equal("postgres-spatial");
     }
 
     // ── the retired module id ─────────────────────────────────────────────────────────────────────────────────────
@@ -129,7 +129,7 @@ public sealed class KernelWithoutIpBillingBridgeTests
         var failure = act.Should().Throw<Exception>().Which;
         var messages = Flatten(failure).ToList();
         messages.Should().Contain(message => message.Contains("Unknown GeoAssets module id 'ip-billing-bridge'", StringComparison.Ordinal));
-        messages.Should().Contain(message => message.Contains("Known ids: neutral-operator, postgres-spatial.", StringComparison.Ordinal));
+        messages.Should().Contain(message => message.Contains("Known ids: postgres-spatial.", StringComparison.Ordinal));
         messages.Should().Contain(message => message.Contains("GeoAssets:Modules", StringComparison.Ordinal));
     }
 
@@ -138,7 +138,7 @@ public sealed class KernelWithoutIpBillingBridgeTests
     [Trait("SubCategory", "Postgres")]
     public async Task ListingTheRetiredId_EvenNextToValidOnes_NeverStartsTheHostPartly()
     {
-        await using var factory = await ServerHostFixture.CreateUnstartedFactoryAsync("postgres-spatial", "neutral-operator", "ip-billing-bridge");
+        await using var factory = await ServerHostFixture.CreateUnstartedFactoryAsync("ip-billing-bridge", "postgres-spatial");
 
         var act = () => factory.Services;
 
@@ -277,6 +277,8 @@ public sealed class KernelWithoutIpBillingBridgeTests
         VerticalTokenRatchet.Allowlist.Should().BeEmpty();
         VerticalTokenRatchet.DomainReferenceAllowlist.Should().BeEmpty();
         KernelReferenceRatchet.ForbiddenNamespacePrefixes.Should().Contain(["GeoAssets.IpBilling", "GeoAssets.Workflow.SlaGuard"], "the prefixes that keep the vertical out stay forbidden");
+        KernelReferenceRatchet.ForbiddenAssemblyPrefixes.Should().Contain(["GeoAssets.IpBilling", "GeoAssets.NeutralOperator", "GeoAssets.Workflow.SlaGuard"]);
+        KernelReferenceRatchet.FindForbiddenAssemblyReferences(typeof(HttpTenantContext).Assembly).Should().BeEmpty();
         KernelReferenceScanner
             .FindForbiddenReferences(typeof(HttpTenantContext).Assembly.GetTypes().Where(KernelReferenceRatchet.IsKernelType), KernelReferenceRatchet.IsForbidden)
             .Should().BeEmpty();

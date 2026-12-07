@@ -1,10 +1,6 @@
 using FluentAssertions;
-using GeoAssets.Identity.Authorization.EFCore;
 using GeoAssets.Identity.Authorization.Modules;
 using GeoAssets.NeutralOperator.Modules;
-using GeoAssets.Server.Modules.NeutralOperator;
-using GeoAssets.Server.Tests.Routing;
-using Microsoft.EntityFrameworkCore;
 using GeoAssets.Workflow;
 using GeoAssets.NeutralOperator.Application;
 using GeoAssets.NeutralOperator.Application.SharedUse;
@@ -17,8 +13,8 @@ using Xunit;
 namespace GeoAssets.Server.Tests.Modules;
 
 /// <summary>
-/// The ISP neutral-operator vertical as a module of this host (XD01-358): its identity, the order types it adds to the
-/// host's registry, and the services it needs the host to provide.
+/// The ISP neutral-operator vertical as a module (XD01-358) — hosted by GeoAssets.NeutralOperator.Server only since XD01-404: its
+/// identity, the order types it adds to the host's registry, and the services it needs the host to provide.
 /// </summary>
 public sealed class NeutralOperatorModuleTests
 {
@@ -92,17 +88,6 @@ public sealed class NeutralOperatorModuleTests
     }
 
     [Fact]
-    public void ConfigureServices_KernelHostedModuleWithoutConnectionString_Throws()
-    {
-        var services = new ServiceCollection();
-        services.AddOrderTypeRegistry();
-
-        var act = () => new KernelHostedNeutralOperatorModule().ConfigureServices(services, Configuration());
-
-        act.Should().Throw<InvalidOperationException>().WithMessage("*neutral-operator*GeoAssets*connection string*");
-    }
-
-    [Fact]
     public void ConfigureServices_LibraryModuleWithoutConnectionString_DoesNotRequireOne()
     {
         var services = new ServiceCollection();
@@ -147,22 +132,5 @@ public sealed class NeutralOperatorModuleTests
             "Inquilino ISP: solicitudes y disputas",
             ["serviceorders:read", "serviceorders:create"]));
         new ModulePermissionSet { RoleBundles = [.. contributor.RoleBundles] }.FindProblem().Should().BeNull();
-    }
-
-    [Fact]
-    [Trait("Category", "Integration")]
-    [Trait("SubCategory", "Postgres")]
-    public async Task Host_AfterStartup_SeededTheIspTenantRoleWithItsTwoGrants()
-    {
-        var services = await ServerHostFixture.GetNeutralOperatorEnabledServicesAsync();
-        using var scope = services.CreateScope();
-        var db = scope.ServiceProvider.GetRequiredService<GeoIdentityDbContext>();
-
-        (await db.Roles.AnyAsync(r => r.Id == NeutralOperatorPermissionContributor.IspTenantRoleId && r.Name == "IspTenant")).Should().BeTrue();
-        var codes = await db.RolePermissions
-            .Where(rp => rp.RoleId == NeutralOperatorPermissionContributor.IspTenantRoleId)
-            .Join(db.Permissions, rp => rp.PermissionId, p => p.Id, (rp, p) => p.Code)
-            .ToListAsync();
-        codes.Should().BeEquivalentTo(["serviceorders:read", "serviceorders:create"]);
     }
 }

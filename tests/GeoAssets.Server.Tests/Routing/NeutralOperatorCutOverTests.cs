@@ -12,10 +12,10 @@ using Xunit;
 namespace GeoAssets.Server.Tests.Routing;
 
 /// <summary>
-/// XD01-384 (AC: "Kernel route-inventory snapshot: NeutralOperator routes absent"): the cut-over's default. The kernel as
+/// XD01-384 (AC: "Kernel route-inventory snapshot: NeutralOperator routes absent"): the cut-over. The kernel as
 /// <c>appsettings.json</c> composes it hosts none of the NeutralOperator module's eleven routes, registers none of its
-/// services, and lists no module but postgres-spatial; the host that lists the module again (the rollback)
-/// serves exactly those eleven routes more, and nothing else differs.
+/// services, and lists no module but postgres-spatial — the only one it is built with since XD01-404 removed the
+/// kernel-hosted module, the cut-over's rollback.
 /// </summary>
 [Trait("Category", "RouteInventory")]
 public sealed class NeutralOperatorCutOverTests
@@ -90,20 +90,6 @@ public sealed class NeutralOperatorCutOverTests
     [Fact]
     [Trait("Category", "Integration")]
     [Trait("SubCategory", "Postgres")]
-    public async Task TheHostThatListsTheModule_RestoresExactlyTheElevenRoutes_AndNothingElse()
-    {
-        var withoutModule = Routes(await ServerHostFixture.GetServicesAsync());
-        var withModule = Routes(await ServerHostFixture.GetNeutralOperatorEnabledServicesAsync());
-
-        var diff = RouteInventory.Compare(withoutModule, withModule);
-
-        diff.Removed.Should().BeEmpty("listing the module again adds routes, it removes none");
-        diff.Added.Should().BeEquivalentTo(NeutralOperatorRoutes);
-    }
-
-    [Fact]
-    [Trait("Category", "Integration")]
-    [Trait("SubCategory", "Postgres")]
     public async Task TheDefaultHost_ListsOnlyPostgresSpatial_AndRegistersNothingOfTheVertical()
     {
         var services = await ServerHostFixture.GetServicesAsync();
@@ -114,21 +100,6 @@ public sealed class NeutralOperatorCutOverTests
         provider.GetService<NeutralOperatorDbContext>().Should().BeNull();
         provider.GetRequiredService<IOrderTypeDescriptorRegistry>().GetAll().Should().NotContain(d => string.Equals(d.VerticalId, NeutralOperatorModule.ModuleId, StringComparison.Ordinal));
         provider.GetRequiredService<OrderTypeRegistry>().Find(GeoAssets.NeutralOperator.Application.SharedUse.SharedUseOrderTypes.PoleWorkId).Should().BeNull();
-    }
-
-    [Fact]
-    [Trait("Category", "Integration")]
-    [Trait("SubCategory", "Postgres")]
-    public async Task TheHostThatListsTheModule_RegistersTheVerticalsContext_AndPublishesItsDescriptorsOnTheGatewayRoute()
-    {
-        var services = await ServerHostFixture.GetNeutralOperatorEnabledServicesAsync();
-        await using var scope = services.CreateAsyncScope();
-
-        scope.ServiceProvider.GetRequiredService<NeutralOperatorDbContext>().Should().NotBeNull();
-        var descriptors = services.GetRequiredService<IOrderTypeDescriptorRegistry>().GetAll()
-            .Where(d => string.Equals(d.VerticalId, NeutralOperatorModule.ModuleId, StringComparison.Ordinal)).ToList();
-        descriptors.Should().NotBeEmpty();
-        descriptors.Should().OnlyContain(d => string.Equals(d.ApiBaseRoute, "/api/v/neutral-operator/workflow/service-orders", StringComparison.Ordinal));
     }
 
     [Fact]

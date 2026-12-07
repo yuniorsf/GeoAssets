@@ -64,6 +64,10 @@
     <!-- XD01-381: FieldServiceDbContext (the contractor US ledger, US catalog, postings, paving measurements and manhole
          audits in schema field_service) — the kernel chain no longer creates those tables, the vertical's own chain does. -->
     <ProjectReference Include="..\..\verticals\FieldService\GeoAssets.FieldService.Persistence\GeoAssets.FieldService.Persistence.csproj" />
+    <!-- XD01-404: the NeutralOperator module and its persistence (the occupancy approval saga, the shared-use dispatch and the
+         NeutralOperatorDbContext chain these suites compose against the kernel's database) — no longer reached through the
+         kernel, which references no NeutralOperator assembly. -->
+    <ProjectReference Include="..\..\verticals\NeutralOperator\GeoAssets.NeutralOperator.Modules\GeoAssets.NeutralOperator.Modules.csproj" />
     <!-- XD01-379: the ledger end-to-end suite builds the service over test doubles of the selection's spatial query. -->
     <ProjectReference Include="..\GeoAssets.Workflow.TestKit\GeoAssets.Workflow.TestKit.csproj" />
   </ItemGroup>

@@ -138,10 +138,9 @@ builder.Services.AddOrderTypeDescriptorRegistry();
 builder.Services.AddServerTargetLedger(builder.Configuration);
 
 // ── Modules (XD01-358/XD01-359, ADR-001 Phase 1) — the ones listed in GeoAssets:Modules, in that
-// order; with none the kernel boots on its own (invariant I5). The built-ins are ServerModules'
-// (postgres-spatial, neutral-operator): the default lists only 'postgres-spatial' (XD01-385); listing
-// 'neutral-operator' again is the rollback of the cut-over to GeoAssets.NeutralOperator.Server (XD01-382).
-// An unknown id (e.g. the retired 'ip-billing-bridge') fails the startup, naming the known ids.
+// order; with none the kernel boots on its own (invariant I5). The built-in is ServerModules'
+// postgres-spatial, the default's only entry (XD01-385). An unknown id (e.g. the retired 'ip-billing-bridge',
+// or 'neutral-operator' since XD01-404: GeoAssets.NeutralOperator.Server hosts it) fails the startup, naming the known ids.
 await builder.AddGeoAssetsModulesAsync(ServerModules.BuiltIns()).ConfigureAwait(false);
 
 // ── Asset-mutation apply (XD01-383, ADR-001 Phase 7) — the kernel's one consumer of every vertical's

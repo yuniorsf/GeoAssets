@@ -108,6 +108,7 @@ public sealed class RefusalTests : IAsyncLifetime, IAsyncDisposable
         { "target", """DELETE FROM public."__EFMigrationsHistory" WHERE "MigrationId" = '20261206150020_AddServiceOrderTargetIdCheck'""", "migrations.service-orders" },
         { "target", """DELETE FROM neutral_operator."__EFMigrationsHistory_neutral_operator" WHERE "MigrationId" = (SELECT max("MigrationId") FROM neutral_operator."__EFMigrationsHistory_neutral_operator")""", "migrations.neutral-operator" },
         { "kernel", """INSERT INTO neutral_operator."__EFMigrationsHistory_neutral_operator" ("MigrationId","ProductVersion") VALUES ('29991231000000_FromTheFuture','10.0.7')""", "migrations.neutral-operator" },
+        { "kernel", """INSERT INTO public."__EFMigrationsHistory" ("MigrationId","ProductVersion") VALUES ('20261207120000_DropNeutralOperatorTablesFromKernel','10.0.7')""", "migrations.kernel-tables-dropped" },
     };
 
     [Theory]

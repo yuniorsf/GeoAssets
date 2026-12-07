@@ -328,7 +328,7 @@ public sealed class DispatchRecipientRowLevelSecurityTests : IClassFixture<Class
     /// the server, not to a database), granted here the tables these tests touch.
     /// </summary>
     private static Task<string> EnsureDatabaseAsync() =>
-        ClassDatabase<DispatchRecipientRowLevelSecurityTests>.GetAsync(() => SecurityTestContainerFixture.CreateDatabaseAsync("dispatch_recipient_rls", SecurityTestContainerFixture.ServiceOrderSchema, PrepareDatabaseAsync));
+        ClassDatabase<DispatchRecipientRowLevelSecurityTests>.GetAsync(() => SecurityTestContainerFixture.CreateDatabaseAsync("dispatch_recipient_rls", SecurityTestContainerFixture.ServiceOrderHoldingTheOccupancyTablesSchema, PrepareDatabaseAsync));
 
     private static async Task<SecurityDatabase> PrepareDatabaseAsync(SecurityDatabase database)
     {
@@ -336,9 +336,9 @@ public sealed class DispatchRecipientRowLevelSecurityTests : IClassFixture<Class
 
         await using (var identity = new GeoIdentityDbContext(SecurityTestContainerFixture.BuildGeoIdentityOptions(connectionString)))
             await identity.Database.MigrateAsync();
+        await SecurityTestContainerFixture.MigrateServiceOrdersHoldingTheOccupancyTablesAsync(connectionString);
         await using (var serviceOrders = new ServiceOrderDbContext(SecurityTestContainerFixture.BuildServiceOrderOptions(connectionString)))
         {
-            await serviceOrders.Database.MigrateAsync();
             await serviceOrders.Database.ExecuteSqlRawAsync($"""
                 GRANT SELECT, INSERT, UPDATE, DELETE ON "ServiceOrders" TO {SecurityTestContainerFixture.TenantScopedRole};
                 GRANT SELECT, INSERT, UPDATE, DELETE ON "ServiceOrderTargets" TO {SecurityTestContainerFixture.TenantScopedRole};

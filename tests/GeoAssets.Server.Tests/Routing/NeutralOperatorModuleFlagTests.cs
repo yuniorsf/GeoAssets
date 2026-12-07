@@ -16,10 +16,11 @@ using Xunit;
 namespace GeoAssets.Server.Tests.Routing;
 
 /// <summary>
-/// The kernel's <c>GeoAssets:Modules</c> flag for the NeutralOperator vertical (XD01-382, AC6): with <c>neutral-operator</c> left out —
-/// the cut-over to <c>GeoAssets.NeutralOperator.Server</c> — the real <c>Program</c> boots, exposes no NeutralOperator route (shared-use
-/// dispatch, occupancy staging, GIS export, tenant portal) and registers nothing of the vertical (context, ports, order types,
-/// descriptors, permissions, handlers); with it listed — the rollback of the cut-over (XD01-384), no longer the default — all of that is there.
+/// The kernel without the NeutralOperator vertical (XD01-382, AC6; XD01-404): the real <c>Program</c> boots, exposes no NeutralOperator
+/// route (shared-use dispatch, occupancy staging, GIS export, tenant portal) and registers nothing of the vertical (context, ports, order
+/// types, descriptors, permissions, handlers). The kernel-hosted module — the rollback of the cut-over to
+/// <c>GeoAssets.NeutralOperator.Server</c> — is gone, so listing <c>neutral-operator</c> in <c>GeoAssets:Modules</c> fails the startup
+/// like any unknown module id.
 /// </summary>
 [Trait("Category", "RouteInventory")]
 [Trait("Category", "Integration")]
@@ -67,32 +68,27 @@ public sealed class NeutralOperatorModuleFlagTests
         present.Should().BeEmpty("the vertical's order types are registered by its module only");
     }
 
-    [Fact]
-    public async Task WithTheModuleListed_TheRollbackConfiguration_TheKernelServesTheVerticalAsBefore()
+    [Theory]
+    [InlineData("postgres-spatial", "neutral-operator")]
+    [InlineData("neutral-operator")]
+    public async Task ListingNeutralOperator_FailsTheStartup_NamingTheKnownIds(params string[] modules)
     {
-        var services = await ServerHostFixture.GetNeutralOperatorEnabledServicesAsync();
-        await using var scope = services.CreateAsyncScope();
-        var provider = scope.ServiceProvider;
+        await using var factory = await ServerHostFixture.CreateUnstartedFactoryAsync(modules);
 
-        services.GetRequiredService<GeoAssetsModuleCatalog>().Modules.Select(m => m.Id).Should().Contain(NeutralOperatorModule.ModuleId);
-        var routes = (await RoutePatternsAsync(services)).Where(IsNeutralOperatorRoute).ToList();
-        routes.Should().Contain("/api/geoassets/export/gis/v1")
-            .And.Contain("/api/workflow/service-orders/{id}/shared-use/dispatch")
-            .And.Contain("/api/workflow/service-orders/{id}/occupancy-changes");
-        provider.GetRequiredService<NeutralOperatorDbContext>().Should().NotBeNull();
-        provider.GetRequiredService<ISharedUseDispatchService>().Should().NotBeNull();
-        provider.GetServices<IModulePermissionContributor>().Should().Contain(c => string.Equals(c.VerticalId, NeutralOperatorModule.ModuleId, StringComparison.Ordinal));
-        provider.GetRequiredService<OrderTypeRegistry>().Find(SharedUseOrderTypes.PoleWorkId).Should().NotBeNull();
+        var act = () => factory.Services;
+
+        var messages = Flatten(act.Should().Throw<Exception>().Which).ToList();
+        messages.Should().Contain(message => message.Contains($"Unknown GeoAssets module id '{NeutralOperatorModule.ModuleId}'", StringComparison.Ordinal));
+        messages.Should().Contain(message => message.Contains("Known ids: postgres-spatial.", StringComparison.Ordinal));
+        messages.Should().Contain(message => message.Contains("GeoAssets:Modules", StringComparison.Ordinal));
     }
 
-    [Fact]
-    public async Task TheKernelHostedModule_IsWhatProgramComposes_NotTheLibraryModuleOnItsOwn()
+    private static IEnumerable<string> Flatten(Exception exception)
     {
-        var services = await ServerHostFixture.GetNeutralOperatorEnabledServicesAsync();
-
-        var module = services.GetRequiredService<GeoAssetsModuleCatalog>().Modules.Single(m => string.Equals(m.Id, NeutralOperatorModule.ModuleId, StringComparison.Ordinal));
-
-        module.Should().BeOfType<GeoAssets.Server.Modules.NeutralOperator.KernelHostedNeutralOperatorModule>(
-            "the GIS export and the in-process asset-mutation apply exist only where the host serves its own asset catalog");
+        for (var current = exception; current is not null; current = current.InnerException!)
+        {
+            yield return current.Message;
+            if (current.InnerException is null) yield break;
+        }
     }
 }

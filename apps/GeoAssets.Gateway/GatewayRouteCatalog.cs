@@ -14,8 +14,8 @@ namespace GeoAssets.Gateway;
 ///   <item><c>/api/geoassets/**</c>, <c>/api/ip-billing/**</c>, <c>/api/field-service/**</c> — forwarded as they are.</item>
 ///   <item><see cref="NeutralOperatorPathPrefix"/><c>/**</c> — the NeutralOperator vertical (ADR-001 Phase 7), its prefix
 ///   rewritten to <c>/api/**</c> (query string kept): <c>/api/v/neutral-operator/workflow/service-orders</c> reaches the
-///   destination's <c>/api/workflow/service-orders</c>. The destination is configuration — <c>NeutralOperator.Server</c>
-///   in production, the kernel itself while it still hosts the module (the rollback), whose routes are the same.</item>
+///   destination's <c>/api/workflow/service-orders</c>. The destination is configuration — <c>NeutralOperator.Server</c>,
+///   the vertical's only host since XD01-404.</item>
 ///   <item>The kernel catch-all — every other <c>/api/**</c>, the OGC <c>/wms</c>/<c>/wfs</c> endpoints and the tile
 ///   endpoints <c>/tiles/**</c> (XD01-434), at the
 ///   highest <c>Order</c> (lowest precedence) of the table, so the kernel's APIs answer through the gateway unchanged.</item>

@@ -1,5 +1,4 @@
 using FluentAssertions;
-using GeoAssets.NeutralOperator.Application.SharedUse;
 using GeoAssets.Workflow.Registry;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
@@ -7,8 +6,9 @@ using Xunit;
 namespace GeoAssets.Server.Tests.Routing;
 
 /// <summary>
-/// Acceptance for XD01-369: the real <c>Program</c> registers the kernel's order-type descriptor registry, and the
-/// NeutralOperator module publishes its descriptor into it at bootstrap.
+/// Acceptance for XD01-369: the real <c>Program</c> registers the kernel's order-type descriptor registry. No in-process module
+/// publishes into it since XD01-404 — the verticals publish theirs over the wire (NeutralOperator.Server's descriptor:
+/// <c>PublishedDescriptorsTests</c> in its own suite) — so it starts empty.
 /// </summary>
 [Trait("Category", "RouteInventory")]
 [Trait("Category", "Integration")]
@@ -16,19 +16,7 @@ namespace GeoAssets.Server.Tests.Routing;
 public sealed class OrderTypeDescriptorHostTests
 {
     [Fact]
-    public async Task ServerHost_Registry_ContainsTheNeutralOperatorDescriptor()
-    {
-        var services = await ServerHostFixture.GetNeutralOperatorEnabledServicesAsync();
-
-        var descriptors = services.GetRequiredService<IOrderTypeDescriptorRegistry>().GetAll();
-
-        var descriptor = descriptors.Should().ContainSingle(d => d.VerticalId == "neutral-operator").Subject;
-        descriptor.OrderTypeId.Should().Be(SharedUseOrderTypes.PoleWorkId);
-        descriptor.FeatureActions.Should().ContainSingle(a => a.Role == "occupiable-support" && a.OrderTypeId == SharedUseOrderTypes.PoleWorkId);
-    }
-
-    [Fact]
-    public async Task NeutralOperatorDisabledHost_Registry_HasNoDescriptors()
+    public async Task ServerHost_Registry_HasNoDescriptors_UntilAVerticalPublishesOne()
     {
         var services = await ServerHostFixture.GetNeutralOperatorDisabledServicesAsync();
 

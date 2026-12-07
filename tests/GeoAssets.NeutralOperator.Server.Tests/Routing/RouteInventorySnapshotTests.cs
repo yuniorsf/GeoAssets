@@ -59,6 +59,8 @@ public sealed class RouteInventorySnapshotTests
                 || line.Contains("/api/targets/", StringComparison.Ordinal) || line.Contains("/selection/resolve", StringComparison.Ordinal),
             "the kernel's routes are reached over REST; map-gesture resolution is the kernel's /selection/resolve");
         actual.Should().Contain(["* /healthz | anonymous", "* /readyz | anonymous"]);
+        actual.Should().NotContain(line => line.Contains("tenant-portal", StringComparison.OrdinalIgnoreCase),
+            "the ISP tenant portal has no routes of its own: it uses the generic service-order routes (XD01-365)");
     }
 
     [Fact]

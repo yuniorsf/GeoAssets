@@ -15,8 +15,7 @@ over its REST API:
 | The caller's identity, permissions and grants | `GET /api/identity/me`, `GET /api/identity/organization-grants/me` | the caller's own token |
 
 It serves on host port **8082** (the kernel is 8080, the web client 8081) the generic `/api/workflow` service-order,
-order-type and target routes and the module's occupancy and shared-use routes — the same routes the kernel serves while it
-still hosts the module.
+order-type and target routes and the module's occupancy and shared-use routes — the vertical's only host since XD01-404.
 
 ## Token audiences (XD01-390)
 
@@ -147,7 +146,6 @@ ServiceOrders__SiloSources__1__OrganizationId=9f9861c9-2d99-4a7c-9cfa-c56ee64ea4
   host's and the silo's (`deploy/distributor-silo/README.md`, "Occupancy write-back from NeutralOperator orders").
 - The ledger calls through the gateway count against the service caller's `RateLimiting:Api` bucket
   (`docs/perf/gateway-rate-limits.md`, "Machine-to-machine calls through the gateway").
-- Kernel-hosted NeutralOperator (the rollback mode) takes no silo orders: `422 orders.source-unsupported`.
 
 ## Other organizations' orders (XD01-603)
 
@@ -212,46 +210,38 @@ dotnet ef database update \
   --connection "Host=localhost;Port=5433;Database=geoassets_neutral_operator;Username=postgres;Password=<POSTGRES_PASSWORD>"
 ```
 
-## Cut-over and rollback (kernel flag + gateway destination)
+## Cut-over (gateway destination)
 
-Since XD01-384 the cut-over is the default: the kernel's `GeoAssets:Modules` is `[ "postgres-spatial" ]` (XD01-385 retired `ip-billing-bridge`),
-so it maps none of the module's routes (occupancy, shared-use dispatch, the GIS export `GET /api/geoassets/export/gis/v1`)
-and registers none of its services, and clients reach the vertical through the gateway (`apps/GeoAssets.Gateway`):
+Since XD01-384 the kernel's `GeoAssets:Modules` is `[ "postgres-spatial" ]` (XD01-385 retired `ip-billing-bridge`), so it
+maps none of the module's routes (occupancy, shared-use dispatch, the GIS export `GET /api/geoassets/export/gis/v1`) and
+registers none of its services. Since XD01-404 it cannot host the vertical at all: the kernel-hosted module — the cut-over's
+rollback — is gone, `neutral-operator` in its `GeoAssets:Modules` fails its startup as an unknown module id, and its
+`ServiceOrderDbContext` chain drops the vertical's tables from its database (`DropNeutralOperatorTablesFromKernel`, after
+[the move](#moving-the-kernels-neutraloperator-orders-xd01-391)). Clients reach the vertical through the gateway
+(`apps/GeoAssets.Gateway`):
 
 | Client calls (gateway) | Gateway forwards to (`Destinations:NeutralOperator`) |
 |---|---|
 | `/api/v/neutral-operator/{**rest}` (query string kept) | `/api/{rest}` — e.g. `/api/v/neutral-operator/workflow/service-orders/{id}/shared-use/dispatch` → `/api/workflow/service-orders/{id}/shared-use/dispatch` |
 
-The vertical's order-type descriptors (this host's and, while it hosts the module, the kernel's) publish
+The vertical's order-type descriptors (this host publishes them) carry
 `ApiBaseRoute = /api/v/neutral-operator/workflow/service-orders`, and the Web/MAUI clients (`AddDescriptorRoutedWorkflowRest`)
 reach each order type at its descriptor's route on the gateway's origin — they know no host of this vertical.
 
-- **Production / cut over**: `Destinations:NeutralOperator:Shared` (and each silo) = this host; the kernel without the module
-  (the default).
-- **Roll back**: list `neutral-operator` again on the kernel (`GeoAssets__Modules__1=neutral-operator`) and restart it — it
-  serves the module in process exactly as before — and point `Destinations:NeutralOperator:Shared` at the kernel. The module's
-  routes are identical on both hosts, so the same `/api/v/neutral-operator/** → /api/**` rewrite reaches either.
+`Destinations:NeutralOperator:Shared` (and each silo) is this host. **The local Docker stack runs it** (XD01-551): the
+gateway's `Destinations__NeutralOperator__Shared=http://neutral-operator:8080` (`NEUTRAL_OPERATOR_DESTINATION` in
+`deploy/server/.env`), and `deploy/broker` for the saga.
 
-**The local Docker stack runs this host** (XD01-551): the kernel without the module, the gateway's
-`Destinations__NeutralOperator__Shared=http://neutral-operator:8080`, and `deploy/broker` for the saga. The rollback mode
-(the kernel hosting the module) is three lines in `deploy/server/.env`:
-
-```bash
-KERNEL_NEUTRAL_OPERATOR_MODULE=neutral-operator
-NEUTRAL_OPERATOR_DESTINATION=http://server:8080
-WORKFLOW_OUTBOX_TRANSPORT=None
-```
-
-Recreate `server` and `gateway` after changing them (`deploy/server/README.md` "NeutralOperator: NeutralOperator.Server or
-the kernel").
-
-Orders the kernel created while it hosted the module stay in the kernel's database until they are moved: see
+Orders a kernel created while it still hosted the module stay in the kernel's database until they are moved: see
 [Moving the kernel's NeutralOperator orders](#moving-the-kernels-neutraloperator-orders-xd01-391).
 
 ## Moving the kernel's NeutralOperator orders (XD01-391)
 
-While the kernel hosted the module, its NeutralOperator orders were written to the **kernel's** GeoAssets database.
-`tools/GeoAssets.Tools.NeutralOperatorDataMove` moves them, once, to this host's database — re-runnable, in four verbs:
+While the kernel hosted the module (before XD01-384's cut-over, or in its rollback mode until XD01-404), its NeutralOperator
+orders were written to the **kernel's** GeoAssets database. `tools/GeoAssets.Tools.NeutralOperatorDataMove` moves them, once,
+to this host's database — re-runnable, in four verbs. Run it **before** the kernel's `DropNeutralOperatorTablesFromKernel`
+migration (XD01-404), which drops what it moves and refuses while an order or a row is left; the tool in turn refuses a
+kernel database that has applied that migration (`migrations.kernel-tables-dropped`):
 
 ```bash
 export GEOASSETS_KERNEL_DB="Host=…;Database=geoassets;Username=<table owner>;Password=…"
@@ -301,8 +291,10 @@ targets under. No other ledger entry is touched.
 
 ### Prerequisites
 
-- **Both databases at their migration heads**: the kernel's GeoAssets database with the kernel's `ServiceOrderDbContext`
-  chain and the `NeutralOperatorDbContext` chain; this database with both chains of [First-run database setup](#first-run-database-setup-manual-like-the-kernels).
+- **Both databases at the migrations the tool knows**: the kernel's GeoAssets database with the kernel's
+  `ServiceOrderDbContext` chain up to `AddTargetLedgerCrossOrganizationChecks` — the migration before its head,
+  `DropNeutralOperatorTablesFromKernel` — and the `NeutralOperatorDbContext` chain; this database with both chains of
+  [First-run database setup](#first-run-database-setup-manual-like-the-kernels).
   The tool checks the history tables and every moved table's columns against the EF models, and refuses otherwise.
 - **Connect as the owner of the tables on both databases** (the role the migrations ran as) or a superuser. The workflow and
   occupancy tables have row-level security without `FORCE`, so their owner reads every row; `plan` reports — and every verb
@@ -334,12 +326,15 @@ targets under. No other ledger entry is touched.
    missed. `remove` refuses (exit 3, nothing deleted) if anything changed on either side since step 3.
    *Rollback*: there is no reverse move — restore the kernel's database from the backup taken in this step; this database
    still holds every row.
-5. **Switch** — point the gateway's `Destinations:NeutralOperator:Shared` (and each silo) at this host and drop
-   `neutral-operator` from the kernel's `GeoAssets:Modules`; start this host and restart the kernel. This host now serves
-   the moved orders. *Rollback*: restore the kernel's NeutralOperator rows from the step-4 backup (or re-run this tool in
-   the other direction by hand — it has no reverse verb), list the module on the kernel again and point the gateway back;
-   anything this host wrote after the switch is then lost unless copied back.
-6. End the window.
+5. **Switch** — point the gateway's `Destinations:NeutralOperator:Shared` (and each silo) at this host, roll the kernel to
+   an image from XD01-404 on (which hosts no NeutralOperator module) and start this host. This host now serves the moved
+   orders. *Rollback*: there is no kernel to roll back to since XD01-404 — fix forward on this host; the step-4 backup keeps
+   the kernel's rows.
+6. **Drop the kernel's copies** — apply the kernel's `ServiceOrderDbContext` chain to its head,
+   `DropNeutralOperatorTablesFromKernel` (`deploy/server/README.md`; the kernel chart's migration Job does it on the next
+   release). It drops the emptied tables, the `NeutralOperatorDbContext` history and the `neutral_operator` schema, and
+   refuses — changing nothing — while a NeutralOperator order or a row is left in the kernel's database.
+7. End the window.
 
 The order matters: `remove` must run while both databases are still exactly as `verify` saw them. If this host was started
 over the copy before `remove` (or an approval saga already timed out there), restore this database from its step-2 backup,

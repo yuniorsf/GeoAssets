@@ -134,9 +134,9 @@ public partial class ServiceOrderMigrationChainTests
         (await QueryAsync(db, """SELECT "Id"::text AS "Value" FROM "ServiceOrderTargets" ORDER BY "Id" """)).Should().Equal("tgt-1", "tgt-2");
         (await QueryAsync(db, OccupancyTablesExistSql)).Should().Equal("true:true");
 
-        // Up again.
-        await db.Database.MigrateAsync();
-        (await db.Database.GetPendingMigrationsAsync()).Should().BeEmpty();
+        // Up again, to the last migration under which the kernel still holds the table (XD01-404 drops it).
+        await MigrateToTheLastMigrationHoldingTheNeutralOperatorTablesAsync(db);
+        (await db.Database.GetPendingMigrationsAsync()).Should().Equal(DropNeutralOperatorAndPreviousMigrations(db).Drop);
         (await QueryAsync(db, ChangeSetsRowLevelSecuritySql)).Should().Equal("true:false:1");
     }
 
@@ -144,7 +144,7 @@ public partial class ServiceOrderMigrationChainTests
     public async Task OccupancyChangeSets_InTheMigratedSchema_AllowOneStagedSetPerTarget_AndGoWithTheirTargetAndTheirOrder()
     {
         await using var db = await NewContextOnEmptyDatabaseAsync();
-        await db.Database.MigrateAsync();
+        await MigrateToTheLastMigrationHoldingTheNeutralOperatorTablesAsync(db);
         await db.Database.ExecuteSqlRawAsync(InsertOrderWithTwoTargetsSql);
         await db.Database.ExecuteSqlRawAsync(InsertChangeSetSql("tgt-1", "Staged"));
         await db.Database.ExecuteSqlRawAsync(InsertChangeSetSql("tgt-1", "Discarded"));

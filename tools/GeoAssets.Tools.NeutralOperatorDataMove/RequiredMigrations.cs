@@ -10,8 +10,18 @@ namespace GeoAssets.Tools.NeutralOperatorDataMove;
 /// </summary>
 internal static class RequiredMigrations
 {
-    /// <summary>The kernel <c>ServiceOrderDbContext</c> chain's head (in <c>GeoAssets.Server</c>).</summary>
+    /// <summary>
+    /// The kernel <c>ServiceOrderDbContext</c> chain's last migration this tool runs against (in <c>GeoAssets.Server</c>): the
+    /// head but for <see cref="KernelNeutralOperatorTablesDropped"/>.
+    /// </summary>
     public const string KernelServiceOrders = "20261206150000_AddTargetLedgerCrossOrganizationChecks";
+
+    /// <summary>
+    /// The kernel chain's head (XD01-404): it drops the NeutralOperator tables, the vertical's schema and its history from the
+    /// kernel's database once nothing is left in them — so it comes after this tool's <c>remove</c>, and a kernel database that
+    /// has applied it has nothing left to move (<see cref="SchemaPreflight"/> refuses, <c>migrations.kernel-tables-dropped</c>).
+    /// </summary>
+    public const string KernelNeutralOperatorTablesDropped = "20261207120000_DropNeutralOperatorTablesFromKernel";
 
     /// <summary>NeutralOperator.Server's <c>ServiceOrderDbContext</c> chain's head (in <c>GeoAssets.NeutralOperator.Server</c>).</summary>
     public const string NeutralOperatorServerServiceOrders = "20261206150020_AddServiceOrderTargetIdCheck";

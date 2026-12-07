@@ -20,6 +20,7 @@ internal static class SchemaPreflight
         ArgumentNullException.ThrowIfNull(report);
 
         await CheckServiceOrderChainAsync(kernel, RequiredMigrations.KernelServiceOrders, report, ct).ConfigureAwait(false);
+        await CheckKernelTablesNotDroppedAsync(kernel, report, ct).ConfigureAwait(false);
         await CheckServiceOrderChainAsync(target, RequiredMigrations.NeutralOperatorServerServiceOrders, report, ct).ConfigureAwait(false);
         await CheckVerticalChainAsync(kernel, report, ct).ConfigureAwait(false);
         await CheckVerticalChainAsync(target, report, ct).ConfigureAwait(false);
@@ -72,6 +73,29 @@ internal static class SchemaPreflight
         {
             report.Add(DataMoveIssueSeverity.Refusal, "migrations.service-orders",
                 $"The {session.Role} database's ServiceOrderDbContext chain is not at {head}: apply it first.");
+        }
+    }
+
+    /// <summary>
+    /// The kernel's database must not have applied <see cref="RequiredMigrations.KernelNeutralOperatorTablesDropped"/>: it ran
+    /// after a <c>remove</c> (or on a kernel that never hosted the vertical) and dropped what this tool reads.
+    /// </summary>
+    private static async Task CheckKernelTablesNotDroppedAsync(PostgresSession kernel, DataMoveReport report, CancellationToken ct)
+    {
+        var history = SqlStatement.Qualified(MovedTableCatalog.KernelSchema, RequiredMigrations.ServiceOrderHistoryTable);
+        // Missing or unreadable is CheckServiceOrderChainAsync's refusal already.
+        var exists = new SqlStatement();
+        var name = exists.TextValue(history);
+        exists.Append($"SELECT coalesce(to_regclass({name}) IS NOT NULL AND has_table_privilege(to_regclass({name}), 'SELECT'), false)::text");
+        if (!string.Equals(await kernel.ScalarAsync(exists, ct).ConfigureAwait(false), "true", StringComparison.Ordinal))
+            return;
+
+        var applied = new SqlStatement();
+        applied.Append($"SELECT count(*)::text FROM {history} WHERE \"MigrationId\" = {applied.TextValue(RequiredMigrations.KernelNeutralOperatorTablesDropped)}");
+        if (await kernel.CountAsync(applied, ct).ConfigureAwait(false) > 0)
+        {
+            report.Add(DataMoveIssueSeverity.Refusal, "migrations.kernel-tables-dropped",
+                $"The kernel database has applied {RequiredMigrations.KernelNeutralOperatorTablesDropped} (XD01-404): its NeutralOperator tables are gone, so there is nothing left to move. This tool runs before that migration (deploy/neutral-operator/README.md).");
         }
     }
 

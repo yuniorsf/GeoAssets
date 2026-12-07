@@ -53,12 +53,8 @@ services:
       # README.md "Database connections". Npgsql's default is 100 per host.
       ConnectionStrings__GeoAssets: Host=postgres;Port=5432;Database=geoassets;Username=postgres;Password=${POSTGRES_PASSWORD};Maximum Pool Size=${KERNEL_DB_MAX_POOL_SIZE:-30}
       # XD01-551: the NeutralOperator vertical runs in deploy/neutral-operator's GeoAssets.NeutralOperator.Server (the gateway's
-      # NEUTRAL_OPERATOR_DESTINATION below), so the kernel hosts no module beyond appsettings.json's 'postgres-spatial'. The
-      # rollback mode (README.md "NeutralOperator: NeutralOperator.Server or the kernel") lists it again with
-      # KERNEL_NEUTRAL_OPERATOR_MODULE=neutral-operator — together with NEUTRAL_OPERATOR_DESTINATION=http://server:8080 and
-      # WORKFLOW_OUTBOX_TRANSPORT=None, since the module's saga consumers have no subscription of their own here. Index 1,
-      # right after 'postgres-spatial' (XD01-385); the module list reader skips a blank entry.
-      GeoAssets__Modules__1: ${KERNEL_NEUTRAL_OPERATOR_MODULE:-}
+      # NEUTRAL_OPERATOR_DESTINATION below); the kernel lists only appsettings.json's 'postgres-spatial' (XD01-404: it can no
+      # longer host the vertical).
       # XD01-551: the workflow broker, deploy/broker's Service Bus Emulator (README.md "The workflow broker"). The kernel
       # applies the asset mutation batches addressed to its catalog ("default") and releases a closed order's targets on
       # OrderStateChangedV1, each consumer on a subscription of its own in deploy/broker/Config.json. None: no broker — the
@@ -108,8 +104,7 @@ services:
       Observability__ExportEnabled: ${GEOASSETS_TELEMETRY_EXPORT:-false}
       Destinations__GeoAssets__Shared: http://server:8080
       # deploy/neutral-operator's GeoAssets.NeutralOperator.Server (same network, geoassets_default; XD01-551). Its routes
-      # answer 502 while it is not running — e.g. when this file is started on its own. http://server:8080 in the rollback
-      # mode, when the kernel hosts the module (see the server service).
+      # answer 502 while it is not running — e.g. when this file is started on its own.
       Destinations__NeutralOperator__Shared: ${NEUTRAL_OPERATOR_DESTINATION:-http://neutral-operator:8080}
       # /api/ip-billing/** → the ipbilling-server service below (XD01-536).
       Destinations__IpBilling__Shared: ${IPBILLING_DESTINATION:-http://ipbilling-server:8080}
