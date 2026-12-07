@@ -11,6 +11,8 @@
 #                                                         refuses a caller without a token (the gateway authorizes nothing:
 #                                                         a 401 can only come from a backend)
 #   GET /api/v/neutral-operator/workflow/service-orders  401  the route to NeutralOperator.Server reaches it (when released)
+#   GET /api/field-service/sync/service-orders       401  the route to FieldService.Server reaches it (when released,
+#                                                         XD01-617)
 #   GET /silos/<domain>/tiles/style.json             401  for each silo release (its silo.tenantDomain, read from the
 #                                                         deployed release): the gateway knows the silo and reached it
 #   GET /silos/unknown-silo.invalid/tiles/style.json 404  the control: an unknown silo is the gateway's own 404, so the
@@ -20,7 +22,8 @@
 #   - every Deployment of the releases has rolled out: generation observed, every replica updated and available;
 #   - every container of those Deployments runs the released image: <…>@<digest> of --digests-dir, or <…>:<tag>;
 #   - every pod is Ready (a completed migration Job's pod and a replaced pod still terminating excepted) —
-#     NeutralOperator.Server's readiness probe is its /readyz, so Ready means the kernel accepted its registration;
+#     NeutralOperator.Server's readiness probe is its /readyz, so Ready means the kernel accepted its registration, and
+#     FieldService.Server's, so Ready means the kernel answers its identity sync;
 #   - no gateway pod logged "Token validation is not configured": its CIAM tenant is set, so rate limits key on validated
 #     tokens (CIAM model (b) check 1, XD01-572).
 #
@@ -121,6 +124,10 @@ if grep -qxF neutral-operator <<< "$releases"; then
   expect "neutral-operator via gateway: GET /api/v/neutral-operator/workflow/service-orders, no token" 401 \
     "$gateway_url/api/v/neutral-operator/workflow/service-orders"
 fi
+if grep -qxF field-service <<< "$releases"; then
+  expect "field-service via gateway: GET /api/field-service/sync/service-orders, no token" 401 \
+    "$gateway_url/api/field-service/sync/service-orders"
+fi
 silo_count=0
 for release in $(h list -n "$namespace" -o json | jq -r '.[] | select(.chart | startswith("geoassets-kernel-")) | .name'); do
   domain="$(h get values "$release" -n "$namespace" -a -o json | jq -r '.silo.tenantDomain // ""')"
@@ -171,7 +178,7 @@ pods="$(k get pods -n "$namespace" -o json | jq '[.items[] | select(.metadata.de
 not_ready="$(jq -r '.[] | select(.status.phase != "Succeeded")
   | select(([.status.conditions[]? | select(.type == "Ready" and .status == "True")] | length) == 0) | .metadata.name' <<< "$pods")"
 if [[ -z "$not_ready" ]]; then
-  record ok "every pod Ready (neutral-operator: /readyz)" "$(jq '[.[] | select(.status.phase == "Running")] | length' <<< "$pods") running"
+  record ok "every pod Ready (neutral-operator, field-service: /readyz)" "$(jq '[.[] | select(.status.phase == "Running")] | length' <<< "$pods") running"
 else
   record FAIL "every pod Ready" "not: $(tr '\n' ' ' <<< "$not_ready")"
 fi

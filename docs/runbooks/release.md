@@ -21,9 +21,9 @@ reviewer approves. Production gets the digests staging ran; nothing is rebuilt.
 git push origin v1.4.0
         │
         ▼
- prepare ─────────► build (×5, environment "registry") ─────► staging ──────────────► production
- tag format;        server, gateway, web,                     environment "staging"    environment "production":
- commit on          neutral-operator, migrations:             helm upgrade --install   waits for its required
+ prepare ─────────► build (×6, environment "registry") ─────► staging ──────────────► production
+ tag format;        server, gateway, web, neutral-operator,   environment "staging"    environment "production":
+ commit on          fieldservice, migrations:                 helm upgrade --install   waits for its required
  develop's          built once, pushed as :v1.4.0             every release by         reviewer, then the same
  history            and :<commit SHA>, digests                digest; smoke check      digests, the same steps
                     kept as artifacts
@@ -32,7 +32,7 @@ git push origin v1.4.0
 | Job | Runs on | Environment | Permissions | What it does |
 |---|---|---|---|---|
 | `prepare` | `ubuntu-latest` | — | `contents: read` | Refuses a tag that is not `v` + `[0-9A-Za-z._-]` (≤ 128 characters, a valid image tag) or whose commit is not on `develop`'s history; outputs the tag, the commit SHA and its date. |
-| `build` (matrix of 5) | `ubuntu-latest` | `registry` | `contents: read`, `id-token: write` | Signs in to Azure through OIDC, `az acr login`, builds with BuildKit for `IMAGE_PLATFORMS` (`linux/amd64`: AKS's pools are amd64), no cache, base images pulled again, provenance (`mode=max`) and SBOM attestations, OCI labels (version = tag, revision = commit), pushes `<ACR>/geoassets/<name>:<tag>` and `:<commit SHA>`, uploads the digest as an artifact (`digest-<name>`, kept 90 days). |
+| `build` (matrix of 6) | `ubuntu-latest` | `registry` | `contents: read`, `id-token: write` | Signs in to Azure through OIDC, `az acr login`, builds with BuildKit for `IMAGE_PLATFORMS` (`linux/amd64`: AKS's pools are amd64), no cache, base images pulled again, provenance (`mode=max`) and SBOM attestations, OCI labels (version = tag, revision = commit), pushes `<ACR>/geoassets/<name>:<tag>` and `:<commit SHA>`, uploads the digest as an artifact (`digest-<name>`, kept 90 days). |
 | `staging` | `DEPLOY_RUNS_ON` (default `ubuntu-latest`) | `staging` | `contents: read`, `id-token: write` | Checks out the tag, downloads the digests, then [`.github/actions/helm-release`](../../.github/actions/helm-release/action.yml): OIDC sign-in, Helm/kubectl/kubelogin (pinned versions), `az aks get-credentials` + `kubelogin convert-kubeconfig -l azurecli` (the cluster has no local accounts), writes `HELM_VALUES_<RELEASE>` to files outside the checkout, [`deploy/helm/release.sh`](../../deploy/helm/release.sh) with the digests, [`deploy/helm/smoke.sh`](../../deploy/helm/smoke.sh), and the releases into the job summary. |
 | `production` | as staging | `production` (required reviewer) | as staging | `needs: staging`: the same steps with the production environment's variables and the **same digests**. |
 
@@ -42,12 +42,12 @@ git push origin v1.4.0
   awaits its production approval — **reject a waiting production deployment to let the next tag through**. GitHub keeps
   one waiting run: a newer tag replaces an older *waiting* one (the older is cancelled, never half-deployed).
 - **Images**: `server` (the kernel and every silo: the same image, the GDAL plugin included — the Dockerfile's default),
-  `gateway`, `web`, `neutral-operator`, `migrations` ([XD01-554](../../deploy/migrations/README.md)). Multi-arch: set
+  `gateway`, `web`, `neutral-operator`, `fieldservice` (XD01-617), `migrations` ([XD01-554](../../deploy/migrations/README.md)). Multi-arch: set
   `IMAGE_PLATFORMS: linux/amd64,linux/arm64` (every Dockerfile builds for BuildKit's `TARGETARCH`) and add
   `docker/setup-qemu-action`; not needed while every cluster pool is amd64.
 - **Deploy**: [`deploy/helm/release.sh`](../../deploy/helm/release.sh) installs the releases of
   `deploy/helm/environments/<env>/` in order — `kernel`, every `silo-<company>` (the kernel chart on top of
-  `geoassets-kernel/values-silo-<company>.yaml`), `gateway`, `web`, `neutral-operator` — each
+  `geoassets-kernel/values-silo-<company>.yaml`), `gateway`, `web`, `neutral-operator`, `field-service` — each
   `helm upgrade --install --wait --timeout 30m --history-max 10 --description "<tag> (<commit>, run <id>)"`, with
   `image.digest` and `migrations.image.digest` set. Each release's pre-install/pre-upgrade migration Jobs run first, one
   at a time, and must finish before anything else of the release changes ([XD01-554](../../deploy/helm/README.md#database-migrations-xd01-554));
@@ -71,6 +71,7 @@ backend that was reached and refused the anonymous caller.
 | `GET <gateway>/healthz` | 200 | the gateway (through the Application Gateway in Azure, Traefik in kind) |
 | `GET <gateway>/tiles/style.json` | 401 | the gateway's catch-all reached the shared kernel, which enforces `features:read` |
 | `GET <gateway>/api/v/neutral-operator/workflow/service-orders` | 401 | the route to NeutralOperator.Server reaches it |
+| `GET <gateway>/api/field-service/sync/service-orders` | 401 | the route to FieldService.Server reaches it (when released) |
 | `GET <gateway>/silos/<domain>/tiles/style.json`, each silo | 401 | the gateway lists the silo and reached it; the domains are read from the deployed silo releases (`helm get values`), so a silo missing from the gateway fails here |
 | `GET <gateway>/silos/unknown-silo.invalid/tiles/style.json` | 404 | the control: an unknown silo is the gateway's own 404, so the 401s above came from the silos |
 | `GET <web>/` | 200 | the Web client (when `WEB_URL` is set) |
@@ -174,8 +175,8 @@ rollback, the previous image runs on the newer schema. The epic's decision:
 
 ```bash
 helm history kernel -n geoassets                      # the revisions and their tags (descriptions)
-# Every release of the tag, in reverse order of deployment (neutral-operator, web, gateway, silo-*, kernel):
-for release in neutral-operator web gateway silo-coelba kernel; do
+# Every release of the tag, in reverse order of deployment (field-service, neutral-operator, web, gateway, silo-*, kernel):
+for release in field-service neutral-operator web gateway silo-coelba kernel; do
   helm rollback "$release" -n geoassets --wait --timeout 10m   # no revision = the previous one
 done
 deploy/helm/smoke.sh --gateway-url https://<api host> --namespace geoassets   # without --digests-dir: any image
@@ -241,12 +242,13 @@ kubectl label namespace geoassets pod-security.kubernetes.io/enforce=restricted 
 Terraform's `modules/workload-identity` federates, for each identity, the release's service account **and** its
 migration Jobs' hook account `<release>-migrations` (both in `geoassets`): `kernel` + `kernel-migrations` (output
 `kernel_identity_client_id`), `neutral-operator` + `neutral-operator-migrations` (`neutral_operator_identity_client_id`),
+`field-service` + `field-service-migrations` (`field_service_identity_client_id`, XD01-617),
 `silo-coelba` + `silo-coelba-migrations` (`silos.coelba.identity_client_id`). The charts' defaults name the service
 accounts so; `HELM_VALUES_<RELEASE>` sets `serviceAccount.annotations.azure.workload.identity/client-id` (the Jobs'
 account takes the same annotations).
 
 One `SecretProviderClass` per release, named as `secretsStoreCsi.secretProviderClass` in the environment's values
-(`kernel-secrets`, `silo-coelba-secrets`, `neutral-operator-secrets`), syncing the vault's secrets
+(`kernel-secrets`, `silo-coelba-secrets`, `neutral-operator-secrets`, `field-service-secrets`), syncing the vault's secrets
 (`deploy/terraform/azure/README.md` "Secrets and how the hosts read them") into the Secret the chart reads. The kernel's,
 for example:
 
@@ -282,7 +284,9 @@ spec:
 
 `silo-coelba-secrets` reads the silo's vault (`geoassets-connection-string`, `servicebus-connection-string`) with the
 silo's identity; `neutral-operator-secrets` the shared vault's `neutral-operator-*` secrets, the service-caller secret
-as key `serviceAuthClientSecret`.
+as key `serviceAuthClientSecret`; `field-service-secrets` the shared vault's `field-service-connection-string` (key
+`connectionString`) and `field-service-service-auth-client-secret` (key `serviceAuthClientSecret`) with FieldService's
+identity — no broker connection.
 
 ### 3. GitHub: environments, variables, protection
 
@@ -309,7 +313,7 @@ gh variable set AKS_RESOURCE_GROUP --repo "$REPO" --env staging --body <rg-…-s
 gh variable set AKS_CLUSTER_NAME --repo "$REPO" --env staging --body <aks-…-stg>
 gh variable set GATEWAY_URL --repo "$REPO" --env staging --body https://<api host>
 gh variable set WEB_URL --repo "$REPO" --env staging --body https://<app host>
-for RELEASE in kernel silo-coelba gateway web neutral-operator; do
+for RELEASE in kernel silo-coelba gateway web neutral-operator field-service; do
   NAME="HELM_VALUES_$(tr 'a-z-' 'A-Z_' <<< "$RELEASE")"
   gh variable set "$NAME" --repo "$REPO" --env staging < "values-staging/$RELEASE.yaml"   # a private file, below
 done
@@ -326,7 +330,7 @@ and deletion.
 | `AKS_RESOURCE_GROUP`, `AKS_CLUSTER_NAME` | `staging`, `production` | Terraform's `resource_group_name`, `aks_cluster_name` |
 | `GATEWAY_URL` | `staging`, `production` | `https://<api host>` (the Application Gateway's `api` listener) |
 | `WEB_URL` | `staging`, `production`, optional | `https://<app host>`; also the environment's link in GitHub |
-| `HELM_VALUES_KERNEL`, `HELM_VALUES_SILO_<COMPANY>`, `HELM_VALUES_GATEWAY`, `HELM_VALUES_WEB`, `HELM_VALUES_NEUTRAL_OPERATOR` | `staging`, `production` | one per values file of `deploy/helm/environments/<env>` (a missing one fails the job before deploying) |
+| `HELM_VALUES_KERNEL`, `HELM_VALUES_SILO_<COMPANY>`, `HELM_VALUES_GATEWAY`, `HELM_VALUES_WEB`, `HELM_VALUES_NEUTRAL_OPERATOR`, `HELM_VALUES_FIELD_SERVICE` | `staging`, `production` | one per values file of `deploy/helm/environments/<env>` (a missing one fails the job before deploying) |
 
 Variables are not secrets: GitHub prints them in logs (the public repository's logs are public), except the client id
 `azure/login` masks. Nothing in them grants access — the federated credentials do.
@@ -385,6 +389,20 @@ serviceAuth:
 siloSources:
   - tenantDomain: coelba.local
     organizationId: <COELBA's organization id>
+---
+# field-service (XD01-617): the kernel's API registration (model (a)) unless FieldService gets one of its own
+serviceAccount:
+  annotations:
+    azure.workload.identity/client-id: <field_service_identity_client_id>
+azureAdCiam:
+  instance: https://<tenant subdomain>.ciamlogin.com/
+  tenantId: <CIAM tenant id>
+  clientId: <kernel API registration>
+serviceAuth:
+  enabled: true
+  tenantId: <CIAM tenant id>
+  clientId: <FieldService's service-caller registration>
+  scope: api://<kernel API registration>/.default
 ```
 
 (Each block is its own variable — the `---` lines only separate them here.)

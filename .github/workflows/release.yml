@@ -16,7 +16,8 @@
 #   environments staging, production
 #                          AZURE_CLIENT_ID, AZURE_TENANT_ID, AZURE_SUBSCRIPTION_ID, AKS_RESOURCE_GROUP, AKS_CLUSTER_NAME,
 #                          GATEWAY_URL (https://<api host>), WEB_URL (optional), and one HELM_VALUES_<RELEASE> per values
-#                          file of deploy/helm/environments/<env> (KERNEL, SILO_COELBA, GATEWAY, WEB, NEUTRAL_OPERATOR):
+#                          file of deploy/helm/environments/<env> (KERNEL, SILO_COELBA, GATEWAY, WEB, NEUTRAL_OPERATOR,
+#                          FIELD_SERVICE):
 #                          the YAML that is not committed (ids, host names). production: a required reviewer.
 name: Release
 
@@ -97,6 +98,7 @@ jobs:
           - { name: gateway, dockerfile: apps/GeoAssets.Gateway/Dockerfile }
           - { name: web, dockerfile: apps/GeoAssets.Web/Dockerfile }
           - { name: neutral-operator, dockerfile: apps/GeoAssets.NeutralOperator.Server/Dockerfile }
+          - { name: fieldservice, dockerfile: apps/GeoAssets.FieldService.Server/Dockerfile }
           - { name: migrations, dockerfile: deploy/migrations/Dockerfile }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

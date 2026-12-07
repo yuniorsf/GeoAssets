@@ -199,6 +199,22 @@ module "neutral_operator_identity" {
   tags                = local.tags
 }
 
+# FieldService.Server (XD01-617) reads its connection string and service-caller client secret from the shared vault. It
+# has no Service Bus consumer: its outbox sends the mutation batches to the kernel over HTTP.
+module "field_service_identity" {
+  source = "../workload-identity"
+
+  name                = "field-service"
+  location            = var.location
+  resource_group_name = azurerm_resource_group.this.name
+  oidc_issuer_url     = module.aks.oidc_issuer_url
+  namespace           = var.workload_namespace
+  release             = var.field_service_release
+  service_account     = var.field_service_service_account
+  key_vault_id        = module.key_vault.id
+  tags                = local.tags
+}
+
 module "app_gateway" {
   source = "../app-gateway"
   count  = var.tls_certificates_imported ? 1 : 0

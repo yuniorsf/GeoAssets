@@ -43,6 +43,11 @@ output "neutral_operator_identity_client_id" {
   value       = module.neutral_operator_identity.client_id
 }
 
+output "field_service_identity_client_id" {
+  description = "GeoAssets.FieldService.Server's workload identity."
+  value       = module.field_service_identity.client_id
+}
+
 output "app_gateway_public_ip_address" {
   description = "Address for the app/api DNS records (null until tls_certificates_imported)."
   value       = try(module.app_gateway[0].public_ip_address, null)

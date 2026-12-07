@@ -9,6 +9,8 @@ destinations:
       coelba.local: http://silo-coelba:8080
   neutralOperator:
     shared: http://neutral-operator:8080
+  fieldService:
+    shared: http://field-service:8080
 # Reached only by the Application Gateway (snet-app-gateway, 10.41.5.0/24) through an internal load balancer on the
 # fixed address Terraform's app gateway targets (host 1001 of snet-aks); Local keeps the Application Gateway's address
 # as the source, so the NetworkPolicy and the rate limiter see it.

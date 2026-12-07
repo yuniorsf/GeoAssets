@@ -33,11 +33,11 @@ deploy/terraform/azure/
 | Resource group | `rg-<prefix>-<stg\|prd>` | `rg-<prefix>-<env>-silo-<company>` |
 | Network | VNet `/16`: `snet-aks` /22, `snet-postgres` /24 (delegated), `snet-app-gateway` /24, `snet-private-endpoints` /24; private DNS zones for Postgres and Key Vault | (uses the environment's) |
 | AKS | `aks-<prefix>-<env>`: Azure CNI Overlay + Cilium (network policy), OIDC issuer + workload identity, Key Vault CSI driver (rotation 2 min), Azure RBAC only (local accounts off), authorized API server ranges, Container Insights (Logs and Events streams only), control-plane `kube-audit-admin` and `guard` logs, patch auto-upgrade; Azure Policy: *internal load balancers only* (Deny) and *pod security restricted* (Audit); pools `system` (CriticalAddonsOnly) and `shared` (label `geoassets.io/tier=shared`), zones 1–3; one static egress IP | pool `s<company>`, label and taint `geoassets.io/silo=<company>` (`NoSchedule`) |
-| Postgres Flexible Server 16 | `psql-<prefix>-<env>-shared`: databases `geoassets` (kernel), `geoassets_neutral_operator` (add `geoassets_ipbilling` through `shared_databases` when IpBilling.Server moves) | `psql-<prefix>-<env>-<company>`: database `geoassets_<company>` |
+| Postgres Flexible Server 16 | `psql-<prefix>-<env>-shared`: databases `geoassets` (kernel), `geoassets_neutral_operator`, `geoassets_fieldservice` (XD01-617; add `geoassets_ipbilling` through `shared_databases` when IpBilling.Server moves) | `psql-<prefix>-<env>-<company>`: database `geoassets_<company>` |
 | Postgres settings | private access only (delegated subnet), `azure.extensions = POSTGIS,PG_TRGM` (what the migrations create), backups 14 days, no geo-redundant copy, `log_connections`, `log_checkpoints`, `connection_throttle.enable` on, TLS required; admin password ephemeral, never in state | same |
 | Service Bus | Standard namespace `sb-<prefix>-<env>`, topic `geoassets.workflow` (5 GB); subscriptions `kernel-ledger`, `kernel-apply`, `neutral-operator-applied`, `neutral-operator-rejected`; alerts on backlog and dead letters | `silo-<company>-ledger`, `silo-<company>-apply` |
 | Key Vault | `kv-<prefix>-<env>` (the shared tier's app secrets) and `kv-<prefix>-<env>-tls` (the TLS certificates, read only by the Application Gateway) | `kv-<prefix>-<env>-<company>`: the silo's own secrets |
-| Workload identities | `id-kernel` (`geoassets/kernel` and `geoassets/kernel-migrations`), `id-neutral-operator` (`geoassets/neutral-operator` and `geoassets/neutral-operator-migrations`), both on the shared app-secret vault | `id-silo-<company>` (`geoassets/silo-<company>` and `geoassets/silo-<company>-migrations`), on the silo's vault |
+| Workload identities | `id-kernel` (`geoassets/kernel` and `geoassets/kernel-migrations`), `id-neutral-operator` (`geoassets/neutral-operator` and `geoassets/neutral-operator-migrations`), `id-field-service` (`geoassets/field-service` and `geoassets/field-service-migrations`, XD01-617), all on the shared app-secret vault | `id-silo-<company>` (`geoassets/silo-<company>` and `geoassets/silo-<company>-migrations`), on the silo's vault |
 | Application Gateway | `agw-<prefix>-<env>`, WAF_v2, WAF policy in Prevention mode (Microsoft_DefaultRuleSet 2.1), TLS 1.2+ (`AppGwSslPolicy20220101S`), HTTP→HTTPS redirect; `app` → Web, `api` → API gateway | (silos are reached through the API gateway: `X-Tenant-Domain`, `/silos/{domain}/tiles/**`) |
 
 Maintenance windows don't overlap: Kubernetes upgrades Sunday 00:00–04:00 and node images Saturday 00:00–04:00
@@ -77,6 +77,8 @@ but RBAC.
 | shared | `neutral-operator-connection-string` | NeutralOperator.Server `ConnectionStrings__NeutralOperator` | Terraform (write-only) |
 | shared | `neutral-operator-servicebus-connection-string` | NeutralOperator.Server `WorkflowServiceBus__ConnectionString`, `WorkflowServiceBusConsumer__ConnectionString` | Terraform |
 | shared | `neutral-operator-service-auth-client-secret` | NeutralOperator.Server `ServiceAuth__ClientSecret` (the `GeoAssets.ServiceCaller` registration's secret) | an operator, see "Apply order" |
+| shared | `field-service-connection-string` | FieldService.Server `ConnectionStrings__FieldService` (XD01-617) | Terraform (write-only) |
+| shared | `field-service-service-auth-client-secret` | FieldService.Server `ServiceAuth__ClientSecret` | an operator, see "Apply order" |
 | TLS | `app-tls`, `api-tls` (certificates) | Application Gateway listeners | an operator, see "Apply order" |
 | silo | `geoassets-connection-string` | the silo kernel's `ConnectionStrings__GeoAssets` | Terraform (write-only) |
 | silo | `servicebus-connection-string` | the silo kernel's `WorkflowServiceBus__ConnectionString`, `WorkflowServiceBusConsumer__ConnectionString` | Terraform |
@@ -86,7 +88,8 @@ The topic name is `geoassets.workflow` for every host (`WorkflowServiceBus__Topi
 `WorkflowServiceBusConsumer__SubscriptionName=kernel-ledger` and `…__Consumers__AssetMutationApply__SubscriptionName=kernel-apply`;
 NeutralOperator.Server `…__Consumers__OccupancyApplySagaApplied__SubscriptionName=neutral-operator-applied` and
 `…__Consumers__OccupancyApplySagaRejected__SubscriptionName=neutral-operator-rejected`; a silo `silo-<company>-ledger` and
-`silo-<company>-apply` (`deploy/distributor-silo/broker.env.example`).
+`silo-<company>-apply` (`deploy/distributor-silo/broker.env.example`). FieldService.Server has no subscription and no
+broker connection: its outbox sends the mutation batches to the kernel over HTTP (XD01-617).
 
 ### Database connections (XD01-605)
 
@@ -225,9 +228,10 @@ Each identity of `modules/workload-identity` serves one Helm release of `deploy/
 accounts of the releases' namespace (`geoassets`, where `deploy/helm` installs every release): the release's own — the
 charts' default name is the release name — and its migration Jobs' hook account, `<release>-migrations`, which mounts
 the same Key Vault secrets through the CSI driver before the release's pods exist (XD01-554). The callers pass the
-release (`kernel_release` = `kernel`, `neutral_operator_release` = `neutral-operator`; a silo's is `silo-<name>`) and,
-only when the chart's `serviceAccount.name` is set, the pods' account (`kernel_service_account`,
-`neutral_operator_service_account`, the silo's `service_account`; null = the release name). The two credentials are
+release (`kernel_release` = `kernel`, `neutral_operator_release` = `neutral-operator`, `field_service_release` =
+`field-service`; a silo's is `silo-<name>`) and, only when the chart's `serviceAccount.name` is set, the pods' account
+(`kernel_service_account`, `neutral_operator_service_account`, `field_service_service_account`, the silo's
+`service_account`; null = the release name). The two credentials are
 created one after the other (Entra refuses concurrent federated-credential writes on one identity).
 `modules/silo/tests/silo.tftest.hcl` checks the subjects (output `federated_subjects`).
 
@@ -249,6 +253,8 @@ Applying is a human decision; nothing here has been applied.
    az keyvault certificate import --vault-name "$TLS" --name api-tls --file api.pfx
    # From a file, never on the command line (shell history, process list); delete the file afterwards.
    az keyvault secret set --vault-name "$KV" --name neutral-operator-service-auth-client-secret --file ./client-secret.txt
+   # FieldService.Server's GeoAssets.ServiceCaller registration (XD01-617), the same way.
+   az keyvault secret set --vault-name "$KV" --name field-service-service-auth-client-secret --file ./client-secret.txt
    ```
    The operator must be in `key_vault_officer_object_ids` and inside `deployer_ip_ranges`.
 4. **`staging`**, second pass, `tls_certificates_imported = true`: creates the gateway (if it fails to read a certificate,
@@ -459,8 +465,11 @@ only a running cluster shows. Levers: zone-redundant HA on both production serve
 ≈ $526/month) is the largest single fixed cost of each environment. In brazilsouth a General Purpose D2ds_v5
 ($0.24/h) costs less than a Burstable B2ms ($0.28/h).
 
+FieldService.Server (XD01-617) adds no billed resource: a database on the shared server, a Key Vault secret and a
+workload identity; its pods run on the shared pool, whose autoscale minimum is unchanged.
+
 **Resource count** (counted from the configuration, not from a plan; two vault officers): an environment's shared tier
-is 65 Terraform resources before the certificates and 71 with the Application Gateway; a silo is 23. Each environment
-root therefore manages ≈ 88 resources after the first apply and ≈ 94 after the second, plus ≈ 23 per further silo; the
+is 71 Terraform resources before the certificates and 77 with the Application Gateway; a silo is 23. Each environment
+root therefore manages ≈ 94 resources after the first apply and ≈ 100 after the second, plus ≈ 23 per further silo; the
 shared root manages 2. AKS creates more on its own in its node resource group (VM scale sets, load balancers, NSG),
 which Terraform doesn't manage.
