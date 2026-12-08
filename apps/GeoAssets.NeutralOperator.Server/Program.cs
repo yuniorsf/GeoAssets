@@ -123,6 +123,10 @@ builder.Services.AddCors(opts => opts.AddDefaultPolicy(p => p.WithOrigins(allowe
 
 var app = builder.Build();
 
+// XD01-624: wait for this host's database (Database:StartupWaitTimeout, default 60 s) before its first query below, so a
+// start ahead of the database (every container at once after a Docker restart) doesn't crash.
+await app.WaitForPostgresAsync(connectionString).ConfigureAwait(false);
+
 // Overlay any DB-persisted OrderTypes on the seeded defaults and the module's types, as the kernel does.
 await app.Services.LoadRegistryFromDbAsync().ConfigureAwait(false);
 

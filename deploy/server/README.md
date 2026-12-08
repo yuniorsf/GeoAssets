@@ -269,6 +269,21 @@ connection (Npgsql's `Timeout`, 15 s) instead of failing the server for everyone
 In Kubernetes and Azure the connection strings come from Key Vault. The Terraform's `postgres` module writes
 `Maximum Pool Size` into them (`max_pool_size`, default 30); `deploy/terraform/azure/README.md` has the budget per SKU.
 
+**Waiting for the database at startup (XD01-624).** After a Docker or host restart every container starts at once, and a
+host can be up before its database accepts connections. On 2026-12-07 the COELBA silo started 2 s before its own Postgres
+and crashed on its first query. The kernel (and every silo) and NeutralOperator.Server now wait for their database
+before their first startup query (`PostgresStartupWait`). They retry only what can clear up on its own:
+
+- connection refused, or a host name that doesn't resolve yet;
+- a connection timeout;
+- `57P03` *the database system is starting up*, or any other failure Npgsql calls transient.
+
+The retries start 0.5 s apart and double up to 5 s. Each is logged at Warning, and the host logs at Information when the
+database answers. The wait lasts at most `Database__StartupWaitTimeout` (a TimeSpan, default `00:01:00`; `00:00:00`
+makes a single attempt). After that the last failure is thrown, as before. A wrong password, a missing database or a
+missing migration fails at once. IpBilling.Server and FieldService.Server make no database call before they start
+listening, so they need no wait: their background workers retry on their own.
+
 ## Several kernel replicas (XD01-458, XD01-508)
 
 Any number of `server` replicas may run over the one GeoAssets database (behind the gateway's `Destinations:GeoAssets`);
