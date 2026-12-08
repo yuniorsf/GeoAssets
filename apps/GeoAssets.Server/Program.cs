@@ -222,6 +222,10 @@ builder.Services.AddKernelResponseCompression();
 // ── Build ─────────────────────────────────────────────────────────────────────
 var app = builder.Build();
 
+// XD01-624: after a Docker or host restart this host can start before its database accepts connections — wait for it
+// (Database:StartupWaitTimeout, default 60 s) instead of crashing on the first query below.
+await app.WaitForPostgresAsync(connectionString).ConfigureAwait(false);
+
 // Build the asset catalogs (migrating and warming the Postgres one) before anything reads assets.
 await app.Services.InitializeCatalogPoolAsync().ConfigureAwait(false);
 

@@ -19,4 +19,8 @@
     <ProjectReference Include="..\..\core\GeoAssets.Core\GeoAssets.Core.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="GeoAssets.Provider.PostgreSQL.Tests" />
+  </ItemGroup>
+
 </Project>
