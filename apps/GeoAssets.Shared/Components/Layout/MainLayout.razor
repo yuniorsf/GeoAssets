@@ -17,11 +17,12 @@
 
 <div class="geoassets-app">
 
-    <!-- Sidebar -->
-    <aside class="sidebar">
+    <!-- Sidebar — below the phone breakpoint an off-canvas drawer opened from the top bar (XD01-598) -->
+    <aside id="@SidebarId" class="sidebar @(_navigationOpen ? "sidebar-open" : null)">
         <div class="sidebar-header">
             <span style="font-size:1.4rem">🗺️</span>
             <h1>GeoAssets</h1>
+            <button type="button" class="btn-close sidebar-close" aria-label="@L["nav.closeMenu"]" @onclick="CloseNavigation"></button>
         </div>
 
         <div class="sidebar-scrollable">
@@ -32,12 +33,19 @@
         </div>
     </aside>
 
+    @if (_navigationOpen)
+    {
+        <div class="offcanvas-backdrop fade show sidebar-backdrop" @onclick="CloseNavigation"></div>
+    }
+
     <!-- Content column: topbar + map area -->
     <div class="content-column">
         <TopBar UserDisplayName="@_userDisplayName"
                 OrganizationName="@_organizationName"
                 Roles="@_userRoles"
-                OnSignOut="SignOut" />
+                OnSignOut="SignOut"
+                NavigationOpen="@_navigationOpen"
+                OnToggleNavigation="ToggleNavigation" />
 
         <!-- Hidden on every route but the map's own — kept mounted so Leaflet survives navigation
              instead of being torn down and rebuilt (XD01-97/XD01-98's enabling plumbing). -->

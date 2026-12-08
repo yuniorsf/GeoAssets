@@ -17,6 +17,10 @@ public partial class TopBar
 
     [Parameter] public EventCallback OnSignOut { get; set; }
 
+    // The phone drawer's toggle (XD01-598): shown only below the phone breakpoint, where the sidebar is off-canvas.
+    [Parameter] public bool NavigationOpen { get; set; }
+    [Parameter] public EventCallback OnToggleNavigation { get; set; }
+
     [Inject] private TimeProvider TimeProvider { get; set; } = null!;
 
     private bool _userMenuOpen;
