@@ -2,7 +2,7 @@
 config:
   geoassets-workloads:mode: azure
   geoassets-workloads:namespace: geoassets
-  geoassets-workloads:valuesDir: ../../../helm/environments/staging
+  geoassets-workloads:addressSpace: 10.41.0.0/16
   geoassets-workloads:helmChartsDir: ../../../helm
   geoassets-workloads:sharedStackRef: organization/geoassets-infra-shared/shared
   geoassets-workloads:infraStackRef: organization/geoassets-infra-env/staging

@@ -21,8 +21,19 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-for tool in helm kubeconform; do
+for tool in helm kubeconform dotnet; do
   command -v "$tool" >/dev/null 2>&1 || { echo "check: $tool is not on the PATH" >&2; exit 3; }
+done
+
+# Export strongly-typed C# Helm values from Pulumi (GeoAssets.Deploy.Workloads) for kind, staging, and production.
+placeholders="$(mktemp -d "${TMPDIR:-/tmp}/geoassets-check.XXXXXX")"
+trap 'rm -rf "$placeholders"' EXIT
+workloads_proj="$helm_dir/../pulumi/src/GeoAssets.Deploy.Workloads/GeoAssets.Deploy.Workloads.csproj"
+dotnet build "$workloads_proj" --no-restore --configuration Release --verbosity quiet >/dev/null 2>&1 \
+  || dotnet build "$workloads_proj" --configuration Release --verbosity quiet >/dev/null
+for env_name in kind staging production; do
+  dotnet run --no-build --configuration Release --project "$workloads_proj" -- \
+    --export-values "$env_name" "$placeholders/exported/$env_name"
 done
 
 # The values every chart requires (image, Secret name, URLs) — placeholders that only make the templates render.
@@ -48,7 +59,7 @@ run() {
   fi
 }
 
-kind="$helm_dir/kind/values"
+kind="$placeholders/exported/kind"
 run "kernel (defaults)" geoassets-kernel --set secret.name=kernel-secrets "${migrations[@]}"
 run "kernel (no migration Jobs)" geoassets-kernel --set secret.name=kernel-secrets --set migrations.enabled=false
 run "kernel (migrations: own Secret key, digest, rewrites allowed, own service account)" geoassets-kernel \
@@ -80,11 +91,8 @@ run "fieldservice (Tier-2 dedicated silo, no migration Jobs)" geoassets-fieldser
   -f "$helm_dir/geoassets-fieldservice/values-dedicated-silo.yaml" --set multiTenancy.tenantName=check \
   --set kernelBaseUrl=http://kernel:8080 --set migrations.enabled=false --set networkPolicy.enabled=false
 
-# The release workflow's environments (XD01-557): every release of environments/<env>, composed by release.sh exactly as
-# the workflow deploys them (silo values layered, images by digest), with placeholders for what the GitHub environment
-# variables HELM_VALUES_<RELEASE> add (ids, host names, the silo's database address).
-placeholders="$(mktemp -d "${TMPDIR:-/tmp}/geoassets-check.XXXXXX")"
-trap 'rm -rf "$placeholders"' EXIT
+# The release workflow's environments (staging and production), exported from Pulumi C# HelmValuesBuilders,
+# with placeholders for non-committed runtime overlays (organizationId, silo DB egress peer, Web gatewayUrl).
 mkdir -p "$placeholders/values" "$placeholders/digests"
 cat > "$placeholders/values/silo-coelba.yaml" <<'YAML'
 silo:
@@ -101,8 +109,8 @@ for name in server gateway web neutral-operator fieldservice migrations; do
   printf 'sha256:%064d\n' 0 > "$placeholders/digests/$name"
 done
 for environment in staging production; do
-  printf '== environment %s (helm template | kubeconform)\n' "$environment"
-  env_dir="$helm_dir/environments/$environment"
+  printf '== environment %s (Pulumi C# values | helm template | kubeconform)\n' "$environment"
+  env_dir="$placeholders/exported/$environment"
   {
     for release in kernel silo-coelba gateway web neutral-operator field-service; do
       [[ -f "$env_dir/$release.yaml" ]] || continue

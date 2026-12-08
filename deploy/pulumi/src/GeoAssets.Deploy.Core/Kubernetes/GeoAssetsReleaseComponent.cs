@@ -17,7 +17,9 @@ public sealed record GeoAssetsReleaseArgs(
     string? MigrationsRepository,
     string? MigrationsDigest,
     IReadOnlyList<string> ValuesFilePaths,
+    IReadOnlyDictionary<string, object?>? BaseValues = null,
     IReadOnlyDictionary<string, object?>? ExtraValues = null,
+    IReadOnlyList<string>? ExtraValuesFilePaths = null,
     Input<string>? WorkloadIdentityClientId = null,
     bool PullAlways = false,
     int TimeoutSeconds = 1800,
@@ -57,6 +59,22 @@ public sealed class GeoAssetsReleaseComponent : ComponentResource
             {
                 var parsed = ParseYamlFile(filePath);
                 DeepMerge(mergedValues, parsed);
+            }
+        }
+
+        if (args.BaseValues is not null)
+        {
+            DeepMerge(mergedValues, args.BaseValues);
+        }
+
+        if (args.ExtraValuesFilePaths is not null)
+        {
+            foreach (var filePath in args.ExtraValuesFilePaths)
+            {
+                if (File.Exists(filePath))
+                {
+                    DeepMerge(mergedValues, ParseYamlFile(filePath));
+                }
             }
         }
 

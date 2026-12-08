@@ -130,7 +130,7 @@ log "2. pulumi up (workloads/kind, every release by digest)"
 for file in "$env_root/deploy/server/.env" "$env_root/deploy/web/.env" "$env_root/deploy/neutral-operator/.env"; do
   [[ -f "$file" ]] || printf '[release-local] warning: %s not found: its CIAM settings stay appsettings.json'"'"'s placeholders\n' "$file" >&2
 done
-kind_write_release_values "$work/values" "$env_root" "$kind_dir/values"
+kind_write_release_values "$work/values" "$env_root" coelba
 pulumi_workloads_dir="$repo_root/deploy/pulumi/src/GeoAssets.Deploy.Workloads"
 (
   export PULUMI_BACKEND_URL="${PULUMI_BACKEND_URL:-file://$repo_root/.local/pulumi-kind}"

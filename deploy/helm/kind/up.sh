@@ -275,7 +275,7 @@ done
 
 # Generated values (CIAM ids are not secrets, but the repository is public): kept in $work, removed on exit; applied last
 # by deploy/helm/release.sh (--extra-values-dir).
-kind_write_release_values "$work/values" "$env_root" "$kind_dir/values"
+kind_write_release_values "$work/values" "$env_root" coelba
 
 # ── 8. Releases via Pulumi (workloads/kind stack) ──────────────────────────────────────────────────────────────────
 # Runs deploy/pulumi/src/GeoAssets.Deploy.Workloads against the local kind stack: first kernel + silos so sample data

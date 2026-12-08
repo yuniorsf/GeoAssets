@@ -19,7 +19,6 @@ public sealed class WorkloadsStack : Stack
         var isAzure = mode == "azure";
         var namespaceName = config.Get("namespace") ?? "geoassets";
         var helmChartsDir = Path.GetFullPath(config.Get("helmChartsDir") ?? "../../../helm");
-        var valuesDir = Path.GetFullPath(config.Get("valuesDir") ?? "../../../helm/kind/values");
         var extraValuesDir = Environment.GetEnvironmentVariable("GEOASSETS_EXTRA_VALUES_DIR")
             ?? config.Get("extraValuesDir");
         var digestsDir = Environment.GetEnvironmentVariable("GEOASSETS_DIGESTS_DIR")
@@ -35,9 +34,10 @@ public sealed class WorkloadsStack : Stack
             StringComparison.OrdinalIgnoreCase);
         var timeoutSeconds = config.GetInt32("timeoutSeconds") ?? 1800;
         var silos = config.GetObject<List<string>>("silos") ?? [];
-        var enableFieldService = config.GetBoolean("enableFieldService") ?? false;
+        var enableFieldService = config.GetBoolean("enableFieldService") ?? true;
         var otelEnabled = config.GetBoolean("otelEnabled") ?? false;
         var otelChartVersion = config.Get("otelChartVersion") ?? "0.122.0";
+        var podCidr = config.Get("podCidr") ?? "10.244.0.0/16";
 
         var onlyReleasesRaw = Environment.GetEnvironmentVariable("GEOASSETS_ONLY_RELEASES")
             ?? config.Get("onlyReleases");
@@ -55,7 +55,6 @@ public sealed class WorkloadsStack : Stack
         }
 
         var k8sProvider = new K8s.Provider("k8s", providerArgs);
-
         var k8sComponentOpts = new ComponentResourceOptions { Provider = k8sProvider };
         var k8sCustomOpts = new CustomResourceOptions { Provider = k8sProvider };
 
@@ -66,6 +65,7 @@ public sealed class WorkloadsStack : Stack
         Input<string>? neutralOperatorIdentityClientId = null;
         Input<string>? fieldServiceIdentityClientId = null;
         Dictionary<string, (Input<string> VaultName, Input<string> IdentityClientId)>? siloInfra = null;
+        HelmEnvironmentContext envContext;
 
         if (isAzure)
         {
@@ -88,7 +88,15 @@ public sealed class WorkloadsStack : Stack
             neutralOperatorIdentityClientId = infraRef.RequireOutput("neutralOperatorIdentityClientId").Apply(v => v?.ToString() ?? string.Empty);
             fieldServiceIdentityClientId = infraRef.RequireOutput("fieldServiceIdentityClientId").Apply(v => v?.ToString() ?? string.Empty);
 
+            var webIp = infraRef.GetValueAsync("webBackendIpAddress").GetAwaiter().GetResult()?.ToString();
+            var gwIp = infraRef.GetValueAsync("gatewayBackendIpAddress").GetAwaiter().GetResult()?.ToString();
+            var addressSpace = config.Get("addressSpace")
+                ?? (Deployment.Instance.StackName.Equals("production", StringComparison.OrdinalIgnoreCase)
+                    ? "10.40.0.0/16"
+                    : "10.41.0.0/16");
+
             siloInfra = new Dictionary<string, (Input<string>, Input<string>)>(StringComparer.Ordinal);
+            var siloHelmSpecs = new List<SiloHelmSpec>();
             var silosOutput = infraRef.RequireOutput("silos");
             foreach (var siloName in silos)
             {
@@ -97,12 +105,29 @@ public sealed class WorkloadsStack : Stack
                 var siloVault = silosOutput.Apply(raw => ExtractSiloField(raw, capturedSilo, "keyVaultName"));
                 var siloClientId = silosOutput.Apply(raw => ExtractSiloField(raw, capturedSilo, "identityClientId"));
                 siloInfra[siloName] = (siloVault, siloClientId);
+                siloHelmSpecs.Add(new SiloHelmSpec(siloName, $"{siloName}.local"));
             }
+
+            envContext = HelmEnvironmentContext.ForAzure(
+                Deployment.Instance.StackName,
+                addressSpace,
+                siloHelmSpecs,
+                podCidr,
+                webIp,
+                gwIp,
+                otelEnabled);
         }
         else
         {
             registry = (Environment.GetEnvironmentVariable("GEOASSETS_REGISTRY") ?? config.Require("registry")).TrimEnd('/');
+            var siloHelmSpecs = silos
+                .Select(static name => new SiloHelmSpec(name, $"{name}.local", HelmEnvironmentContext.DefaultKindCoelbaOrgId))
+                .ToList();
+            envContext = HelmEnvironmentContext.ForKind(registry, siloHelmSpecs);
         }
+
+        // Strongly-typed C# base values (replaces deploy/helm/environments/*.yaml and deploy/helm/kind/values/*.yaml).
+        var typedValues = HelmValuesBuilders.BuildAll(envContext);
 
         // Ensure namespace exists with Pod Security Standards restricted labels in Azure mode.
         Resource? namespaceResource = null;
@@ -182,7 +207,9 @@ public sealed class WorkloadsStack : Stack
                 HasMigrations: true,
                 MigrationsRepository: migrationsRepo,
                 MigrationsDigest: migrationsDigest,
-                ValuesFilePaths: ResolveValuesFiles(valuesDir, extraValuesDir, "kernel"),
+                ValuesFilePaths: [],
+                BaseValues: typedValues["kernel"],
+                ExtraValuesFilePaths: ResolveExtraValuesFiles(extraValuesDir, "kernel"),
                 WorkloadIdentityClientId: kernelIdentityClientId,
                 PullAlways: pullAlways,
                 TimeoutSeconds: timeoutSeconds,
@@ -230,12 +257,6 @@ public sealed class WorkloadsStack : Stack
                 deps.Add(siloSpc);
             }
 
-            var siloValuesFiles = new List<string>
-            {
-                Path.Combine(helmChartsDir, "geoassets-kernel", $"values-{releaseName}.yaml")
-            };
-            siloValuesFiles.AddRange(ResolveValuesFiles(valuesDir, extraValuesDir, releaseName));
-
             var siloRelease = new GeoAssetsReleaseComponent($"release-{releaseName}", new GeoAssetsReleaseArgs(
                 ReleaseName: releaseName,
                 ChartPath: Path.Combine(helmChartsDir, "geoassets-kernel"),
@@ -246,7 +267,9 @@ public sealed class WorkloadsStack : Stack
                 HasMigrations: true,
                 MigrationsRepository: migrationsRepo,
                 MigrationsDigest: migrationsDigest,
-                ValuesFilePaths: siloValuesFiles,
+                ValuesFilePaths: [Path.Combine(helmChartsDir, "geoassets-kernel", $"values-{releaseName}.yaml")],
+                BaseValues: typedValues[releaseName],
+                ExtraValuesFilePaths: ResolveExtraValuesFiles(extraValuesDir, releaseName),
                 WorkloadIdentityClientId: siloClientId,
                 PullAlways: pullAlways,
                 TimeoutSeconds: timeoutSeconds,
@@ -292,7 +315,9 @@ public sealed class WorkloadsStack : Stack
                 HasMigrations: true,
                 MigrationsRepository: migrationsRepo,
                 MigrationsDigest: migrationsDigest,
-                ValuesFilePaths: ResolveValuesFiles(valuesDir, extraValuesDir, "neutral-operator"),
+                ValuesFilePaths: [],
+                BaseValues: typedValues["neutral-operator"],
+                ExtraValuesFilePaths: ResolveExtraValuesFiles(extraValuesDir, "neutral-operator"),
                 WorkloadIdentityClientId: neutralOperatorIdentityClientId,
                 PullAlways: pullAlways,
                 TimeoutSeconds: timeoutSeconds,
@@ -337,7 +362,9 @@ public sealed class WorkloadsStack : Stack
                 HasMigrations: true,
                 MigrationsRepository: migrationsRepo,
                 MigrationsDigest: migrationsDigest,
-                ValuesFilePaths: ResolveValuesFiles(valuesDir, extraValuesDir, "field-service"),
+                ValuesFilePaths: [],
+                BaseValues: typedValues["field-service"],
+                ExtraValuesFilePaths: ResolveExtraValuesFiles(extraValuesDir, "field-service"),
                 WorkloadIdentityClientId: fieldServiceIdentityClientId,
                 PullAlways: pullAlways,
                 TimeoutSeconds: timeoutSeconds,
@@ -347,7 +374,7 @@ public sealed class WorkloadsStack : Stack
             coreReleases.Add(fsRelease);
         }
 
-        // 5. Gateway (routes to kernel, silos, neutral-operator)
+        // 5. Gateway
         GeoAssetsReleaseComponent? gatewayRelease = null;
         if (ShouldDeploy("gateway"))
         {
@@ -367,7 +394,9 @@ public sealed class WorkloadsStack : Stack
                 HasMigrations: false,
                 MigrationsRepository: null,
                 MigrationsDigest: null,
-                ValuesFilePaths: ResolveValuesFiles(valuesDir, extraValuesDir, "gateway"),
+                ValuesFilePaths: [],
+                BaseValues: typedValues["gateway"],
+                ExtraValuesFilePaths: ResolveExtraValuesFiles(extraValuesDir, "gateway"),
                 PullAlways: pullAlways,
                 TimeoutSeconds: timeoutSeconds,
                 Description: releaseDescription), WithDeps(k8sProvider, deps));
@@ -399,7 +428,9 @@ public sealed class WorkloadsStack : Stack
                 HasMigrations: false,
                 MigrationsRepository: null,
                 MigrationsDigest: null,
-                ValuesFilePaths: ResolveValuesFiles(valuesDir, extraValuesDir, "web"),
+                ValuesFilePaths: [],
+                BaseValues: typedValues["web"],
+                ExtraValuesFilePaths: ResolveExtraValuesFiles(extraValuesDir, "web"),
                 PullAlways: pullAlways,
                 TimeoutSeconds: timeoutSeconds,
                 Description: releaseDescription), WithDeps(k8sProvider, deps));
@@ -421,23 +452,15 @@ public sealed class WorkloadsStack : Stack
         return opts;
     }
 
-    private static List<string> ResolveValuesFiles(string valuesDir, string? extraValuesDir, string releaseName)
+    private static List<string> ResolveExtraValuesFiles(string? extraValuesDir, string releaseName)
     {
-        var list = new List<string>
+        if (string.IsNullOrWhiteSpace(extraValuesDir))
         {
-            Path.Combine(valuesDir, $"{releaseName}.yaml")
-        };
-
-        if (!string.IsNullOrWhiteSpace(extraValuesDir))
-        {
-            var extraPath = Path.Combine(extraValuesDir, $"{releaseName}.yaml");
-            if (File.Exists(extraPath))
-            {
-                list.Add(extraPath);
-            }
+            return [];
         }
 
-        return list;
+        var extraPath = Path.Combine(extraValuesDir, $"{releaseName}.yaml");
+        return File.Exists(extraPath) ? [extraPath] : [];
     }
 
     private static string? ReadDigest(string? digestsDir, string imageName)

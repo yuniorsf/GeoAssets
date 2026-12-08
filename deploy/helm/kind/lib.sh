@@ -40,18 +40,15 @@ env_get() {
 # A YAML scalar (a JSON string) for any value.
 yaml_str() { jq -Rn --arg v "$1" '$v'; }
 
-# kind_write_release_values <out dir> <env root> <values dir>
-# Writes <out dir>/<release>.yaml for every release of <values dir> (deploy/helm/kind/values): the CIAM settings read from
-# the git-ignored deploy/server/.env (kernel and every silo), deploy/web/.env (web) and deploy/neutral-operator/.env
-# (neutral-operator, with serviceAuth.enabled = its SERVICE_AUTH_ENABLED) of <env root>. field-service (XD01-616) takes the
-# kernel's API registration (CIAM model (a): there is no FieldService API registration) and NeutralOperator.Server's
-# service-caller credentials, whose service principal holds the GeoAssets.ServiceCaller role. Not secrets, but the repository
-# is public: <out dir> must be a private temporary directory. deploy/helm/release.sh applies them last
-# (--extra-values-dir), like the workflow's HELM_VALUES_<RELEASE>.
+# kind_write_release_values <out dir> <env root> [silo names...]
+# Writes <out dir>/<release>.yaml for kernel, each silo (default: coelba), gateway, web, neutral-operator, field-service.
 kind_write_release_values() {
-  local out="$1" env_root="$2" values_dir="$3"
+  local out="$1" env_root="$2"
+  shift 2
+  local silos=("$@")
+  [[ ${#silos[@]} -gt 0 ]] || silos=(coelba)
   local server_env="$env_root/deploy/server/.env" web_env="$env_root/deploy/web/.env" no_env="$env_root/deploy/neutral-operator/.env"
-  local ciam_instance ciam_tenant value pair i file release service_auth_enabled audiences=()
+  local ciam_instance ciam_tenant value pair i silo service_auth_enabled audiences=()
   mkdir -p "$out"
 
   ciam_instance="$(env_get "$server_env" AzureAdCiam__Instance)"
@@ -76,10 +73,8 @@ kind_write_release_values() {
     fi
   } > "$out/kernel.yaml"
   # Every silo is a kernel with the same API registration.
-  for file in "$values_dir"/silo-*.yaml; do
-    [[ -e "$file" ]] || continue
-    release="$(basename "$file" .yaml)"
-    cp "$out/kernel.yaml" "$out/$release.yaml"
+  for silo in "${silos[@]}"; do
+    cp "$out/kernel.yaml" "$out/silo-$silo.yaml"
   done
 
   {
