@@ -45,18 +45,25 @@ Found and fixed by XD01-461 (so every step below starts from this PR or later):
    - For step 8 only: `OfflinePacks:LargePackWarningMegabytes` = `1` (any pack over 1 MB then counts as large).
 3. **Signing.**
    - Android: the debug keystore is created automatically.
-   - iOS device and **iOS simulator**: SecureStorage (which holds the offline database's key) needs a keychain access
-     group. Create an `Entitlements.plist` with `keychain-access-groups` = `$(AppIdentifierPrefix)com.geoassets.app` and
-     build with `-p:CodesignEntitlements=<that file> -p:CodesignKey="Apple Development: …" -p:CodesignProvision="<a
-     profile for com.geoassets.app>"`. With the entitlement and no profile the build stops with *Could not find any
-     available provisioning profiles* (observed); without the entitlement expect `MissingEntitlement` in the log and the
-     offline steps to fail. **Simulator without a profile** (XD01-403, observed): sign ad hoc with literal groups instead —
-     an `Entitlements.plist` whose `keychain-access-groups` are `<any 10 characters>.com.geoassets.app` and
-     `<the same>.com.microsoft.adalcache` (MSAL's token cache), built with `-p:CodesignEntitlements=<file>
-     -p:CodesignKey=-`. The build accepts it and embeds them in the executable's `__entitlements` section; the keychain
-     itself was not exercised (the app rendered nothing, see step 1).
-   - Mac Catalyst: the same, with a Mac Catalyst profile for `com.geoassets.app`. Ad-hoc builds launch but can't use
-     SecureStorage (observed), so steps 4–9 need the signed build.
+   - **iOS device**: build with a signing identity and a provisioning profile for `com.geoassets.app` only:
+     `dotnet build apps/GeoAssets.MAUI -f net10.0-ios -p:RuntimeIdentifier=ios-arm64 -p:CodesignKey="Apple Development: …"
+     -p:CodesignProvision="<the profile's name or UUID>"`. Since XD01-596 the project signs such a build with its own
+     `Platforms/iOS/Entitlements.Signed.plist`: the keychain access groups `$(AppIdentifierPrefix)com.geoassets.app`
+     (SecureStorage, which holds the offline database's key; the first group is the default one) and
+     `$(AppIdentifierPrefix)com.microsoft.adalcache` (MSAL's token cache), the team prefix filled in from the profile.
+     No entitlements file of your own is needed. The profile must allow those groups (a team profile's
+     `<team>.*` does). Without a profile a device build stops with *Could not find any available provisioning profiles*
+     (observed).
+   - **iOS simulator**: the default build (no profile) carries no entitlements, as before. The iOS 27 simulator can't
+     complete an MSAL sign-in whatever the entitlements (XD01-403, observed: it ignores the app's keychain groups), so
+     sign-in and SecureStorage are checked on a device. To build it with keychain groups anyway, pass your own literal
+     ones: an `Entitlements.plist` whose `keychain-access-groups` are `<any 10 characters>.com.geoassets.app` and
+     `<the same>.com.microsoft.adalcache`, built with `-p:CodesignEntitlements=<file> -p:CodesignKey=-` (an explicit
+     `CodesignEntitlements` always wins over the project's).
+   - **Mac Catalyst**: a build given `-p:CodesignProvision=<a Mac Catalyst profile for com.geoassets.app>` (and its
+     `CodesignKey`) gets `Platforms/MacCatalyst/Entitlements.Signed.plist`, the same groups. The default ad-hoc build
+     carries none: it launches but can't use SecureStorage (`MissingEntitlement`, observed), and with a keychain
+     entitlement an ad-hoc app is killed at launch (exit 137, observed), so steps 4–9 need the signed build.
 4. **Packs** on a computer, then on the device (Android: `adb push <file> /sdcard/Download/`; iOS simulator: drag the
    file onto the simulator → Files; iOS device: Files/AirDrop; Mac: any folder):
    - a **vector** pack with polygons and lines crossing tile seams, e.g. from the network import CLI:
