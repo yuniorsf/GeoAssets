@@ -22,7 +22,7 @@ internal static class ContractorUsLedgerRestApiExtensions
 {
     public static IEndpointRouteBuilder MapContractorUsLedgerApi(
         this IEndpointRouteBuilder routes,
-        string prefix = "/api/fieldservice/contractor-us-ledger")
+        string prefix = "/api/field-service/contractor-us-ledger")
     {
         MapReads(routes, prefix);
         MapCreate(routes, prefix);

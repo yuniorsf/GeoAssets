@@ -374,11 +374,11 @@ app.MapKernelIdentitySyncReadiness();
 // deliberate, minor exception to "every endpoint requires an authenticated caller by default".
 app.MapOpenApi().AllowAnonymous();
 
-// Contractor US ledger REST endpoints under /api/fieldservice/contractor-us-ledger (XD01-207) —
+// Contractor US ledger REST endpoints under /api/field-service/contractor-us-ledger (XD01-207) —
 // see ContractorUsLedgerRestApiExtensions for the full endpoint list.
 app.MapContractorUsLedgerApi();
 
-// SAP WeBUY clearing-package export under /api/fieldservice/erp/sap-webuy (XD01-255) — see
+// SAP WeBUY clearing-package export under /api/field-service/erp/sap-webuy (XD01-255) — see
 // SapWeBuyClearingPackageRestApiExtensions.
 app.MapSapWeBuyClearingPackageApi();
 
@@ -394,7 +394,7 @@ app.MapFieldWorkInspectionApi();
 // — see FieldWorkTransitionRestApiExtensions for the full endpoint list.
 app.MapFieldWorkTransitionApi();
 
-// Contractor governance portal endpoints under /api/fieldservice/contractor-governance-portal
+// Contractor governance portal endpoints under /api/field-service/contractor-governance-portal
 // (XD01-238) — see ContractorGovernancePortalRestApiExtensions for the full endpoint list.
 app.MapContractorGovernancePortalApi();
 
@@ -402,7 +402,7 @@ app.MapContractorGovernancePortalApi();
 // EvidenceVerificationRestApiExtensions for the full endpoint list.
 app.MapEvidenceVerificationApi();
 
-// SCADA/OMS breaker-trip ingest under /api/geoassets/topology/traverse (XD01-239) — see
+// SCADA/OMS breaker-trip ingest under /api/field-service/topology/traverse (XD01-239) — see
 // ScadaTopologyTraverseRestApiExtensions.
 app.MapScadaTopologyTraverseApi();
 
@@ -412,17 +412,17 @@ app.MapScadaTopologyTraverseApi();
 if (app.Configuration.GetValue("Modules:SapPm:Enabled", defaultValue: true))
     app.MapSapPmApi();
 
-// Totvs Protheus nightly-sync trigger under /api/fieldservice/erp/totvs/sync (XD01-253) — see
+// Totvs Protheus nightly-sync trigger under /api/field-service/erp/totvs/sync (XD01-253) — see
 // TotvsProtheusSyncApiExtensions for the full endpoint list.
 if (app.Configuration.GetValue("Modules:Totvs:Enabled", defaultValue: true))
     app.MapTotvsProtheusSyncApi();
 
-// Sienge nightly-sync trigger under /api/fieldservice/erp/sienge/sync (XD01-254) — see
+// Sienge nightly-sync trigger under /api/field-service/erp/sienge/sync (XD01-254) — see
 // SiengeSyncApiExtensions for the full endpoint list.
 if (app.Configuration.GetValue("Modules:Sienge:Enabled", defaultValue: true))
     app.MapSiengeSyncApi();
 
-// Day-to-day dynamic dispatch advisory preview under /api/geoassets/dispatch/advisory-plan
+// Day-to-day dynamic dispatch advisory preview under /api/field-service/dispatch/advisory-plan
 // (XD01-256) — see DynamicDispatchAdvisoryRestApiExtensions.
 app.MapDynamicDispatchAdvisoryApi();
 

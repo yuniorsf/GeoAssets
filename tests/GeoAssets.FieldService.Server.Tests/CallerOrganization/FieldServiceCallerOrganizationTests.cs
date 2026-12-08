@@ -31,7 +31,7 @@ namespace GeoAssets.FieldService.Server.Tests.CallerOrganization;
 [Trait("SubCategory", "ServiceOrder")]
 public sealed class FieldServiceCallerOrganizationTests : IClassFixture<FieldServiceCallerOrganizationTests.SharedHost>
 {
-    private const string LedgerRoute = "/api/fieldservice/contractor-us-ledger";
+    private const string LedgerRoute = "/api/field-service/contractor-us-ledger";
     private const string SyncRoute = "/api/field-service/sync/service-orders";
     private static readonly DateTime Seeded = new(2026, 11, 1, 0, 0, 0, DateTimeKind.Utc);
 

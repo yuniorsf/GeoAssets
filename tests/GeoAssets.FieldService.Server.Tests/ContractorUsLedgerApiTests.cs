@@ -139,11 +139,11 @@ public sealed class ContractorUsLedgerApiTests : IAsyncLifetime, IDisposable
     {
         using var client = CreateClient(TenantA);
 
-        var createResponse = await client.PostAsJsonAsync(new Uri("/api/fieldservice/contractor-us-ledger", UriKind.Relative), NewRequest());
+        var createResponse = await client.PostAsJsonAsync(new Uri("/api/field-service/contractor-us-ledger", UriKind.Relative), NewRequest());
         createResponse.StatusCode.Should().Be(HttpStatusCode.Created);
         var created = await createResponse.Content.ReadFromJsonAsync<ContractorUsLedgerEntryResponse>();
 
-        var getResponse = await client.GetAsync(new Uri($"/api/fieldservice/contractor-us-ledger/{created!.Id}", UriKind.Relative));
+        var getResponse = await client.GetAsync(new Uri($"/api/field-service/contractor-us-ledger/{created!.Id}", UriKind.Relative));
         getResponse.StatusCode.Should().Be(HttpStatusCode.OK);
         var fetched = await getResponse.Content.ReadFromJsonAsync<ContractorUsLedgerEntryResponse>();
 
@@ -157,11 +157,11 @@ public sealed class ContractorUsLedgerApiTests : IAsyncLifetime, IDisposable
     public async Task GetById_DifferentTenant_Returns404()
     {
         using var ownerClient = CreateClient(TenantA);
-        var created = await (await ownerClient.PostAsJsonAsync(new Uri("/api/fieldservice/contractor-us-ledger", UriKind.Relative), NewRequest()))
+        var created = await (await ownerClient.PostAsJsonAsync(new Uri("/api/field-service/contractor-us-ledger", UriKind.Relative), NewRequest()))
             .Content.ReadFromJsonAsync<ContractorUsLedgerEntryResponse>();
 
         using var attackerClient = CreateClient(TenantB);
-        var response = await attackerClient.GetAsync(new Uri($"/api/fieldservice/contractor-us-ledger/{created!.Id}", UriKind.Relative));
+        var response = await attackerClient.GetAsync(new Uri($"/api/field-service/contractor-us-ledger/{created!.Id}", UriKind.Relative));
 
         response.StatusCode.Should().Be(HttpStatusCode.NotFound, "a cross-tenant id must look identical to an unknown one");
     }
@@ -170,12 +170,12 @@ public sealed class ContractorUsLedgerApiTests : IAsyncLifetime, IDisposable
     public async Task List_OnlyReturnsCallersOwnTenant()
     {
         using var clientA = CreateClient(TenantA);
-        await clientA.PostAsJsonAsync(new Uri("/api/fieldservice/contractor-us-ledger", UriKind.Relative), NewRequest("US-A"));
+        await clientA.PostAsJsonAsync(new Uri("/api/field-service/contractor-us-ledger", UriKind.Relative), NewRequest("US-A"));
 
         using var clientB = CreateClient(TenantB);
-        await clientB.PostAsJsonAsync(new Uri("/api/fieldservice/contractor-us-ledger", UriKind.Relative), NewRequest("US-B"));
+        await clientB.PostAsJsonAsync(new Uri("/api/field-service/contractor-us-ledger", UriKind.Relative), NewRequest("US-B"));
 
-        var listResponse = await clientA.GetAsync(new Uri("/api/fieldservice/contractor-us-ledger", UriKind.Relative));
+        var listResponse = await clientA.GetAsync(new Uri("/api/field-service/contractor-us-ledger", UriKind.Relative));
         var entries = await listResponse.Content.ReadFromJsonAsync<List<ContractorUsLedgerEntryResponse>>();
 
         entries!.Should().ContainSingle(e => e.UsCode == "US-A");
@@ -186,17 +186,17 @@ public sealed class ContractorUsLedgerApiTests : IAsyncLifetime, IDisposable
     public async Task Update_DifferentTenant_Returns404AndDoesNotMutate()
     {
         using var ownerClient = CreateClient(TenantA);
-        var created = await (await ownerClient.PostAsJsonAsync(new Uri("/api/fieldservice/contractor-us-ledger", UriKind.Relative), NewRequest()))
+        var created = await (await ownerClient.PostAsJsonAsync(new Uri("/api/field-service/contractor-us-ledger", UriKind.Relative), NewRequest()))
             .Content.ReadFromJsonAsync<ContractorUsLedgerEntryResponse>();
 
         using var attackerClient = CreateClient(TenantB);
         var updateRequest = new UpdateContractorUsLedgerEntryRequest("order-1", "TAMPERED", "Tampered", 99, 99, []);
         var updateResponse = await attackerClient.PutAsJsonAsync(
-            new Uri($"/api/fieldservice/contractor-us-ledger/{created!.Id}", UriKind.Relative), updateRequest);
+            new Uri($"/api/field-service/contractor-us-ledger/{created!.Id}", UriKind.Relative), updateRequest);
 
         updateResponse.StatusCode.Should().Be(HttpStatusCode.NotFound);
 
-        var verify = await (await ownerClient.GetAsync(new Uri($"/api/fieldservice/contractor-us-ledger/{created.Id}", UriKind.Relative)))
+        var verify = await (await ownerClient.GetAsync(new Uri($"/api/field-service/contractor-us-ledger/{created.Id}", UriKind.Relative)))
             .Content.ReadFromJsonAsync<ContractorUsLedgerEntryResponse>();
         verify!.UsCode.Should().Be("US-001");
     }
@@ -205,14 +205,14 @@ public sealed class ContractorUsLedgerApiTests : IAsyncLifetime, IDisposable
     public async Task Delete_DifferentTenant_IsNoOpAndEntryStillExists()
     {
         using var ownerClient = CreateClient(TenantA);
-        var created = await (await ownerClient.PostAsJsonAsync(new Uri("/api/fieldservice/contractor-us-ledger", UriKind.Relative), NewRequest()))
+        var created = await (await ownerClient.PostAsJsonAsync(new Uri("/api/field-service/contractor-us-ledger", UriKind.Relative), NewRequest()))
             .Content.ReadFromJsonAsync<ContractorUsLedgerEntryResponse>();
 
         using var attackerClient = CreateClient(TenantB);
-        var deleteResponse = await attackerClient.DeleteAsync(new Uri($"/api/fieldservice/contractor-us-ledger/{created!.Id}", UriKind.Relative));
+        var deleteResponse = await attackerClient.DeleteAsync(new Uri($"/api/field-service/contractor-us-ledger/{created!.Id}", UriKind.Relative));
         deleteResponse.StatusCode.Should().Be(HttpStatusCode.NoContent);
 
-        var verify = await ownerClient.GetAsync(new Uri($"/api/fieldservice/contractor-us-ledger/{created.Id}", UriKind.Relative));
+        var verify = await ownerClient.GetAsync(new Uri($"/api/field-service/contractor-us-ledger/{created.Id}", UriKind.Relative));
         verify.StatusCode.Should().Be(HttpStatusCode.OK, "a different tenant's delete must be a no-op, not a real deletion");
     }
 
@@ -220,13 +220,13 @@ public sealed class ContractorUsLedgerApiTests : IAsyncLifetime, IDisposable
     public async Task EspelhoDeMedicao_ReturnsEntriesAndSummedTotalForThatMonth()
     {
         using var client = CreateClient(TenantA);
-        await client.PostAsJsonAsync(new Uri("/api/fieldservice/contractor-us-ledger", UriKind.Relative), NewRequest("US-JAN"));
+        await client.PostAsJsonAsync(new Uri("/api/field-service/contractor-us-ledger", UriKind.Relative), NewRequest("US-JAN"));
 
         // The endpoint stamps CreatedAt from the real TimeProvider.System at creation time, so
         // the statement month under test is "now", not a hardcoded calendar month.
         var now = TimeProvider.System.GetUtcNow();
         var response = await client.GetAsync(new Uri(
-            $"/api/fieldservice/contractor-us-ledger/espelho-medicao?year={now.Year}&month={now.Month}", UriKind.Relative));
+            $"/api/field-service/contractor-us-ledger/espelho-medicao?year={now.Year}&month={now.Month}", UriKind.Relative));
         response.StatusCode.Should().Be(HttpStatusCode.OK);
         var espelho = await response.Content.ReadFromJsonAsync<EspelhoDeMedicaoResponse>();
 
@@ -241,7 +241,7 @@ public sealed class ContractorUsLedgerApiTests : IAsyncLifetime, IDisposable
     {
         using var client = _server.CreateClient();
 
-        var response = await client.PostAsJsonAsync(new Uri("/api/fieldservice/contractor-us-ledger", UriKind.Relative), NewRequest());
+        var response = await client.PostAsJsonAsync(new Uri("/api/field-service/contractor-us-ledger", UriKind.Relative), NewRequest());
 
         response.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
     }
@@ -258,7 +258,7 @@ public sealed class ContractorUsLedgerApiTests : IAsyncLifetime, IDisposable
         using var client = CreateClient(TenantA);
 
         var response = await client.PostAsJsonAsync(
-            new Uri("/api/fieldservice/contractor-us-ledger/by-service-order/unknown-order/espelho-de-medicao-dossier", UriKind.Relative),
+            new Uri("/api/field-service/contractor-us-ledger/by-service-order/unknown-order/espelho-de-medicao-dossier", UriKind.Relative),
             new EspelhoDeMedicaoDossierRequest("test-tenant-secret"));
 
         response.StatusCode.Should().Be(HttpStatusCode.NotFound);

@@ -13,7 +13,7 @@ internal static class SiengeSyncApiExtensions
 {
     public static IEndpointRouteBuilder MapSiengeSyncApi(
         this IEndpointRouteBuilder routes,
-        string prefix = "/api/fieldservice/erp/sienge/sync")
+        string prefix = "/api/field-service/erp/sienge/sync")
     {
         routes.MapPost(prefix, async (
             SiengeNightlySyncOrchestrator orchestrator,

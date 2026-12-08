@@ -105,7 +105,7 @@ an infrastructure operation (Terraform + Helm), with zero source changes.
 5. **Smoke-test end-to-end** with a real request through the Gateway,
    carrying this tenant's `X-Tenant-Domain` header and a bearer token from
    their Entra CIAM tenant, against one of the mapped module endpoints
-   (e.g. `/api/fieldservice/contractor-us-ledger`).
+   (e.g. `/api/field-service/contractor-us-ledger`).
 
 ## What was verified, and how
 

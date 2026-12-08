@@ -47,8 +47,8 @@ public sealed class GeoCoreUnavailableEndpointTests : IAsyncLifetime, IDisposabl
 {
     private const string OrganizationClaimType = "org_id";
     private static readonly Guid Tenant = Guid.Parse("77777777-7777-7777-7777-777777777777");
-    private static readonly Uri ScadaUri = new("/api/geoassets/topology/traverse", UriKind.Relative);
-    private static readonly Uri AdvisoryUri = new("/api/geoassets/dispatch/advisory-plan", UriKind.Relative);
+    private static readonly Uri ScadaUri = new("/api/field-service/topology/traverse", UriKind.Relative);
+    private static readonly Uri AdvisoryUri = new("/api/field-service/dispatch/advisory-plan", UriKind.Relative);
 
     private readonly SqliteConnection _connection = new("Data Source=:memory:");
     private readonly FakeAssetTopologyQuery _assets = new();

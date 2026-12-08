@@ -226,13 +226,13 @@ public sealed class FieldServiceOrderOrganizationGateTests : IAsyncLifetime, IDi
     private static Task<HttpResponseMessage> PostAsync(HttpClient client, string route, string orderId) => route switch
     {
         "espelho-de-medicao-dossier" => client.PostAsJsonAsync(
-            new Uri($"/api/fieldservice/contractor-us-ledger/by-service-order/{orderId}/espelho-de-medicao-dossier", UriKind.Relative),
+            new Uri($"/api/field-service/contractor-us-ledger/by-service-order/{orderId}/espelho-de-medicao-dossier", UriKind.Relative),
             new EspelhoDeMedicaoDossierRequest(Secret)),
         "sap-webuy clearing-package" => client.PostAsJsonAsync(
-            new Uri($"/api/fieldservice/erp/sap-webuy/by-service-order/{orderId}/clearing-package", UriKind.Relative),
+            new Uri($"/api/field-service/erp/sap-webuy/by-service-order/{orderId}/clearing-package", UriKind.Relative),
             new SapWeBuyExportClearingPackageApiRequest(Secret, "PO-1", "OA-1", "https://evidence.example/")),
         "push-measurement-sheet" => client.PostAsJsonAsync(
-            new Uri($"/api/fieldservice/contractor-governance-portal/by-service-order/{orderId}/push-measurement-sheet", UriKind.Relative),
+            new Uri($"/api/field-service/contractor-governance-portal/by-service-order/{orderId}/push-measurement-sheet", UriKind.Relative),
             new PushMeasurementSheetRequest("contract-1", Secret)),
         _ => throw new ArgumentOutOfRangeException(nameof(route), route, "Unknown route."),
     };

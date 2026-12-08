@@ -11,7 +11,7 @@ internal static class ScadaTopologyTraverseRestApiExtensions
 {
     public static IEndpointRouteBuilder MapScadaTopologyTraverseApi(
         this IEndpointRouteBuilder routes,
-        string route = "/api/geoassets/topology/traverse")
+        string route = "/api/field-service/topology/traverse")
     {
         routes.MapPost(route, async (
             ScadaTopologyTraverseRequest request,
