@@ -14,6 +14,8 @@
   "nav.theme.system": "System",
   "nav.theme.dark": "Dark",
   "nav.settings": "Settings",
+  "nav.openMenu": "Open navigation",
+  "nav.closeMenu": "Close navigation",
   "nav.comingSoon": "Coming soon",
   "nav.role": "Role",
 

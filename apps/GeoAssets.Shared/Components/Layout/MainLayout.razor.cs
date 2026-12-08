@@ -5,14 +5,21 @@ using GeoAssets.Identity.Authorization.Repositories;
 using GeoAssets.Identity.Authorization.Services;
 using GeoAssets.Shared.Services;
 using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
 namespace GeoAssets.Shared.Components.Layout;
 
-public partial class MainLayout
+public partial class MainLayout : IDisposable
 {
+    /// <summary>The sidebar's element id, which the top bar's drawer toggle controls (XD01-598).</summary>
+    public const string SidebarId = "geoassets-sidebar";
+
     [Inject] private ILogger<MainLayout> Logger { get; set; } = null!;
+
+    // Below the phone breakpoint the sidebar is an off-canvas drawer (XD01-598); above it this flag changes nothing.
+    private bool _navigationOpen;
 
     private string _userDisplayName = string.Empty;
     private string? _organizationName;
@@ -39,6 +46,8 @@ public partial class MainLayout
 
     protected override async Task OnInitializedAsync()
     {
+        Nav.LocationChanged += OnLocationChanged;
+
         // Force-resolve — Scoped services aren't auto-constructed; this is what actually makes
         // it start listening to IProviderPool.EntryAdded and rendering newly-connected
         // providers onto the map (XD01-83), replacing the old @ref-based boot-flow wiring.
@@ -180,4 +189,30 @@ public partial class MainLayout
     }
 
     private void SignOut() => AuthNav.NavigateToLogout();
+
+    // ─── Phone drawer (XD01-598) ──────────────────────────────────────────
+
+    private void ToggleNavigation() => _navigationOpen = !_navigationOpen;
+
+    private void CloseNavigation() => _navigationOpen = false;
+
+    // A page reached from the drawer gets the screen: navigating closes it.
+    private void OnLocationChanged(object? sender, LocationChangedEventArgs e)
+    {
+        if (!_navigationOpen) return;
+        _navigationOpen = false;
+        _ = InvokeAsync(StateHasChanged);
+    }
+
+    public void Dispose()
+    {
+        Dispose(disposing: true);
+        GC.SuppressFinalize(this);
+    }
+
+    protected virtual void Dispose(bool disposing)
+    {
+        if (disposing)
+            Nav.LocationChanged -= OnLocationChanged;
+    }
 }

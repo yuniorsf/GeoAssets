@@ -46,7 +46,7 @@ namespace GeoAssets.MAUI.Tests;
 /// device (MSAL sign-in, the app data folder, the identity backend's network calls); the layout-specific registrations
 /// come from the app's own <c>AddMauiMainLayoutServices</c>, which <c>MauiProgram</c> is checked to call.
 /// </summary>
-public sealed class MainLayoutCompositionTests : IDisposable
+public sealed partial class MainLayoutCompositionTests : IDisposable
 {
     private const string GatewayBaseUrl = "http://localhost:5070";
 

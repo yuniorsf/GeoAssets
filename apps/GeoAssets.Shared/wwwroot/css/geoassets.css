@@ -2001,11 +2001,60 @@ textarea.form-control { resize: vertical; min-height: 70px; }
 
 /* ─── Responsive ─────────────────────────────────────────────────────────── */
 
+/* The phone drawer's controls (XD01-598) exist only below the phone breakpoint. */
+.topbar-nav-toggle,
+.sidebar-close,
+.sidebar-backdrop { display: none; }
+
 @media (max-width: 640px) {
-    .sidebar { width: 100%; min-width: 0; }
-    .geoassets-app { flex-direction: column; }
-    .map-area { min-height: 50vh; }
+    /* The sidebar is an off-canvas drawer opened from the top bar (Bootstrap's offcanvas look and .offcanvas-backdrop);
+       closed, the content column has the whole screen. */
+    .sidebar {
+        position: fixed;
+        top: 0;
+        bottom: 0;
+        left: 0;
+        z-index: 1045;
+        width: min(var(--sidebar-width), 85vw);
+        min-width: 0;
+        box-shadow: var(--bs-box-shadow-lg);
+        transform: translateX(-100%);
+        visibility: hidden;
+        transition: transform .3s ease-in-out, visibility 0s linear .3s;
+    }
+    .sidebar.sidebar-open {
+        transform: none;
+        visibility: visible;
+        transition: transform .3s ease-in-out;
+    }
+    .sidebar-backdrop { display: block; }
+    .sidebar-close { display: block; margin-left: auto; }
+
+    .topbar { justify-content: space-between; padding: 0 8px; }
+    .topbar-nav-toggle {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+        width: 36px;
+        height: 36px;
+        border-radius: 6px;
+        font-size: 1.2rem;
+        color: var(--text-primary);
+    }
+    .topbar-nav-toggle:hover { background: var(--surface-tint); }
+    .topbar-cluster { gap: 6px; min-width: 0; }
+    .topbar .vr,
+    .topbar-org,
+    .topbar-username { display: none; }
+    .topbar-status { min-width: 0; overflow: hidden; }
+
     .properties-panel { position: fixed; right: 0; left: 0; bottom: 0; top: auto; width: auto; border-radius: 12px 12px 0 0; max-height: 60vh; }
+}
+
+@media (max-width: 640px) and (prefers-reduced-motion: reduce) {
+    .sidebar,
+    .sidebar.sidebar-open { transition: none; }
 }
 
 /* ── Language switcher ────────────────────────────────────────────────────── */

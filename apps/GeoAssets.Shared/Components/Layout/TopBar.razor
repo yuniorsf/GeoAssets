@@ -7,6 +7,12 @@
 @inject GeoAssets.Shared.Services.LayerLegend.LayerScopeWorkspace LayerScopes
 
 <header class="topbar">
+    <button type="button" class="btn-icon topbar-nav-toggle"
+            aria-controls="@MainLayout.SidebarId"
+            aria-expanded="@(NavigationOpen ? "true" : "false")"
+            title="@(NavigationOpen ? L["nav.closeMenu"] : L["nav.openMenu"])"
+            @onclick="OnToggleNavigation">☰</button>
+
     <div class="topbar-cluster">
 
         <div class="btn-group topbar-theme-toggle" role="group" aria-label="@L["nav.theme"]">
