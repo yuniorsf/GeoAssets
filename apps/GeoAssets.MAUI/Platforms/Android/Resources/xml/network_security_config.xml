@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Cleartext HTTP is refused everywhere (Android's default) except to the device's own loopback: a local stack reached
+     through `adb reverse tcp:8090 tcp:8090` (docs/runbooks/maui-device-verification.md). Loopback traffic never leaves
+     the device, and nothing listens there in the field, so this opens nothing to the network. -->
+<network-security-config>
+  <base-config cleartextTrafficPermitted="false" />
+  <domain-config cleartextTrafficPermitted="true">
+    <domain includeSubdomains="false">localhost</domain>
+    <domain includeSubdomains="false">127.0.0.1</domain>
+  </domain-config>
+</network-security-config>

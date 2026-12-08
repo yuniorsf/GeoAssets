@@ -2,32 +2,20 @@
 <!-- .NET MAUI auto-generates a base manifest (package name, versionCode/Name, application
      label/icon, <uses-sdk>) from GeoAssets.MAUI.csproj's ApplicationId/ApplicationDisplayVersion
      etc. when this file is absent, and still injects those same values onto whatever manifest is
-     provided here — so only the delta this app actually needs belongs in this file (XD01-52):
-     the redirect-URI intent-filter MSAL.NET's Android flow needs to route the system-browser
-     sign-in callback back into the app via com.microsoft.identity.client.BrowserTabActivity
-     (a class provided by the Microsoft.Identity.Client Android binding itself — not authored
-     here, only declared).
+     provided here — so only the delta this app actually needs belongs in this file (XD01-52).
 
-     The scheme is "msauth." + ApplicationId (XD01-573): MauiMsalSettings gives MSAL.NET the redirect URI
-     msauth.com.geoassets.app://auth explicitly, the same as on iOS and Mac Catalyst, instead of MSAL's
-     Android default msal{ClientId}://auth — so no client id is baked into this file, and the CIAM
-     registration lists one URI for every mobile platform. Change it with ApplicationId. -->
+     The sign-in redirect's activity is not declared here: MSAL.NET's BrowserTabActivity has a generated Java name,
+     so this file named a class that doesn't exist (com.microsoft.identity.client.BrowserTabActivity is the native
+     Java MSAL's) and the redirect crashed the app (XD01-621). MsalRedirectActivity declares it, with its
+     msauth.com.geoassets.app://auth intent filter (XD01-573), through attributes. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
   <uses-permission android:name="android.permission.INTERNET" />
   <!-- Field-work photo evidence capture (XD01-244): camera for MediaPicker.CapturePhotoAsync,
        fine location for the GNSS accuracy/mock-provider interlock. -->
   <uses-permission android:name="android.permission.CAMERA" />
   <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
-  <application>
-    <activity
-        android:name="com.microsoft.identity.client.BrowserTabActivity"
-        android:exported="true">
-      <intent-filter>
-        <action android:name="android.intent.action.VIEW" />
-        <category android:name="android.intent.category.DEFAULT" />
-        <category android:name="android.intent.category.BROWSABLE" />
-        <data android:scheme="msauth.com.geoassets.app" android:host="auth" />
-      </intent-filter>
-    </activity>
-  </application>
+  <!-- ConnectivitySyncTrigger reads Connectivity.Current when the app starts; MAUI refuses that without this
+       permission (PermissionException, so the app crashed at launch before XD01-621). -->
+  <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+  <application android:networkSecurityConfig="@xml/network_security_config" />
 </manifest>

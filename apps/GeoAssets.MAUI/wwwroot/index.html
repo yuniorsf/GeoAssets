@@ -62,13 +62,10 @@
     <!-- GeoAssets interop -->
     <script src="_content/GeoAssets.Shared/js/geoassets.js"></script>
 
-    <!-- Blazor MAUI runtime -->
+    <!-- Blazor MAUI runtime. BlazorWebView starts it on every platform once its native bridge (window.external) is in
+         place; this page starting it itself ran before that bridge on Android, failed, and left the page blank
+         (XD01-621). -->
     <script src="_framework/blazor.webview.js" autostart="false"></script>
-    <script>
-        Blazor.start({
-            webView: { contentRoot: '/' }
-        });
-    </script>
 </body>
 
 </html>
