@@ -2050,6 +2050,39 @@ textarea.form-control { resize: vertical; min-height: 70px; }
     .topbar-status { min-width: 0; overflow: hidden; }
 
     .properties-panel { position: fixed; right: 0; left: 0; bottom: 0; top: auto; width: auto; border-radius: 12px 12px 0 0; max-height: 60vh; }
+
+    /* The map toolbars span the map and wrap their buttons instead of running past its edges (XD01-620).
+       They wrap rather than scroll so the draw toolbar's type dropdown is not clipped. */
+    .draw-toolbar,
+    .selection-toolbar {
+        left: 8px;
+        right: 8px;
+        transform: none;
+        max-width: none;
+    }
+    .draw-toolbar { flex-wrap: wrap; align-items: center; justify-content: center; }
+    .draw-btn,
+    .draw-type-trigger { white-space: nowrap; }
+    .selection-toolbar .btn-group { flex-wrap: wrap; justify-content: center; }
+
+    /* The provider-connection dialog fills the visible screen (dvh, so a browser's toolbars never hide the footer);
+       the plugin list sits above the form and only the body scrolls. */
+    .pcd-overlay { padding: 8px; }
+    .pcd-modal { width: 100%; max-height: calc(100dvh - 16px); }
+    .pcd-header { padding: 14px 16px 12px; }
+    .pcd-tabs { padding: 8px 16px 0; }
+    .pcd-body { flex-direction: column; min-height: 0; overflow-y: auto; }
+    .pcd-plugin-list {
+        width: auto;
+        min-width: 0;
+        max-height: 35dvh;
+        flex-shrink: 0;
+        border-right: none;
+        border-bottom: 1px solid var(--panel-border);
+    }
+    .pcd-config { flex: none; padding: 16px; overflow-y: visible; }
+    .pcd-body--project { padding: 16px; }
+    .pcd-footer { flex-wrap: wrap; padding: 12px 16px; }
 }
 
 @media (max-width: 640px) and (prefers-reduced-motion: reduce) {
