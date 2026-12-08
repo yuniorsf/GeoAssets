@@ -49,6 +49,25 @@ restart `unless-stopped` and have a compose healthcheck on `GET /healthz` (over 
 curl); the IP-billing host starts once the kernel is healthy, the gateway once the kernel is healthy and the IP-billing
 host has started. The containers run as the image's unprivileged `app` user (uid 1654).
 
+### Init process (XD01-623)
+
+Every .NET host here, in `deploy/neutral-operator` and `deploy/distributor-silo`, and in the test stack, runs with
+`init: true`: Docker's `tini` is PID 1 and the host its child. **Don't remove it.** The images start
+`dotnet <App>.dll` directly. Running as PID 1 itself, a host that crashes (an unhandled exception in `Main`, for example
+no database yet) never exits: Linux doesn't apply a signal's default action to PID 1, so .NET's abort doesn't end the
+process, and the main thread spins at 100 % CPU. Docker restarts a container only when its process exits, never because
+it is unhealthy, so the host stayed down until someone restarted it by hand.
+
+This happened on 2026-12-07. After a Docker Desktop restart, the restart policies started every container at once. The
+COELBA silo was up 2 s before its emulated Postgres accepted connections, crashed on its first query, and hung for about
+15 hours: 2,257 failed health checks, 0 restarts. Compose's `depends_on` didn't help, because it orders only
+`docker compose up`, not the restarts Docker does itself. With `tini`, the same crash exits with code 134, and
+`restart: unless-stopped` starts the host again until its database is up.
+
+Check with `docker top <container>`: the first process is `/sbin/docker-init -- dotnet …`. The Helm charts don't need it,
+because their `livenessProbe` restarts a hung container. A host that waits for its database instead of crashing is
+XD01-624.
+
 The PostgreSQL hosts' images (the kernel, `GeoAssets.IpBilling.Server`, `GeoAssets.NeutralOperator.Server`,
 `GeoAssets.FieldService.Server`) set
 `PGGSSENCMODE=disable` (XD01-469): GeoAssets never reaches PostgreSQL over Kerberos and the images ship no

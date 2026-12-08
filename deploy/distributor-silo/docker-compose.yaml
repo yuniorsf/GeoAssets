@@ -88,6 +88,8 @@ services:
     image: ${SILO_IMAGE:-geoassets-server-silo:local}
     # Back after a Docker Desktop or host restart, like any long-lived silo; `docker compose stop`/`down` still stops it.
     restart: unless-stopped
+    # XD01-623: tini as PID 1, so a crash exits and the restart policy recovers it (deploy/server/README.md "Init process").
+    init: true
     # The same Key Vault-backed vendor credentials as deploy/server (NEW_RELIC_LICENSE_KEY, …), when present.
     env_file:
       - path: ../otel/.env

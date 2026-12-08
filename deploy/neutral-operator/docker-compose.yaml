@@ -30,6 +30,10 @@ services:
 
   neutral-operator:
     container_name: geoasset-neutral-operator
+    # Back after a Docker Desktop or host restart, like the kernel stack; `docker compose stop`/`down` still stops it.
+    restart: unless-stopped
+    # XD01-623: tini as PID 1, so a crash exits and the restart policy recovers it (deploy/server/README.md "Init process").
+    init: true
     build:
       context: ../..
       dockerfile: apps/GeoAssets.NeutralOperator.Server/Dockerfile

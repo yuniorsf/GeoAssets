@@ -134,6 +134,11 @@ In the shared layout a silo has no `depends_on` on Postgres (that service belong
 deploy/server first. In the own layout it waits for its own `silo-postgres` to be healthy, and still needs deploy/server's
 network.
 
+That wait applies only to `$SILO up`. After a Docker Desktop or host restart, the restart policy starts the silo and its
+Postgres at the same time. The silo runs with `init: true` (XD01-623), so if it starts before its database accepts
+connections, the crash exits and the restart policy tries again until the database is up. Without it, the silo hung at
+100 % CPU and never came back (deploy/server/README.md, "Init process").
+
 ## Own Postgres (XD01-552)
 
 In production a company silo gets a Postgres server of its own, with point-in-time restore. Locally the same is one more
