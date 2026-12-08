@@ -1,4 +1,0 @@
-# Copy to terraform.tfvars (git-ignored) and replace every placeholder.
-name_prefix   = "<2-6 lowercase letters/digits>"
-registry_name = "<globally unique, 5-50 lowercase letters/digits>"
-owner         = "<team alias>"

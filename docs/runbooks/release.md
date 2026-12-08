@@ -33,7 +33,7 @@ git push origin v1.4.0
 |---|---|---|---|---|
 | `prepare` | `ubuntu-latest` | — | `contents: read` | Refuses a tag that is not `v` + `[0-9A-Za-z._-]` (≤ 128 characters, a valid image tag) or whose commit is not on `develop`'s history; outputs the tag, the commit SHA and its date. |
 | `build` (matrix of 6) | `ubuntu-latest` | `registry` | `contents: read`, `id-token: write` | Signs in to Azure through OIDC, `az acr login`, builds with BuildKit for `IMAGE_PLATFORMS` (`linux/amd64`: AKS's pools are amd64), no cache, base images pulled again, provenance (`mode=max`) and SBOM attestations, OCI labels (version = tag, revision = commit), pushes `<ACR>/geoassets/<name>:<tag>` and `:<commit SHA>`, uploads the digest as an artifact (`digest-<name>`, kept 90 days). |
-| `staging` | `DEPLOY_RUNS_ON` (default `ubuntu-latest`) | `staging` | `contents: read`, `id-token: write` | Checks out the tag, downloads the digests, then [`.github/actions/helm-release`](../../.github/actions/helm-release/action.yml): OIDC sign-in, Helm/kubectl/kubelogin (pinned versions), `az aks get-credentials` + `kubelogin convert-kubeconfig -l azurecli` (the cluster has no local accounts), writes `HELM_VALUES_<RELEASE>` to files outside the checkout, [`deploy/helm/release.sh`](../../deploy/helm/release.sh) with the digests, [`deploy/helm/smoke.sh`](../../deploy/helm/smoke.sh), and the releases into the job summary. |
+| `staging` | `DEPLOY_RUNS_ON` (default `ubuntu-latest`) | `staging` | `contents: read`, `id-token: write` | Checks out the tag, downloads the digests, writes any non-committed `HELM_VALUES_<RELEASE>` overlays to a temp dir, then runs [`.github/actions/pulumi-run`](../../.github/actions/pulumi-run/action.yml) against [`deploy/pulumi/src/GeoAssets.Deploy.Workloads`](../../deploy/pulumi/src/GeoAssets.Deploy.Workloads/WorkloadsStack.cs) (OIDC sign-in, AKS `kubelogin`, Azure Blob + Key Vault KMS backend, `SecretProviderClass` CRDs + ordered `Helm.V3.Release` by digest), followed by [`deploy/helm/smoke.sh`](../../deploy/helm/smoke.sh). |
 | `production` | as staging | `production` (required reviewer) | as staging | `needs: staging`: the same steps with the production environment's variables and the **same digests**. |
 
 - **Pinned actions**: every third-party action by commit SHA (the version in a comment). Top-level `permissions: {}`;
@@ -45,15 +45,14 @@ git push origin v1.4.0
   `gateway`, `web`, `neutral-operator`, `fieldservice` (XD01-617), `migrations` ([XD01-554](../../deploy/migrations/README.md)). Multi-arch: set
   `IMAGE_PLATFORMS: linux/amd64,linux/arm64` (every Dockerfile builds for BuildKit's `TARGETARCH`) and add
   `docker/setup-qemu-action`; not needed while every cluster pool is amd64.
-- **Deploy**: [`deploy/helm/release.sh`](../../deploy/helm/release.sh) installs the releases of
-  `deploy/helm/environments/<env>/` in order — `kernel`, every `silo-<company>` (the kernel chart on top of
-  `geoassets-kernel/values-silo-<company>.yaml`), `gateway`, `web`, `neutral-operator`, `field-service` — each
-  `helm upgrade --install --wait --timeout 30m --history-max 10 --description "<tag> (<commit>, run <id>)"`, with
-  `image.digest` and `migrations.image.digest` set. Each release's pre-install/pre-upgrade migration Jobs run first, one
-  at a time, and must finish before anything else of the release changes ([XD01-554](../../deploy/helm/README.md#database-migrations-xd01-554));
-  `--timeout` applies to each Job and then to the rollout. The first failing release stops the run, printing its pods,
-  Jobs and failed Jobs' logs. **Silos come from the values files**, never from the workflow: a file
-  `silo-<company>.yaml` is a release.
+- **Deploy**: [`deploy/pulumi/src/GeoAssets.Deploy.Workloads`](../../deploy/pulumi/src/GeoAssets.Deploy.Workloads/WorkloadsStack.cs)
+  reconciles the `geoassets` namespace (`restricted` PSS), the Azure Key Vault CSI `SecretProviderClass` CRDs (wired via
+  `StackReference` from `infra-env`), and installs the Helm releases in deterministic order — `kernel`, every
+  `silo-<company>` (the kernel chart on top of `geoassets-kernel/values-silo-<company>.yaml`), `neutral-operator`,
+  `field-service`, `gateway`, `web` — via `Helm.V3.Release` (`WaitForJobs = true`, `Atomic = false`, `Timeout = 1800`,
+  `MaxHistory = 10`) with `image.digest` and `migrations.image.digest` pinned. Each release's pre-install/pre-upgrade
+  migration Jobs run first, one at a time, and must finish before anything else of the release changes
+  ([XD01-554](../../deploy/helm/README.md#database-migrations-xd01-554)).
 - **Values**: committed, per environment, in `deploy/helm/environments/{staging,production}/<release>.yaml` (node pools,
   subscriptions, internal load balancer addresses, the Key Vault `SecretProviderClass` names, network policies);
   everything that names a tenant, an identity or a host — CIAM ids, workload identity client ids, organization ids, host

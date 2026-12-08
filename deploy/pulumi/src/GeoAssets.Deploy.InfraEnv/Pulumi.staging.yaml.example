@@ -1,0 +1,60 @@
+# Copy to Pulumi.staging.yaml (git-ignored) and fill in subscription-specific IDs, CIDRs and hostnames.
+# Pass 1: tlsCertificatesImported = false -> import app-tls / api-tls certs into tlsKeyVaultName -> Pass 2: true.
+config:
+  azure-native:location: brazilsouth
+  geoassets-infra-env:environment: staging
+  geoassets-infra-env:namePrefix: geoassets
+  geoassets-infra-env:location: brazilsouth
+  geoassets-infra-env:owner: platform-team
+  geoassets-infra-env:addressSpace: 10.41.0.0/16
+  geoassets-infra-env:kubernetesVersion: "1.32"
+  geoassets-infra-env:aksSkuTier: Free
+  geoassets-infra-env:sharedStackRef: organization/geoassets-infra-shared/shared
+  geoassets-infra-env:tlsCertificatesImported: "false"
+  geoassets-infra-env:appHostName: app.staging.example.com
+  geoassets-infra-env:apiHostName: api.staging.example.com
+  geoassets-infra-env:logRetentionDays: "30"
+  geoassets-infra-env:logDailyQuotaGb: "1"
+  geoassets-infra-env:systemPool:
+    vmSize: Standard_D2s_v5
+    minCount: 1
+    maxCount: 2
+  geoassets-infra-env:sharedPool:
+    vmSize: Standard_D4s_v5
+    minCount: 1
+    maxCount: 3
+  geoassets-infra-env:sharedPostgres:
+    skuName: Standard_B2s
+    skuTier: Burstable
+    storageSizeGb: 64
+    highAvailability: false
+    administratorPasswordVersion: 1
+    maxPoolSize: 30
+  geoassets-infra-env:appGatewayCapacity:
+    min: 0
+    max: 2
+  geoassets-infra-env:apiServerAuthorizedIpRanges:
+    - 203.0.113.10/32
+  geoassets-infra-env:aksAdminGroupObjectIds:
+    - 00000000-0000-0000-0000-000000000000
+  geoassets-infra-env:deployerIpRanges:
+    - 203.0.113.10/32
+  geoassets-infra-env:keyVaultOfficerObjectIds:
+    - 00000000-0000-0000-0000-000000000000
+  geoassets-infra-env:serviceBusExtraIpRanges: []
+  geoassets-infra-env:alertEmailAddresses:
+    - ops@example.com
+  geoassets-infra-env:silos:
+    - name: coelba
+      tenantDomain: coelba.staging.example.com
+      nodePool:
+        vmSize: Standard_D4s_v5
+        minCount: 1
+        maxCount: 2
+      postgres:
+        skuName: Standard_D2ds_v5
+        skuTier: GeneralPurpose
+        storageSizeGb: 64
+        highAvailability: false
+        administratorPasswordVersion: 1
+        maxPoolSize: 30

@@ -101,13 +101,31 @@ for name in server gateway web neutral-operator fieldservice migrations; do
   printf 'sha256:%064d\n' 0 > "$placeholders/digests/$name"
 done
 for environment in staging production; do
-  printf '== environment %s (release.sh --dry-run)\n' "$environment"
-  if ! "$helm_dir/release.sh" --dry-run --values-dir "$helm_dir/environments/$environment" \
-      --extra-values-dir "$placeholders/values" --registry registry.invalid --tag check --digests-dir "$placeholders/digests" \
-      2>/dev/null | kubeconform -strict -summary -kubernetes-version "$kubernetes_version" -; then
-    echo "FAIL: release.sh --dry-run | kubeconform (environment $environment)" >&2
+  printf '== environment %s (helm template | kubeconform)\n' "$environment"
+  env_dir="$helm_dir/environments/$environment"
+  {
+    for release in kernel silo-coelba gateway web neutral-operator field-service; do
+      [[ -f "$env_dir/$release.yaml" ]] || continue
+      case "$release" in
+        kernel|silo-*) chart=geoassets-kernel; image=server; has_mig=true ;;
+        neutral-operator) chart=geoassets-neutral-operator; image=neutral-operator; has_mig=true ;;
+        field-service) chart=geoassets-fieldservice; image=fieldservice; has_mig=true ;;
+        *) chart="geoassets-$release"; image="$release"; has_mig=false ;;
+      esac
+      vals=()
+      [[ "$release" != silo-* ]] || vals+=(-f "$helm_dir/geoassets-kernel/values-$release.yaml")
+      vals+=(-f "$env_dir/$release.yaml")
+      [[ ! -f "$placeholders/values/$release.yaml" ]] || vals+=(-f "$placeholders/values/$release.yaml")
+      sets=(--set-string "image.repository=registry.invalid/geoassets/$image" --set-string "image.tag=check" --set-string "image.digest=$(cat "$placeholders/digests/$image")")
+      if [[ "$has_mig" == true ]]; then
+        sets+=(--set-string "migrations.image.repository=registry.invalid/geoassets/migrations" --set-string "migrations.image.tag=check" --set-string "migrations.image.digest=$(cat "$placeholders/digests/migrations")")
+      fi
+      helm template "$release" "$helm_dir/$chart" -n geoassets "${vals[@]}" "${sets[@]}"
+    done
+  } | kubeconform -strict -summary -kubernetes-version "$kubernetes_version" - || {
+    echo "FAIL: helm template | kubeconform (environment $environment)" >&2
     failed=1
-  fi
+  }
 done
 
 # Values the charts must refuse (the render fails with the message given).

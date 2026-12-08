@@ -1,0 +1,9 @@
+# Real stack config files hold subscription/principal IDs and hostnames; commit only *.example (plus Pulumi.kind.yaml).
+Pulumi.shared.yaml
+Pulumi.staging.yaml
+Pulumi.production.yaml
+
+bin/
+obj/
+.pulumi/
+*.user

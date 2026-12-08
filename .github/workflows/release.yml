@@ -1,32 +1,12 @@
-# XD01-557: the pilot's release (epic XD01-550). A tag v* builds every image once, pushes it to the shared Azure Container
-# Registry under the tag and the commit SHA, then deploys those digests with Helm — staging automatically, production
-# after the `production` environment's required reviewer approves (promoted by digest, never rebuilt). One tag releases
-# the shared tier and every silo. Runbook: docs/runbooks/release.md.
-#
-# GitHub Actions does not run on this repository yet (a known account issue): this workflow is written and checked with
-# actionlint, not run. Until it runs, scripts/release-local.sh rehearses the same steps against deploy/helm/kind.
-#
-# No secret is stored: every job that touches Azure signs in through OIDC federation, one identity per GitHub
-# environment (federated credential subject repo:<owner>/<repo>:environment:<name>). Setup, done at go-live
-# (docs/runbooks/release.md "Go-live setup"):
-#   repository variables   ACR_NAME (the registry, <name>.azurecr.io); DEPLOY_RUNS_ON (optional: the deploy jobs' runner
-#                          as JSON, e.g. '["self-hosted","geoassets-deploy"]' — the AKS API server admits only
-#                          api_server_authorized_ip_ranges; default "ubuntu-latest")
-#   environment registry   AZURE_CLIENT_ID, AZURE_TENANT_ID, AZURE_SUBSCRIPTION_ID (an identity with AcrPush only)
-#   environments staging, production
-#                          AZURE_CLIENT_ID, AZURE_TENANT_ID, AZURE_SUBSCRIPTION_ID, AKS_RESOURCE_GROUP, AKS_CLUSTER_NAME,
-#                          GATEWAY_URL (https://<api host>), WEB_URL (optional), and one HELM_VALUES_<RELEASE> per values
-#                          file of deploy/helm/environments/<env> (KERNEL, SILO_COELBA, GATEWAY, WEB, NEUTRAL_OPERATOR,
-#                          FIELD_SERVICE):
-#                          the YAML that is not committed (ids, host names). production: a required reviewer.
+# Release workflow (Pulumi Workloads): a tag v* builds every image once (6 images including fieldservice, XD01-617),
+# pushes them to the shared Azure Container Registry under the tag and commit SHA, then runs `pulumi up` on
+# deploy/pulumi/src/GeoAssets.Deploy.Workloads by immutable digest — staging automatically, production after approval.
 name: Release
 
 on:
   push:
     tags: ['v*']
 
-# One release at a time, end to end: a tag waits while another is building, deploying or awaiting its production
-# approval (reject that deployment to let the next one through). A newer waiting tag replaces an older waiting one.
 concurrency:
   group: release
   cancel-in-progress: false
@@ -34,12 +14,10 @@ concurrency:
 permissions: {}
 
 env:
-  # AKS's node pools are amd64 (Standard_D*s_v5): one platform. A list (linux/amd64,linux/arm64) builds multi-arch images;
-  # every Dockerfile builds for BuildKit's TARGETARCH.
   IMAGE_PLATFORMS: linux/amd64
-  HELM_VERSION: v4.3.1
   KUBECTL_VERSION: v1.36.1
   KUBELOGIN_VERSION: v0.2.22
+  PULUMI_VERSION: 3.160.0
 
 jobs:
   prepare:
@@ -63,13 +41,11 @@ jobs:
         env:
           TAG: ${{ github.ref_name }}
         run: |
-          # An image tag (at most 128 characters) that is also a Helm --set-string value.
           if [[ ! "$TAG" =~ ^v[0-9A-Za-z][0-9A-Za-z._-]{0,126}$ ]]; then
             echo "::error::'$TAG' is not a release tag: v, then letters, digits, '.', '_' or '-'"
             exit 1
           fi
           commit="$(git rev-parse HEAD)"
-          # Releases come from the integration branch's history only.
           if ! git merge-base --is-ancestor "$commit" origin/develop; then
             echo "::error::$TAG ($commit) is not on develop's history"
             exit 1
@@ -105,7 +81,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Check the environment's variables
+      - name: Check registry variables
         env:
           ACR_NAME: ${{ vars.ACR_NAME }}
           AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
@@ -117,7 +93,7 @@ jobs:
             [[ -n "${!name}" ]] || missing+=("$name")
           done
           if [[ ${#missing[@]} -gt 0 ]]; then
-            echo "::error::Variables missing for the registry environment: ${missing[*]} (docs/runbooks/release.md \"Go-live setup\")"
+            echo "::error::Variables missing for the registry environment: ${missing[*]}"
             exit 1
           fi
 
@@ -143,7 +119,6 @@ jobs:
           file: ${{ matrix.image.dockerfile }}
           platforms: ${{ env.IMAGE_PLATFORMS }}
           push: true
-          # No build cache: a tag's cache is visible to no other tag, and every release builds from scratch.
           no-cache: true
           pull: true
           provenance: mode=max
@@ -177,7 +152,7 @@ jobs:
           retention-days: 90
 
   staging:
-    name: Deploy to staging
+    name: Deploy to staging (Pulumi)
     needs: [prepare, build]
     runs-on: ${{ fromJSON(vars.DEPLOY_RUNS_ON || '"ubuntu-latest"') }}
     timeout-minutes: 180
@@ -199,30 +174,56 @@ jobs:
           path: ${{ runner.temp }}/digests
           merge-multiple: true
 
-      - name: Release to staging
-        uses: ./.github/actions/helm-release
+      - name: Materialize extra release values
+        env:
+          VARS_JSON: ${{ toJSON(vars) }}
+        run: |
+          out="$RUNNER_TEMP/extra-values"
+          mkdir -p "$out"
+          chmod 700 "$out"
+          for release in kernel silo-coelba gateway web neutral-operator field-service; do
+            name="HELM_VALUES_$(tr 'a-z-' 'A-Z_' <<< "$release")"
+            value="$(jq -r --arg name "$name" '.[$name] // ""' <<< "$VARS_JSON")"
+            [[ -z "$value" ]] || printf '%s\n' "$value" > "$out/$release.yaml"
+          done
+          {
+            echo "GEOASSETS_EXTRA_VALUES_DIR=$out"
+            echo "GEOASSETS_DIGESTS_DIR=$RUNNER_TEMP/digests"
+            echo "GEOASSETS_REGISTRY=${{ vars.ACR_NAME }}.azurecr.io"
+            echo "GEOASSETS_IMAGE_TAG=${{ needs.prepare.outputs.tag }}"
+            echo "GEOASSETS_RELEASE_DESCRIPTION=${{ needs.prepare.outputs.tag }} (${{ needs.prepare.outputs.commit }}, run ${{ github.run_id }})"
+          } >> "$GITHUB_ENV"
+
+      - name: Deploy workloads with Pulumi
+        uses: ./.github/actions/pulumi-run
         with:
-          environment: staging
-          tag: ${{ needs.prepare.outputs.tag }}
-          commit: ${{ needs.prepare.outputs.commit }}
-          digests-dir: ${{ runner.temp }}/digests
-          acr-name: ${{ vars.ACR_NAME }}
+          project-dir: deploy/pulumi/src/GeoAssets.Deploy.Workloads
+          stack: staging
+          command: up
+          backend-container: pulumi-workloads-staging
+          storage-account: ${{ vars.PULUMI_STORAGE_ACCOUNT }}
+          kms-key-url: ${{ vars.PULUMI_KMS_KEY_URL }}
           azure-client-id: ${{ vars.AZURE_CLIENT_ID }}
           azure-tenant-id: ${{ vars.AZURE_TENANT_ID }}
           azure-subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
           aks-resource-group: ${{ vars.AKS_RESOURCE_GROUP }}
           aks-cluster-name: ${{ vars.AKS_CLUSTER_NAME }}
-          gateway-url: ${{ vars.GATEWAY_URL }}
-          web-url: ${{ vars.WEB_URL }}
-          vars-json: ${{ toJSON(vars) }}
-          helm-version: ${{ env.HELM_VERSION }}
+          stack-config-yaml: ${{ vars.PULUMI_WORKLOADS_CONFIG }}
           kubectl-version: ${{ env.KUBECTL_VERSION }}
           kubelogin-version: ${{ env.KUBELOGIN_VERSION }}
+          pulumi-version: ${{ env.PULUMI_VERSION }}
+
+      - name: Smoke check
+        env:
+          GATEWAY_URL: ${{ vars.GATEWAY_URL }}
+          WEB_URL: ${{ vars.WEB_URL }}
+        run: |
+          args=(--gateway-url "$GATEWAY_URL" --namespace geoassets --digests-dir "$RUNNER_TEMP/digests")
+          [[ -z "$WEB_URL" ]] || args+=(--web-url "$WEB_URL")
+          deploy/helm/smoke.sh "${args[@]}"
 
   production:
-    name: Deploy to production
-    # The same digests as staging, after staging passed its smoke check and the production environment's required
-    # reviewer approved.
+    name: Deploy to production (Pulumi)
     needs: [prepare, build, staging]
     runs-on: ${{ fromJSON(vars.DEPLOY_RUNS_ON || '"ubuntu-latest"') }}
     timeout-minutes: 180
@@ -244,22 +245,50 @@ jobs:
           path: ${{ runner.temp }}/digests
           merge-multiple: true
 
-      - name: Release to production
-        uses: ./.github/actions/helm-release
+      - name: Materialize extra release values
+        env:
+          VARS_JSON: ${{ toJSON(vars) }}
+        run: |
+          out="$RUNNER_TEMP/extra-values"
+          mkdir -p "$out"
+          chmod 700 "$out"
+          for release in kernel silo-coelba gateway web neutral-operator field-service; do
+            name="HELM_VALUES_$(tr 'a-z-' 'A-Z_' <<< "$release")"
+            value="$(jq -r --arg name "$name" '.[$name] // ""' <<< "$VARS_JSON")"
+            [[ -z "$value" ]] || printf '%s\n' "$value" > "$out/$release.yaml"
+          done
+          {
+            echo "GEOASSETS_EXTRA_VALUES_DIR=$out"
+            echo "GEOASSETS_DIGESTS_DIR=$RUNNER_TEMP/digests"
+            echo "GEOASSETS_REGISTRY=${{ vars.ACR_NAME }}.azurecr.io"
+            echo "GEOASSETS_IMAGE_TAG=${{ needs.prepare.outputs.tag }}"
+            echo "GEOASSETS_RELEASE_DESCRIPTION=${{ needs.prepare.outputs.tag }} (${{ needs.prepare.outputs.commit }}, run ${{ github.run_id }})"
+          } >> "$GITHUB_ENV"
+
+      - name: Deploy workloads with Pulumi
+        uses: ./.github/actions/pulumi-run
         with:
-          environment: production
-          tag: ${{ needs.prepare.outputs.tag }}
-          commit: ${{ needs.prepare.outputs.commit }}
-          digests-dir: ${{ runner.temp }}/digests
-          acr-name: ${{ vars.ACR_NAME }}
+          project-dir: deploy/pulumi/src/GeoAssets.Deploy.Workloads
+          stack: production
+          command: up
+          backend-container: pulumi-workloads-production
+          storage-account: ${{ vars.PULUMI_STORAGE_ACCOUNT }}
+          kms-key-url: ${{ vars.PULUMI_KMS_KEY_URL }}
           azure-client-id: ${{ vars.AZURE_CLIENT_ID }}
           azure-tenant-id: ${{ vars.AZURE_TENANT_ID }}
           azure-subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
           aks-resource-group: ${{ vars.AKS_RESOURCE_GROUP }}
           aks-cluster-name: ${{ vars.AKS_CLUSTER_NAME }}
-          gateway-url: ${{ vars.GATEWAY_URL }}
-          web-url: ${{ vars.WEB_URL }}
-          vars-json: ${{ toJSON(vars) }}
-          helm-version: ${{ env.HELM_VERSION }}
+          stack-config-yaml: ${{ vars.PULUMI_WORKLOADS_CONFIG }}
           kubectl-version: ${{ env.KUBECTL_VERSION }}
           kubelogin-version: ${{ env.KUBELOGIN_VERSION }}
+          pulumi-version: ${{ env.PULUMI_VERSION }}
+
+      - name: Smoke check
+        env:
+          GATEWAY_URL: ${{ vars.GATEWAY_URL }}
+          WEB_URL: ${{ vars.WEB_URL }}
+        run: |
+          args=(--gateway-url "$GATEWAY_URL" --namespace geoassets --digests-dir "$RUNNER_TEMP/digests")
+          [[ -z "$WEB_URL" ]] || args+=(--web-url "$WEB_URL")
+          deploy/helm/smoke.sh "${args[@]}"

@@ -138,29 +138,25 @@ The runner was also exercised with `docker run` on a throwaway PostGIS (read-onl
 every chain on empty databases, a guard stop (exit 3), a let-through by `GEOASSETS_MIGRATIONS_ALLOW_TABLE_REWRITES`, a
 quoted connection string refused (exit 2), an unreachable server (exit 4) and a database EF Core created.
 
-## Releases (XD01-557)
+## Releases (Pulumi Workloads)
 
 One tag `v*` releases every chart: [`.github/workflows/release.yml`](../../.github/workflows/release.yml) builds the
-images once, pushes them to the registry and deploys them by digest — staging, then production after approval — with
-[`release.sh`](release.sh), and checks them with [`smoke.sh`](smoke.sh). The environments' values are
-[`environments/staging`](environments/staging) and [`environments/production`](environments/production): one file per
-release (`kernel`, `silo-<company>`, `gateway`, `web`, `neutral-operator`), no id in them — the ids come from the GitHub
-environment variables `HELM_VALUES_<RELEASE>`, applied last. `scripts/release-local.sh <tag>` does the same against
-kind. Flow, rollback (migrations are forward-only) and the go-live setup:
-[`docs/runbooks/release.md`](../../docs/runbooks/release.md).
-
-```bash
-deploy/helm/release.sh --values-dir deploy/helm/environments/staging --list    # the releases, in deployment order
-deploy/helm/release.sh --dry-run --values-dir … --registry … --tag … --digests-dir …   # render, change nothing
-```
+images once, pushes them to the registry and deploys them by digest — staging, then production after approval — through
+[`deploy/pulumi/src/GeoAssets.Deploy.Workloads`](../pulumi/src/GeoAssets.Deploy.Workloads/WorkloadsStack.cs)
+(`Helm.V3.Release`), and checks them with [`smoke.sh`](smoke.sh). The environments' base values are
+[`environments/staging`](environments/staging) and [`environments/production`](environments/production), while Azure
+Workload Identity client IDs, Key Vault names and `SecretProviderClass` CRDs come from `StackReference` outputs of
+`deploy/pulumi/src/GeoAssets.Deploy.InfraEnv`. `scripts/release-local.sh <tag>` runs the same flow against `kind`
+(`workloads/kind`). Flow, rollback (migrations are forward-only) and go-live setup:
+[`docs/runbooks/release.md`](../../docs/runbooks/release.md) and [`deploy/pulumi/README.md`](../pulumi/README.md).
 
 ## Checks and the local cluster
 
 ```bash
-deploy/helm/check.sh        # helm lint --strict + helm template | kubeconform -strict, every chart and values file,
-                            # and both release environments as release.sh renders them
-deploy/helm/kind/up.sh      # the kind cluster, registry, images, Postgres, Service Bus emulator, Secrets, every release
-deploy/helm/kind/down.sh    # delete the cluster and the registry
+deploy/pulumi/scripts/check.sh  # dotnet build/test (Pulumi IMocks + compliance) + deploy/helm/check.sh + actionlint
+deploy/helm/check.sh            # helm lint --strict + helm template | kubeconform -strict (every chart and environment)
+deploy/helm/kind/up.sh          # kind cluster, registry, images, Postgres, Service Bus emulator, Secrets, Pulumi workloads/kind
+deploy/helm/kind/down.sh        # delete the cluster and the registry
 ```
 
 See [`kind/README.md`](kind/README.md).

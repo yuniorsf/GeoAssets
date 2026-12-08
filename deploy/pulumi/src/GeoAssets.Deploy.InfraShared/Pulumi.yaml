@@ -1,0 +1,3 @@
+name: geoassets-infra-shared
+runtime: dotnet
+description: GeoAssets shared Azure infrastructure (Container Registry for staging and production)

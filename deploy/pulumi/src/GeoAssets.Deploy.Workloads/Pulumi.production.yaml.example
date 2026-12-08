@@ -1,0 +1,14 @@
+# Copy to Pulumi.production.yaml (git-ignored) or inject via GitHub Actions variables.
+config:
+  geoassets-workloads:mode: azure
+  geoassets-workloads:namespace: geoassets
+  geoassets-workloads:valuesDir: ../../../helm/environments/production
+  geoassets-workloads:helmChartsDir: ../../../helm
+  geoassets-workloads:sharedStackRef: organization/geoassets-infra-shared/shared
+  geoassets-workloads:infraStackRef: organization/geoassets-infra-env/production
+  geoassets-workloads:timeoutSeconds: "1800"
+  geoassets-workloads:silos:
+    - coelba
+  geoassets-workloads:enableFieldService: "true"
+  geoassets-workloads:otelEnabled: "false"
+  geoassets-workloads:otelChartVersion: "0.122.0"

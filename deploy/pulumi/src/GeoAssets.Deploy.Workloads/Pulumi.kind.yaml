@@ -1,0 +1,15 @@
+# Local kind stack (committed): deploys GeoAssets Helm charts into the local kind-geoassets cluster.
+# Pass imageTag / digestsDir / extraValuesDir / onlyReleases via environment variables or pulumi config.
+config:
+  geoassets-workloads:mode: kind
+  geoassets-workloads:namespace: geoassets
+  geoassets-workloads:registry: localhost:5001
+  geoassets-workloads:valuesDir: ../../../helm/kind/values
+  geoassets-workloads:helmChartsDir: ../../../helm
+  geoassets-workloads:kubeContext: kind-geoassets
+  geoassets-workloads:pullAlways: "true"
+  geoassets-workloads:timeoutSeconds: "600"
+  geoassets-workloads:silos:
+    - coelba
+  geoassets-workloads:enableFieldService: "true"
+  geoassets-workloads:otelEnabled: "false"

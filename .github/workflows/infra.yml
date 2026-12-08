@@ -1,0 +1,113 @@
+name: Infrastructure (Pulumi)
+
+on:
+  pull_request:
+    paths:
+      - 'deploy/pulumi/**'
+      - 'deploy/helm/**'
+      - '.github/workflows/infra.yml'
+      - '.github/actions/pulumi-run/**'
+  workflow_dispatch:
+    inputs:
+      project:
+        description: Pulumi infrastructure project
+        required: true
+        type: choice
+        options:
+          - infra-shared
+          - infra-env
+      environment:
+        description: Target stack / GitHub environment
+        required: true
+        type: choice
+        options:
+          - shared
+          - staging
+          - production
+      command:
+        description: Pulumi command
+        required: true
+        default: preview
+        type: choice
+        options:
+          - preview
+          - up
+
+permissions: {}
+
+concurrency:
+  group: infra-${{ inputs.project || 'pr' }}-${{ inputs.environment || github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    name: Build, unit tests & compliance checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - name: Restore, build and test Pulumi solution
+        run: |
+          dotnet restore deploy/pulumi/GeoAssets.Deploy.sln
+          dotnet build deploy/pulumi/GeoAssets.Deploy.sln --no-restore --configuration Release
+          dotnet test deploy/pulumi/GeoAssets.Deploy.sln --no-build --configuration Release --verbosity normal
+
+  apply:
+    name: Pulumi ${{ inputs.command }} (${{ inputs.project }} / ${{ inputs.environment }})
+    if: ${{ github.event_name == 'workflow_dispatch' }}
+    needs: verify
+    runs-on: ${{ fromJSON(vars.DEPLOY_RUNS_ON || '"ubuntu-latest"') }}
+    timeout-minutes: 60
+    environment: ${{ inputs.environment }}
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Resolve project directory and backend container
+        id: resolve
+        env:
+          PROJECT: ${{ inputs.project }}
+          ENV_NAME: ${{ inputs.environment }}
+        run: |
+          case "$PROJECT" in
+            infra-shared)
+              echo "project_dir=deploy/pulumi/src/GeoAssets.Deploy.InfraShared" >> "$GITHUB_OUTPUT"
+              echo "container=pulumi-infra-shared" >> "$GITHUB_OUTPUT"
+              ;;
+            infra-env)
+              echo "project_dir=deploy/pulumi/src/GeoAssets.Deploy.InfraEnv" >> "$GITHUB_OUTPUT"
+              echo "container=pulumi-infra-$ENV_NAME" >> "$GITHUB_OUTPUT"
+              ;;
+            *)
+              echo "::error::Unknown project $PROJECT"
+              exit 1
+              ;;
+          esac
+
+      - name: Run Pulumi
+        uses: ./.github/actions/pulumi-run
+        with:
+          project-dir: ${{ steps.resolve.outputs.project_dir }}
+          stack: ${{ inputs.environment }}
+          command: ${{ inputs.command }}
+          backend-container: ${{ steps.resolve.outputs.container }}
+          storage-account: ${{ vars.PULUMI_STORAGE_ACCOUNT }}
+          kms-key-url: ${{ vars.PULUMI_KMS_KEY_URL }}
+          azure-client-id: ${{ vars.AZURE_CLIENT_ID }}
+          azure-tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          azure-subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+          stack-config-yaml: ${{ vars.PULUMI_STACK_CONFIG }}

@@ -72,7 +72,7 @@ log() { printf '\n\033[1;36m[kind]\033[0m %s\n' "$*"; }
 warn() { printf '\033[1;33m[kind] warning:\033[0m %s\n' "$*" >&2; }
 die() { local code="$1"; shift; printf '\033[1;31m[kind] error:\033[0m %s\n' "$*" >&2; exit "$code"; }
 
-for tool in docker kind kubectl helm openssl curl jq; do
+for tool in docker kind kubectl helm pulumi openssl curl jq; do
   command -v "$tool" >/dev/null 2>&1 || die 3 "$tool is not on the PATH"
 done
 docker info >/dev/null 2>&1 || die 3 "docker is not reachable"
@@ -277,25 +277,28 @@ done
 # by deploy/helm/release.sh (--extra-values-dir).
 kind_write_release_values "$work/values" "$env_root" "$kind_dir/values"
 
-# ── 8. Releases ────────────────────────────────────────────────────────────────────────────────────────────────────
-# deploy/helm/release.sh (XD01-557, the release workflow's deploy step): every release of values/, in order, with the
-# generated values on top — the shared kernel and the silos first, then (after the seed) the gateway, Web and
-# NeutralOperator.Server and FieldService.Server. The tag is re-pushed by every build, so the images are pulled again
-# (--pull-always).
+# ── 8. Releases via Pulumi (workloads/kind stack) ──────────────────────────────────────────────────────────────────
+# Runs deploy/pulumi/src/GeoAssets.Deploy.Workloads against the local kind stack: first kernel + silos so sample data
+# can be seeded into their freshly migrated databases, then all remaining releases.
+pulumi_workloads_dir="$repo_root/deploy/pulumi/src/GeoAssets.Deploy.Workloads"
 install() {
-  local args=() release
-  for release in "$@"; do
-    args+=(--release "$release")
-  done
-  "$helm_dir/release.sh" --values-dir "$kind_dir/values" --extra-values-dir "$work/values" --registry "$registry" \
-    --tag "$tag" --pull-always --namespace "$apps_ns" --kube-context "$context" --timeout 10m "${args[@]}" \
-    || die 5 "a release did not become ready"
+  local joined
+  joined="$(IFS=,; printf '%s' "$*")"
+  (
+    export PULUMI_BACKEND_URL="${PULUMI_BACKEND_URL:-file://$repo_root/.local/pulumi-kind}"
+    export PULUMI_CONFIG_PASSPHRASE="${PULUMI_CONFIG_PASSPHRASE:-}"
+    export GEOASSETS_EXTRA_VALUES_DIR="$work/values"
+    export GEOASSETS_REGISTRY="$registry"
+    export GEOASSETS_IMAGE_TAG="$tag"
+    export GEOASSETS_PULL_ALWAYS=true
+    export GEOASSETS_ONLY_RELEASES="$joined"
+    mkdir -p "$repo_root/.local/pulumi-kind"
+    cd "$pulumi_workloads_dir"
+    pulumi stack select kind 2>/dev/null || pulumi stack init kind
+    pulumi up --yes
+  ) || die 5 "a release did not become ready"
 }
-silo_releases=()
-for release in $("$helm_dir/release.sh" --values-dir "$kind_dir/values" --list); do
-  [[ "$release" != silo-* ]] || silo_releases+=("$release")
-done
-install kernel ${silo_releases[@]+"${silo_releases[@]}"}
+install kernel silo-coelba
 
 # The sample dataset (deploy/test/db/seed, re-runnable: ON CONFLICT DO NOTHING) into the databases the kernel's and the
 # silo's Jobs just migrated: a few poles, the COELBA organization, test memberships — never COELBA's network. The hosts
@@ -316,7 +319,8 @@ if [[ "$(seeded_features)" != "$before" ]]; then
   k rollout status deployment/silo-coelba -n "$apps_ns" --timeout 10m || die 5 "silo-coelba did not become ready after the seed"
 fi
 
-install gateway web neutral-operator field-service
+# Deploy the full set (kernel, silo-coelba, neutral-operator, field-service, gateway, web) so Pulumi state tracks all releases.
+install ""
 
 # ── 9. Checks ──────────────────────────────────────────────────────────────────────────────────────────────────────
 log "Checks"

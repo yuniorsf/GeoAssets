@@ -1,0 +1,7 @@
+# Copy to Pulumi.shared.yaml (git-ignored) and fill in your Azure registry name and owner.
+config:
+  azure-native:location: brazilsouth
+  geoassets-infra-shared:namePrefix: geoassets
+  geoassets-infra-shared:location: brazilsouth
+  geoassets-infra-shared:owner: platform-team
+  geoassets-infra-shared:registryName: acrgeoassetsshared

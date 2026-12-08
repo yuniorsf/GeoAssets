@@ -1,0 +1,167 @@
+name: Run Pulumi stack
+description: Sign in to Azure via OIDC, connect to Azure Blob Storage + Key Vault KMS backend, and run Pulumi preview/up.
+
+inputs:
+  project-dir:
+    description: Path to the Pulumi project directory (e.g. deploy/pulumi/src/GeoAssets.Deploy.InfraEnv)
+    required: true
+  stack:
+    description: Pulumi stack name (shared, staging, production)
+    required: true
+  command:
+    description: Pulumi command to run (preview or up)
+    required: true
+  backend-container:
+    description: Azure Blob Storage container name for this project/stack state
+    required: true
+  storage-account:
+    description: Azure Storage Account name holding Pulumi state
+    required: true
+  kms-key-url:
+    description: Azure Key Vault KMS URL (azurekeyvault://<kv>.vault.azure.net/keys/<key>)
+    required: false
+    default: ''
+  azure-client-id:
+    description: Entra OIDC client ID
+    required: true
+  azure-tenant-id:
+    description: Entra tenant ID
+    required: true
+  azure-subscription-id:
+    description: Azure subscription ID
+    required: true
+  stack-config-yaml:
+    description: Optional Pulumi.<stack>.yaml content injected from GitHub environment variables/secrets
+    required: false
+    default: ''
+  aks-resource-group:
+    description: Optional AKS resource group (when deploying Kubernetes workloads)
+    required: false
+    default: ''
+  aks-cluster-name:
+    description: Optional AKS cluster name (when deploying Kubernetes workloads)
+    required: false
+    default: ''
+  kubectl-version:
+    description: kubectl version (used when aks-cluster-name is provided)
+    required: false
+    default: v1.36.1
+  kubelogin-version:
+    description: kubelogin version (used when aks-cluster-name is provided)
+    required: false
+    default: v0.2.22
+  pulumi-version:
+    description: Pulumi CLI version
+    required: false
+    default: 3.160.0
+
+runs:
+  using: composite
+  steps:
+    - name: Validate inputs
+      shell: bash
+      env:
+        COMMAND: ${{ inputs.command }}
+        AZURE_CLIENT_ID: ${{ inputs.azure-client-id }}
+        AZURE_TENANT_ID: ${{ inputs.azure-tenant-id }}
+        AZURE_SUBSCRIPTION_ID: ${{ inputs.azure-subscription-id }}
+        STORAGE_ACCOUNT: ${{ inputs.storage-account }}
+        BACKEND_CONTAINER: ${{ inputs.backend-container }}
+      run: |
+        if [[ "$COMMAND" != "preview" && "$COMMAND" != "up" ]]; then
+          echo "::error::command must be 'preview' or 'up' (got '$COMMAND')"
+          exit 1
+        fi
+        missing=()
+        for name in AZURE_CLIENT_ID AZURE_TENANT_ID AZURE_SUBSCRIPTION_ID STORAGE_ACCOUNT BACKEND_CONTAINER; do
+          [[ -n "${!name}" ]] || missing+=("$name")
+        done
+        if [[ ${#missing[@]} -gt 0 ]]; then
+          echo "::error::Missing required Pulumi/Azure variables: ${missing[*]}"
+          exit 1
+        fi
+
+    - name: Setup .NET
+      uses: actions/setup-dotnet@v4
+      with:
+        global-json-file: global.json
+
+    - name: Install Pulumi CLI
+      uses: pulumi/setup-pulumi@v2
+      with:
+        pulumi-version: ${{ inputs.pulumi-version }}
+
+    - name: Sign in to Azure (OIDC)
+      uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+      with:
+        client-id: ${{ inputs.azure-client-id }}
+        tenant-id: ${{ inputs.azure-tenant-id }}
+        subscription-id: ${{ inputs.azure-subscription-id }}
+
+    - name: Install kubectl
+      if: ${{ inputs.aks-cluster-name != '' }}
+      uses: azure/setup-kubectl@bda439f5f36b99b262ebdcd3613869bddb064c8e # v5.2.0
+      with:
+        version: ${{ inputs.kubectl-version }}
+
+    - name: Install kubelogin
+      if: ${{ inputs.aks-cluster-name != '' }}
+      uses: azure/use-kubelogin@0ce7c36141aa27d4934872cf00b0120804c98a29 # v1.3
+      with:
+        kubelogin-version: ${{ inputs.kubelogin-version }}
+
+    - name: Get AKS credentials (Entra ID via kubelogin)
+      if: ${{ inputs.aks-cluster-name != '' }}
+      shell: bash
+      env:
+        RESOURCE_GROUP: ${{ inputs.aks-resource-group }}
+        CLUSTER: ${{ inputs.aks-cluster-name }}
+      run: |
+        kubeconfig="$RUNNER_TEMP/kubeconfig"
+        az aks get-credentials --resource-group "$RESOURCE_GROUP" --name "$CLUSTER" --file "$kubeconfig" --overwrite-existing
+        kubelogin convert-kubeconfig -l azurecli --kubeconfig "$kubeconfig"
+        chmod 600 "$kubeconfig"
+        echo "KUBECONFIG=$kubeconfig" >> "$GITHUB_ENV"
+
+    - name: Write stack config (if provided)
+      if: ${{ inputs.stack-config-yaml != '' }}
+      shell: bash
+      env:
+        PROJECT_DIR: ${{ inputs.project-dir }}
+        STACK: ${{ inputs.stack }}
+        STACK_CONFIG_YAML: ${{ inputs.stack-config-yaml }}
+      run: |
+        printf '%s\n' "$STACK_CONFIG_YAML" > "$PROJECT_DIR/Pulumi.$STACK.yaml"
+        chmod 600 "$PROJECT_DIR/Pulumi.$STACK.yaml"
+
+    - name: Run Pulumi
+      shell: bash
+      env:
+        PROJECT_DIR: ${{ inputs.project-dir }}
+        STACK: ${{ inputs.stack }}
+        COMMAND: ${{ inputs.command }}
+        AZURE_STORAGE_ACCOUNT: ${{ inputs.storage-account }}
+        AZURE_STORAGE_AUTH_MODE: login
+        BACKEND_CONTAINER: ${{ inputs.backend-container }}
+        KMS_KEY_URL: ${{ inputs.kms-key-url }}
+        ARM_USE_OIDC: 'true'
+        ARM_CLIENT_ID: ${{ inputs.azure-client-id }}
+        ARM_TENANT_ID: ${{ inputs.azure-tenant-id }}
+        ARM_SUBSCRIPTION_ID: ${{ inputs.azure-subscription-id }}
+        PULUMI_SKIP_UPDATE_CHECK: 'true'
+      run: |
+        pulumi login "azblob://$BACKEND_CONTAINER"
+        pushd "$PROJECT_DIR" >/dev/null
+        if ! pulumi stack select "$STACK" 2>/dev/null; then
+          if [[ -n "$KMS_KEY_URL" ]]; then
+            pulumi stack init "$STACK" --secrets-provider="$KMS_KEY_URL"
+          else
+            pulumi stack init "$STACK"
+          fi
+        fi
+        if [[ "$COMMAND" == "preview" ]]; then
+          pulumi preview --diff
+        else
+          pulumi up --yes --diff
+        fi
+        popd >/dev/null

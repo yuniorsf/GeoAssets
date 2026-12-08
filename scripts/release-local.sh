@@ -66,7 +66,7 @@ die() { local code="$1"; shift; printf '\033[1;31m[release-local] error:\033[0m 
 # The workflow's rule (.github/workflows/release.yml, job "prepare").
 [[ "$tag" =~ ^v[0-9A-Za-z][0-9A-Za-z._-]{0,126}$ ]] || die 2 "'$tag' is not a release tag: v, then letters, digits, '.', '_' or '-'"
 
-for tool in git docker kubectl helm curl jq; do
+for tool in git docker kubectl helm pulumi curl jq; do
   command -v "$tool" >/dev/null 2>&1 || die 3 "$tool is not on the PATH"
 done
 k() { kubectl --context "$context" "$@"; }
@@ -125,16 +125,28 @@ for name in $(kind_image_names); do
 done
 step_done "1. build + push"
 
-# ── 2. Deploy the digests ──────────────────────────────────────────────────────────────────────────────────────────
-log "2. helm upgrade --install every release of deploy/helm/kind/values (by digest)"
+# ── 2. Deploy the digests via Pulumi (workloads/kind stack) ────────────────────────────────────────────────────────
+log "2. pulumi up (workloads/kind, every release by digest)"
 for file in "$env_root/deploy/server/.env" "$env_root/deploy/web/.env" "$env_root/deploy/neutral-operator/.env"; do
   [[ -f "$file" ]] || printf '[release-local] warning: %s not found: its CIAM settings stay appsettings.json'"'"'s placeholders\n' "$file" >&2
 done
 kind_write_release_values "$work/values" "$env_root" "$kind_dir/values"
-"$helm_dir/release.sh" --values-dir "$kind_dir/values" --extra-values-dir "$work/values" --registry "$registry" \
-  --tag "$tag" --digests-dir "$work/digests" --namespace "$namespace" --kube-context "$context" --timeout 15m \
-  --description "$tag ($sha_tag)" || exit 5
-step_done "2. helm upgrade (every release)"
+pulumi_workloads_dir="$repo_root/deploy/pulumi/src/GeoAssets.Deploy.Workloads"
+(
+  export PULUMI_BACKEND_URL="${PULUMI_BACKEND_URL:-file://$repo_root/.local/pulumi-kind}"
+  export PULUMI_CONFIG_PASSPHRASE="${PULUMI_CONFIG_PASSPHRASE:-}"
+  export GEOASSETS_EXTRA_VALUES_DIR="$work/values"
+  export GEOASSETS_DIGESTS_DIR="$work/digests"
+  export GEOASSETS_REGISTRY="$registry"
+  export GEOASSETS_IMAGE_TAG="$tag"
+  export GEOASSETS_PULL_ALWAYS=false
+  export GEOASSETS_RELEASE_DESCRIPTION="$tag ($sha_tag)"
+  mkdir -p "$repo_root/.local/pulumi-kind"
+  cd "$pulumi_workloads_dir"
+  pulumi stack select kind 2>/dev/null || pulumi stack init kind
+  pulumi up --yes --diff
+) || exit 5
+step_done "2. pulumi up (every release)"
 
 # ── 3. Smoke check ─────────────────────────────────────────────────────────────────────────────────────────────────
 log "3. Smoke check"

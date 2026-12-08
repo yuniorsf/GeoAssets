@@ -1,2 +1,0 @@
-# The real backend configuration (storage account and resource group names) stays out of the repository.
-backend.hcl

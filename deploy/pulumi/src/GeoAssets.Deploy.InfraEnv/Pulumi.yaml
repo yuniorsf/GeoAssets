@@ -1,0 +1,3 @@
+name: geoassets-infra-env
+runtime: dotnet
+description: GeoAssets Azure environment infrastructure (shared tier + distributor silos)

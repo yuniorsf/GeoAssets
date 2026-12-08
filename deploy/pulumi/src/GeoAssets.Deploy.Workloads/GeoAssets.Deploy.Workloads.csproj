@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>GeoAssets.Deploy.Workloads</RootNamespace>
+    <AssemblyName>GeoAssets.Deploy.Workloads</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\GeoAssets.Deploy.Core\GeoAssets.Deploy.Core.csproj" />
+  </ItemGroup>
+</Project>

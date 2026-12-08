@@ -1,0 +1,62 @@
+# Copy to Pulumi.production.yaml (git-ignored) and fill in subscription-specific IDs, CIDRs and hostnames.
+# Decide geoRedundantBackup before the first production apply (cannot be changed after server creation).
+config:
+  azure-native:location: brazilsouth
+  geoassets-infra-env:environment: production
+  geoassets-infra-env:namePrefix: geoassets
+  geoassets-infra-env:location: brazilsouth
+  geoassets-infra-env:owner: platform-team
+  geoassets-infra-env:addressSpace: 10.40.0.0/16
+  geoassets-infra-env:kubernetesVersion: "1.32"
+  geoassets-infra-env:aksSkuTier: Standard
+  geoassets-infra-env:sharedStackRef: organization/geoassets-infra-shared/shared
+  geoassets-infra-env:tlsCertificatesImported: "false"
+  geoassets-infra-env:appHostName: app.example.com
+  geoassets-infra-env:apiHostName: api.example.com
+  geoassets-infra-env:logRetentionDays: "90"
+  geoassets-infra-env:logDailyQuotaGb: "5"
+  geoassets-infra-env:systemPool:
+    vmSize: Standard_D2s_v5
+    minCount: 2
+    maxCount: 3
+  geoassets-infra-env:sharedPool:
+    vmSize: Standard_D4s_v5
+    minCount: 2
+    maxCount: 4
+  geoassets-infra-env:sharedPostgres:
+    skuName: Standard_D2ds_v5
+    skuTier: GeneralPurpose
+    storageSizeGb: 128
+    highAvailability: false
+    geoRedundantBackup: false
+    administratorPasswordVersion: 1
+    maxPoolSize: 30
+  geoassets-infra-env:appGatewayCapacity:
+    min: 2
+    max: 5
+  geoassets-infra-env:apiServerAuthorizedIpRanges:
+    - 203.0.113.10/32
+  geoassets-infra-env:aksAdminGroupObjectIds:
+    - 00000000-0000-0000-0000-000000000000
+  geoassets-infra-env:deployerIpRanges:
+    - 203.0.113.10/32
+  geoassets-infra-env:keyVaultOfficerObjectIds:
+    - 00000000-0000-0000-0000-000000000000
+  geoassets-infra-env:serviceBusExtraIpRanges: []
+  geoassets-infra-env:alertEmailAddresses:
+    - ops@example.com
+  geoassets-infra-env:silos:
+    - name: coelba
+      tenantDomain: coelba.example.com
+      nodePool:
+        vmSize: Standard_D4s_v5
+        minCount: 2
+        maxCount: 3
+      postgres:
+        skuName: Standard_D4ds_v5
+        skuTier: GeneralPurpose
+        storageSizeGb: 256
+        highAvailability: false
+        geoRedundantBackup: false
+        administratorPasswordVersion: 1
+        maxPoolSize: 30

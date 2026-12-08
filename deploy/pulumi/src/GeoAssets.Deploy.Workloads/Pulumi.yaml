@@ -1,0 +1,3 @@
+name: geoassets-workloads
+runtime: dotnet
+description: GeoAssets Kubernetes workloads (Helm releases, SecretProviderClass CRDs, OTel Collector)
