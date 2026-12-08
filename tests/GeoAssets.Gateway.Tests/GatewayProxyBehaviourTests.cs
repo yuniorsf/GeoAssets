@@ -135,6 +135,24 @@ public sealed class GatewayProxyBehaviourTests : IAsyncLifetime
         _kernel.Requests.Should().ContainSingle().Which.Path.Should().Be(path);
     }
 
+    [Theory]
+    [InlineData("/api/field-service/contractor-us-ledger")]
+    [InlineData("/api/field-service/erp/totvs/sync")]
+    [InlineData("/api/field-service/topology/traverse")]
+    [InlineData("/api/field-service/dispatch/advisory-plan")]
+    public async Task FieldServiceRoutes_ReachTheFieldServiceHost_NotTheKernel(string path)
+    {
+        await using var fieldService = await RecordingBackend.StartAsync("field-service");
+        await using var factory = Gateway(("Destinations:FieldService:Shared", fieldService.Address));
+        using var client = factory.CreateClient();
+
+        var response = await client.GetAsync(Relative(path));
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        fieldService.Requests.Should().ContainSingle().Which.Path.Should().Be(path);
+        _kernel.Requests.Should().BeEmpty("XD01-619: a FieldService route outside /api/field-service/ fell to the kernel catch-all");
+    }
+
     [Fact]
     public async Task TheGatewaysOwnHealthEndpoint_AnswersItself_AndIsNotProxied()
     {

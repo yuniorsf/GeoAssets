@@ -14,7 +14,7 @@ internal static class TotvsProtheusSyncApiExtensions
 {
     public static IEndpointRouteBuilder MapTotvsProtheusSyncApi(
         this IEndpointRouteBuilder routes,
-        string prefix = "/api/fieldservice/erp/totvs/sync")
+        string prefix = "/api/field-service/erp/totvs/sync")
     {
         routes.MapPost(prefix, async (
             TotvsNightlySyncOrchestrator orchestrator,

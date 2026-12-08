@@ -14,7 +14,7 @@ internal static class DynamicDispatchAdvisoryRestApiExtensions
 {
     public static IEndpointRouteBuilder MapDynamicDispatchAdvisoryApi(
         this IEndpointRouteBuilder routes,
-        string route = "/api/geoassets/dispatch/advisory-plan")
+        string route = "/api/field-service/dispatch/advisory-plan")
     {
         routes.MapGet(route, async (
             DynamicCrewDispatchAdvisorService advisor,

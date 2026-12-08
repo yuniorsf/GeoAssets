@@ -15,7 +15,7 @@ internal static class ContractorGovernancePortalRestApiExtensions
 {
     public static IEndpointRouteBuilder MapContractorGovernancePortalApi(
         this IEndpointRouteBuilder routes,
-        string prefix = "/api/fieldservice/contractor-governance-portal")
+        string prefix = "/api/field-service/contractor-governance-portal")
     {
         MapPushMeasurementSheet(routes, prefix);
         MapDispatchAuthorization(routes, prefix);

@@ -16,7 +16,7 @@ internal static class SapWeBuyClearingPackageRestApiExtensions
 {
     public static IEndpointRouteBuilder MapSapWeBuyClearingPackageApi(
         this IEndpointRouteBuilder routes,
-        string prefix = "/api/fieldservice/erp/sap-webuy")
+        string prefix = "/api/field-service/erp/sap-webuy")
     {
         routes.MapPost($"{prefix}/by-service-order/{{serviceOrderId}}/clearing-package", async (
             string serviceOrderId,
