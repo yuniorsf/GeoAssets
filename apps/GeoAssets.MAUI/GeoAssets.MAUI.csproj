@@ -56,6 +56,17 @@
     <AndroidMinSdkVersion>23</AndroidMinSdkVersion>
   </PropertyGroup>
 
+  <!-- XD01-596: the keychain access groups of SecureStorage (the offline database's key; the first group is the default
+       one) and MSAL's token cache, with the team prefix filled in at signing. Only for a build signed with a provisioning
+       profile (CodesignProvision given, or an iOS device build, which always needs one): without a profile the build
+       can't resolve $(AppIdentifierPrefix), and an ad-hoc signed Mac Catalyst app with the entitlement is killed at
+       launch. An explicit -p:CodesignEntitlements still wins. The files are not named Entitlements.plist: MAUI's
+       SingleProject targets would apply Platforms/<platform>/Entitlements.plist to every build, unsigned ones too. -->
+  <PropertyGroup Condition="'$(CodesignEntitlements)' == '' And ('$(CodesignProvision)' != '' Or $(RuntimeIdentifier.StartsWith('ios-')))">
+    <CodesignEntitlements Condition="$(TargetFramework.Contains('-ios'))">Platforms/iOS/Entitlements.Signed.plist</CodesignEntitlements>
+    <CodesignEntitlements Condition="$(TargetFramework.Contains('-maccatalyst'))">Platforms/MacCatalyst/Entitlements.Signed.plist</CodesignEntitlements>
+  </PropertyGroup>
+
   <ItemGroup>
     <ProjectReference Include="..\GeoAssets.Shared\GeoAssets.Shared.csproj" />
     <ProjectReference Include="..\..\verticals\NeutralOperator\GeoAssets.NeutralOperator.UI\GeoAssets.NeutralOperator.UI.csproj" />
