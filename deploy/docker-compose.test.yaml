@@ -18,6 +18,9 @@ x-tenant:
 
 x-dotnet-host: &dotnet-host
   restart: "no"
+  # XD01-623: tini as PID 1 — a crashed host exits (as PID 1, dotnet's abort never ends the process) and forwards
+  # `down`'s SIGTERM, so a failure shows as an exited container instead of a hung one.
+  init: true
   # The IdP's certificate is signed by the stack's own CA (deploy/test/pki/generate.sh); SSL_CERT_FILE points .NET's
   # OpenSSL trust store at the bundle of the public roots plus that CA.
   volumes:
@@ -364,6 +367,7 @@ services:
       dockerfile: apps/GeoAssets.Gateway/Dockerfile
       labels: *image-labels
     restart: "no"
+    init: true
     volumes:
       - pki:/pki:ro
     environment:

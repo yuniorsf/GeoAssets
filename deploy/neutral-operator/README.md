@@ -173,6 +173,9 @@ token) log a warning and make `/readyz` 503 until the kernel accepts the feed ag
 - `GET /healthz` — liveness. **200** as long as the process runs; its body reports `degraded` while the bootstrap
   registration with the kernel is pending or failing (the `vertical-registration` check), `healthy` once it succeeded.
   A kernel outage therefore never restarts this container. The compose healthcheck probes it.
+- The container restarts `unless-stopped` and runs with `init: true` (XD01-623). After a Docker restart it comes back on
+  its own, and a crash at startup, such as its database not accepting connections yet, exits so the restart policy can
+  try again instead of hanging (deploy/server/README.md "Init process").
 - `GET /readyz` — readiness. **503** until the kernel knows this vertical's order types and permissions, 200 after — and
   503 again while the kernel keeps refusing the identity sync's feeds (the `kernel-identity-sync` check, XD01-603).
 

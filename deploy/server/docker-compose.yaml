@@ -30,6 +30,8 @@ services:
   server:
     container_name: geoasset-server
     restart: unless-stopped
+    # XD01-623: tini as PID 1, so a crash exits and the restart policy recovers it (deploy/server/README.md "Init process").
+    init: true
     build:
       context: ../..
       dockerfile: apps/GeoAssets.Server/Dockerfile
@@ -85,6 +87,8 @@ services:
   gateway:
     container_name: geoasset-gateway
     restart: unless-stopped
+    # XD01-623: tini as PID 1, so a crash exits and the restart policy recovers it (deploy/server/README.md "Init process").
+    init: true
     build:
       context: ../..
       dockerfile: apps/GeoAssets.Gateway/Dockerfile
@@ -169,6 +173,8 @@ services:
   ipbilling-server:
     container_name: geoasset-ipbilling-server
     restart: unless-stopped
+    # XD01-623: tini as PID 1, so a crash exits and the restart policy recovers it (deploy/server/README.md "Init process").
+    init: true
     build:
       context: ../..
       dockerfile: apps/GeoAssets.IpBilling.Server/Dockerfile
