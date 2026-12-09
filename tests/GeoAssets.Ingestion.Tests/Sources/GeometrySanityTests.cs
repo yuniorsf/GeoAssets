@@ -75,4 +75,17 @@ public sealed class GeometrySanityTests
 
         GeometrySanity.FindAreaDefect(new Envelope(-39, 30, -13, -12.5), area).Should().NotBeNullOrWhiteSpace();
     }
+
+    [Theory]
+    [InlineData(0, 1, true)]
+    [InlineData(1, 100, true)]
+    [InlineData(39, 5_167_746, true)]
+    [InlineData(2, 100, false)]
+    [InlineData(1, 1, false)]
+    [InlineData(0, 0, false)]
+    [InlineData(-1, 100, false)]
+    public void IsToleratedOutsideArea_AtMostOnePercentOfTheFeatures(long outside, long total, bool tolerated)
+    {
+        GeometrySanity.IsToleratedOutsideArea(outside, total).Should().Be(tolerated);
+    }
 }

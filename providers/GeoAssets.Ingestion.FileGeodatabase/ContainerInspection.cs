@@ -1,3 +1,4 @@
+using System.Globalization;
 using GeoAssets.Ingestion.Model;
 using GeoAssets.Ingestion.Profiles;
 using GeoAssets.Ingestion.Sources;
@@ -82,11 +83,39 @@ internal sealed class ContainerInspection(GdbDataSource gdb, ISourceProfile prof
         fileSet = fileSet with { CrsWkt = workingWkt, RecordCount = facts.RecordCount, GeometryType = facts.GeometryType };
 
         var defect = (reference.IsGeographic() == 1 && facts.Extent is { } own ? GeometrySanity.FindAreaDefect(own, LonLatRange) : null)
-            ?? (geographicExtent is { } extent ? GeometrySanity.FindAreaDefect(extent, area) : null)
+            ?? (geographicExtent is { } extent ? AreaDefect(name, layer, extent, area) : null)
             ?? GeometrySanity.FindSpreadDefect(facts.SampledShapes, facts.DistinctMetreX);
         return defect is null
             ? fileSet with { Verdict = LayerVerdict.Usable }
             : Unusable(fileSet, ImportIssueCodes.CorruptGeometry, name, $"Corrupt geometry: {defect}.");
+    }
+
+    /// <summary>
+    /// The defect of a layer extent outside <paramref name="area"/>, else <c>null</c>. XD01-627: an extent past the area
+    /// layer's (but inside Brazil) is no defect when at most <see cref="GeometrySanity.MaxOutsideAreaShare"/> of the layer's
+    /// features lie outside the area: those are real features past its edge, imported with an <c>out-of-area</c> warning.
+    /// </summary>
+    private string? AreaDefect(string name, OgrLayer layer, NtsEnvelope extent, NtsEnvelope area)
+    {
+        var defect = GeometrySanity.FindAreaDefect(extent, area);
+        if (defect is null || area.Equals(BrazilExtent) || GeometrySanity.FindAreaDefect(extent, BrazilExtent) is not null)
+            return defect;
+
+        if (GdbLayerProbe.CountOutside(layer, area) is not { } outside)
+            return defect;
+
+        var total = Math.Max(0, layer.GetFeatureCount(1));
+        if (!GeometrySanity.IsToleratedOutsideArea(outside, total))
+            return string.Create(CultureInfo.InvariantCulture, $"{defect}, with {outside} of its {total} features outside it");
+
+        Report(
+            IssueSeverity.Warning,
+            ImportIssueCodes.OutOfArea,
+            name,
+            string.Create(
+                CultureInfo.InvariantCulture,
+                $"{outside} of {total} features lie outside the expected area ({area.MinX:R}, {area.MinY:R}) - ({area.MaxX:R}, {area.MaxY:R}); the layer's extent is ({extent.MinX:R}, {extent.MinY:R}) - ({extent.MaxX:R}, {extent.MaxY:R}). They are imported."));
+        return null;
     }
 
     private List<TableJoin> Joins(LayerDefinition definition)

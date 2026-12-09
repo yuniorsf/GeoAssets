@@ -26,4 +26,10 @@ public static class ImportIssueCodes
 
     /// <summary>XD01-455: a layer or table the profile expects is not in the delivery's container (warning).</summary>
     public const string MissingLayer = "missing-layer";
+
+    /// <summary>
+    /// XD01-627: a layer reaches past the expected area, but only a few of its features lie outside it and the layer
+    /// stays inside Brazil (warning; the features are imported).
+    /// </summary>
+    public const string OutOfArea = "out-of-area";
 }

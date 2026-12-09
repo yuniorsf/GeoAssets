@@ -1,5 +1,7 @@
+using System.Globalization;
 using OSGeo.OSR;
 using NtsEnvelope = NetTopologySuite.Geometries.Envelope;
+using OgrGeometry = OSGeo.OGR.Geometry;
 using OgrLayer = OSGeo.OGR.Layer;
 
 namespace GeoAssets.Ingestion.FileGeodatabase;
@@ -11,6 +13,7 @@ namespace GeoAssets.Ingestion.FileGeodatabase;
 internal static class OgrTransformations
 {
     private const int GeographicEpsg = 4674;
+    private const double AreaDensifyDegrees = 0.05;
 
     public static string Wkt(SpatialReference reference)
     {
@@ -71,6 +74,48 @@ internal static class OgrTransformations
         catch (ApplicationException)
         {
             return null;
+        }
+    }
+
+    /// <summary>
+    /// XD01-627: <paramref name="area"/> (lon/lat, as <see cref="GeographicExtent"/> gives it) as a polygon in
+    /// <paramref name="reference"/>'s coordinates, its edges densified before a projected CRS bends them; <c>null</c> when
+    /// PROJ cannot place it there.
+    /// </summary>
+    public static OgrGeometry? AreaIn(SpatialReference reference, NtsEnvelope area)
+    {
+        ArgumentNullException.ThrowIfNull(reference);
+        ArgumentNullException.ThrowIfNull(area);
+        OgrGeometry? polygon = null;
+        try
+        {
+            polygon = OgrGeometry.CreateFromWkt(string.Create(
+                CultureInfo.InvariantCulture,
+                $"POLYGON (({area.MinX:R} {area.MinY:R}, {area.MaxX:R} {area.MinY:R}, {area.MaxX:R} {area.MaxY:R}, {area.MinX:R} {area.MaxY:R}, {area.MinX:R} {area.MinY:R}))"));
+            if (reference.IsGeographic() != 1)
+            {
+                polygon.Segmentize(AreaDensifyDegrees);
+                using var source = new SpatialReference(null);
+                _ = source.ImportFromEPSG(GeographicEpsg);
+                source.SetAxisMappingStrategy(AxisMappingStrategy.OAMS_TRADITIONAL_GIS_ORDER);
+                using var target = reference.Clone();
+                target.SetAxisMappingStrategy(AxisMappingStrategy.OAMS_TRADITIONAL_GIS_ORDER);
+                using var transformation = new CoordinateTransformation(source, target);
+                if (polygon.Transform(transformation) != 0)
+                    return null;
+            }
+
+            var placed = polygon;
+            polygon = null;
+            return placed;
+        }
+        catch (ApplicationException)
+        {
+            return null;
+        }
+        finally
+        {
+            polygon?.Dispose();
         }
     }
 }
