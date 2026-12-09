@@ -58,8 +58,15 @@ internal static class FeatureImportStage
         RETURNING "Id", (xmax = 0) AS inserted
         """;
 
-    private const string DeleteAttributesSql =
-        """DELETE FROM geo_entity_attribute WHERE "EntityId" = ANY(@ids)""";
+    // XD01-628: the planner sizes "EntityId" = ANY(@ids) from the column's n_distinct, which ANALYZE's sample puts far
+    // below the real number of features once the table holds hundreds of millions of rows; it then read the whole table
+    // for each chunk, past the command timeout. The primary key's index is the only sensible plan for a chunk's ids,
+    // so sequential scans are off for this one statement.
+    private const string DeleteAttributesSql = """
+        SET LOCAL enable_seqscan = off;
+        DELETE FROM geo_entity_attribute WHERE "EntityId" = ANY(@ids);
+        SET LOCAL enable_seqscan TO DEFAULT
+        """;
 
     private const string InsertAttributesSql = """
         INSERT INTO geo_entity_attribute ("EntityId", "Key", "Value")
@@ -133,20 +140,28 @@ internal static class FeatureImportStage
         return written;
     }
 
-    /// <summary>Replaces <paramref name="ids"/>' <c>geo_entity_attribute</c> rows with their staged <c>custom_attributes</c>.</summary>
-    internal static async Task ReplaceAttributesAsync(NpgsqlConnection connection, string[] ids, CancellationToken ct)
+    /// <summary>
+    /// Replaces the <paramref name="written"/> ids' <c>geo_entity_attribute</c> rows with their staged
+    /// <c>custom_attributes</c>. Only an updated id can have rows to delete: an inserted one had no <c>geo_entity</c> row,
+    /// and the attribute rows' foreign key cascades from it (XD01-628).
+    /// </summary>
+    internal static async Task ReplaceAttributesAsync(NpgsqlConnection connection, IReadOnlyDictionary<string, bool> written, CancellationToken ct)
     {
-        var delete = new NpgsqlCommand(DeleteAttributesSql, connection);
-        await using (delete.ConfigureAwait(false))
+        string[] updated = [.. written.Where(entry => !entry.Value).Select(entry => entry.Key)];
+        if (updated.Length > 0)
         {
-            delete.Parameters.Add(IdsParameter(ids));
-            await delete.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+            var delete = new NpgsqlCommand(DeleteAttributesSql, connection);
+            await using (delete.ConfigureAwait(false))
+            {
+                delete.Parameters.Add(IdsParameter(updated));
+                await delete.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+            }
         }
 
         var insert = new NpgsqlCommand(InsertAttributesSql, connection);
         await using (insert.ConfigureAwait(false))
         {
-            insert.Parameters.Add(IdsParameter(ids));
+            insert.Parameters.Add(IdsParameter([.. written.Keys]));
             await insert.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
         }
     }
