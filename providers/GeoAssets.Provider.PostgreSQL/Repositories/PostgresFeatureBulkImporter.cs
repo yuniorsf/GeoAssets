@@ -160,7 +160,7 @@ public sealed class PostgresFeatureBulkImporter : IFeatureBulkImporter
                 .Select(row => new FeatureImportRejection(row.Id, FeatureImportRejectionReasons.ForeignOrganization)));
 
             if (written.Count > 0)
-                await FeatureImportStage.ReplaceAttributesAsync(connection, [.. written.Keys], ct).ConfigureAwait(false);
+                await FeatureImportStage.ReplaceAttributesAsync(connection, written, ct).ConfigureAwait(false);
 
             await transaction.CommitAsync(ct).ConfigureAwait(false);
 
