@@ -125,6 +125,107 @@ public sealed class FileGeodatabaseDeliveryInventoryTests
             i.Subject.Contains("PONNOT", StringComparison.Ordinal));
     }
 
+    // XD01-627: the area of these tests is ARAT (-38.6, -13.07) - (-38.4, -12.87) plus its 0.1° margin, so a pole at
+    // longitude -38.75 lies just west of it, still in Brazil — like COELBA's 39 HV towers in Formosa do Rio Preto.
+    private static FileGeodatabaseBuilder AreaWithPoles(int inside, params (double Lon, double Lat)[] outside)
+    {
+        var rows = Enumerable.Range(0, inside)
+            .Select(i => GdbRow.At(BdgdTestGdb.Point(-38.55 + (i * 0.0005), -12.97), ("COD_ID", $"P{i}")))
+            .Concat(outside.Select((p, i) => GdbRow.At(BdgdTestGdb.Point(p.Lon, p.Lat), ("COD_ID", $"OUT{i}"))))
+            .ToList();
+        var builder = new FileGeodatabaseBuilder();
+        builder
+            .AddLayer(
+                "ARAT",
+                wkbGeometryType.wkbPolygon,
+                [FileGeodatabaseBuilder.Text("COD_ID")],
+                [GdbRow.At(BdgdTestGdb.Area(-38.6, -13.07, -38.4, -12.87), ("COD_ID", "A1"))])
+            .AddLayer("PONNOT", wkbGeometryType.wkbPoint, [FileGeodatabaseBuilder.Text("COD_ID")], rows)
+            .Build();
+        return builder;
+    }
+
+    private static IEnumerable<ImportIssue> IssuesOf(DeliveryInventory inventory, string code) =>
+        inventory.Issues.Where(i => string.Equals(i.Code, code, StringComparison.Ordinal));
+
+    [Fact]
+    public async Task Inspect_AFewFeaturesJustOutsideTheArea_AreAnOutOfAreaWarningAndTheLayerIsUsable()
+    {
+        using var builder = AreaWithPoles(200, (-38.75, -12.97), (-38.76, -12.98));
+
+        var inventory = await InspectAsync(builder.GdbPath);
+
+        var layer = Layer(inventory, "PONNOT");
+        layer.Verdict.Should().Be(LayerVerdict.Usable);
+        layer.RecordCount.Should().Be(202, "the features outside the area are imported with the rest");
+        var warning = IssuesOf(inventory, ImportIssueCodes.OutOfArea).Should().ContainSingle().Which;
+        warning.Severity.Should().Be(IssueSeverity.Warning);
+        warning.Subject.Should().Be("PONNOT");
+        warning.Message.Should().StartWith("2 of 202 features lie outside the expected area");
+        IssuesOf(inventory, ImportIssueCodes.CorruptGeometry).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Inspect_MoreThanOnePercentOfTheFeaturesOutsideTheArea_IsStillCorruptGeometry()
+    {
+        using var builder = AreaWithPoles(10, (-38.75, -12.97));
+
+        var inventory = await InspectAsync(builder.GdbPath);
+
+        Layer(inventory, "PONNOT").Verdict.Should().Be(LayerVerdict.Unusable);
+        IssuesOf(inventory, ImportIssueCodes.CorruptGeometry).Should().ContainSingle()
+            .Which.Message.Should().EndWith("with 1 of its 11 features outside it.");
+        IssuesOf(inventory, ImportIssueCodes.OutOfArea).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Inspect_AFewFeaturesOutsideBrazil_AreStillCorruptGeometry()
+    {
+        using var builder = AreaWithPoles(200, (-40.0, 10.0));
+
+        var inventory = await InspectAsync(builder.GdbPath);
+
+        Layer(inventory, "PONNOT").Verdict.Should().Be(LayerVerdict.Unusable);
+        IssuesOf(inventory, ImportIssueCodes.CorruptGeometry).Should().ContainSingle(i => string.Equals(i.Subject, "PONNOT", StringComparison.Ordinal));
+        IssuesOf(inventory, ImportIssueCodes.OutOfArea).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Inspect_ALineCrossingTheAreaEdge_TouchesTheAreaAndIsNotCountedOutside()
+    {
+        using var builder = new FileGeodatabaseBuilder();
+        builder
+            .AddLayer(
+                "ARAT",
+                wkbGeometryType.wkbPolygon,
+                [FileGeodatabaseBuilder.Text("COD_ID")],
+                [GdbRow.At(BdgdTestGdb.Area(-38.6, -13.07, -38.4, -12.87), ("COD_ID", "A1"))])
+            .AddLayer(
+                "SSDMT",
+                wkbGeometryType.wkbMultiLineString,
+                [FileGeodatabaseBuilder.Text("COD_ID")],
+                [GdbRow.At(BdgdTestGdb.Line((-38.5, -12.97), (-38.75, -12.97)), ("COD_ID", "S1"))])
+            .Build();
+
+        var inventory = await InspectAsync(builder.GdbPath);
+
+        Layer(inventory, "SSDMT").Verdict.Should().Be(LayerVerdict.Usable);
+        IssuesOf(inventory, ImportIssueCodes.OutOfArea).Should().ContainSingle()
+            .Which.Message.Should().StartWith("0 of 1 features lie outside the expected area");
+    }
+
+    [Fact]
+    public async Task Inspect_ALayerInsideTheArea_HasNoAreaIssue()
+    {
+        using var builder = AreaWithPoles(200);
+
+        var inventory = await InspectAsync(builder.GdbPath);
+
+        Layer(inventory, "PONNOT").Verdict.Should().Be(LayerVerdict.Usable);
+        IssuesOf(inventory, ImportIssueCodes.OutOfArea).Should().BeEmpty();
+        IssuesOf(inventory, ImportIssueCodes.CorruptGeometry).Should().BeEmpty();
+    }
+
     [Fact]
     public async Task Inspect_WithoutAnAreaLayer_AFarAwayLayerIsCheckedAgainstBrazil()
     {

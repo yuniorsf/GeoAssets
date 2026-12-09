@@ -586,7 +586,10 @@ $NI plan --root "$GDB" --profile bdgd --scope-prefix cepisa-bdgd --out "$OUT/pla
 - **Working CRS.** The `.gdb` is SIRGAS 2000 lon/lat (EPSG:4674); the source reprojects to SIRGAS 2000 / UTM in the zone
   of the delivery's centre (`inventory.json`'s `crsWkt`; CEPISA: zone 23S, EPSG:31983), so snapping tolerances are in
   metres. Every layer's extent must lie inside the service area (`ARAT`) plus 0.1°, else it is `corrupt-geometry` and
-  unusable.
+  unusable — unless the layer still lies inside Brazil and at most 1 % of its features lie outside that area: those are
+  real features past its edge, imported with an `out-of-area` warning that counts them (XD01-627; COELBA 2025: 39 HV
+  towers in `PONNOT`, 38 spans in `SSDAT`, in Formosa do Rio Preto). A wrong CRS, swapped axes or junk coordinates move
+  far more of a layer, so it stays unusable.
 - **Topology is node-branch.** A `PAC` is an electrical node, `PN_CON` the structure. Segment ends resolve to their
   structure by `PN_CON_1/2` (`resolution=key`); equipment has no `PN_CON`, so each of its terminals (`PAC_1`, `PAC_2`,
   transformers also `PAC_3`) resolves to the structure that carries that node (`resolution=node`): the one every

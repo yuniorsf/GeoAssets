@@ -54,6 +54,36 @@ internal static class GdbLayerProbe
         return new GdbLayerFacts(recordCount, geometryType, extent, sampled, distinctX.Count);
     }
 
+    /// <summary>
+    /// XD01-627: how many of the layer's features do not intersect <paramref name="area"/> (lon/lat, see
+    /// <see cref="OgrTransformations.GeographicExtent"/>) — the layer's count less its count under the area as a spatial
+    /// filter; <c>null</c> when the area cannot be placed in the layer's CRS. Leaves the layer unfiltered and its reading reset.
+    /// </summary>
+    public static long? CountOutside(OgrLayer layer, NtsEnvelope area)
+    {
+        ArgumentNullException.ThrowIfNull(layer);
+        ArgumentNullException.ThrowIfNull(area);
+        using var reference = layer.GetSpatialRef();
+        if (reference is null)
+            return null;
+
+        using var filter = OgrTransformations.AreaIn(reference, area);
+        if (filter is null)
+            return null;
+
+        var total = Math.Max(0, layer.GetFeatureCount(1));
+        try
+        {
+            layer.SetSpatialFilter(filter);
+            return Math.Max(0, total - Math.Max(0, layer.GetFeatureCount(1)));
+        }
+        finally
+        {
+            layer.SetSpatialFilter(null);
+            layer.ResetReading();
+        }
+    }
+
     /// <summary>The layer's extent in its own CRS (x = easting/longitude), else <c>null</c> when it has none.</summary>
     public static NtsEnvelope? Extent(OgrLayer layer)
     {
