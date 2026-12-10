@@ -9,7 +9,9 @@ namespace GeoAssets.Shared.Services.LayerLegend;
 ///   <item>An asset type's scope entries are those of its source's tenant (<see cref="LayerLegendTenant.Same"/>) whose
 ///   <see cref="ProjectLayerOverride.LayerId"/> is its id.</item>
 ///   <item>Asset types are listed in draw order: effective <see cref="ProjectLayerOverride.SortOrder"/> descending (no
-///   override = 0, as the map takes it), ties in provider order.</item>
+///   override = 0, as the map takes it), ties in provider order. On a tiled map the style draws point layers of equal
+///   order densest type first (XD01-632, by the server-calibrated vector zooms the legend can't see), so for ties the
+///   legend's order can differ from the map's.</item>
 ///   <item>Rules are listed by effective priority (<see cref="ProjectRuleOverride.PriorityOverride"/>, else
 ///   <see cref="LayerRule.Priority"/>), ties by their own priority then provider order.</item>
 /// </list>
