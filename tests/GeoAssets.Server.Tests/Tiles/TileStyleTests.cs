@@ -110,6 +110,36 @@ public sealed class TileStyleTests
     }
 
     [Fact]
+    public void Style_DrawsPointLayers_DensestTypeFirst_TiesInCatalogOrder()
+    {
+        static AssetType Make(string suffix, GeometryType geometry, int? minZoom) => new()
+        {
+            Id = Guid.Parse($"00000000-0000-0000-0000-0000000000{suffix}"),
+            Name = suffix,
+            AllowedGeometryType = geometry,
+            MinZoom = minZoom,
+        };
+
+        var midA = Make("b1", GeometryType.Point, 12);
+        var shallow = Make("b2", GeometryType.Point, null);
+        var deep = Make("b3", GeometryType.Point, 15);
+        var midB = Make("b4", GeometryType.Point, 12);
+        var lineB = Make("b5", GeometryType.LineString, 10);
+        var lineA = Make("b6", GeometryType.LineString, 3);
+        var fillB = Make("b7", GeometryType.Polygon, 9);
+        var fillA = Make("b8", GeometryType.Polygon, 2);
+        var catalog = new TestAssetProvider([midA, shallow, deep, midB, lineB, lineA, fillB, fillA]);
+
+        var ids = Layers(TileStyleDocument.Build(TileLayerSetDescriptor.Resolve("assets", catalog, VectorOnly)!, Version, Base, maxCachedZoom: 18))
+            .Select(l => (string)l["id"]!).ToList();
+
+        ids.Where(i => i.EndsWith("-point", StringComparison.Ordinal)).Should().Equal(
+            $"{Id(deep)}-point", $"{Id(midA)}-point", $"{Id(midB)}-point", $"{Id(shallow)}-point");
+        ids.Where(i => i.EndsWith("-line", StringComparison.Ordinal)).Should().Equal($"{Id(lineB)}-line", $"{Id(lineA)}-line");
+        ids.Where(i => i.EndsWith("-fill", StringComparison.Ordinal)).Should().Equal($"{Id(fillB)}-fill", $"{Id(fillA)}-fill");
+    }
+
+    [Fact]
     public void Style_HasEachTypesLayers_ForItsGeometry_WithinItsZoomRange_PolygonsBelowLinesBelowPoints()
     {
         var layers = Layers(Build(VectorOnly));
@@ -118,7 +148,7 @@ public sealed class TileStyleTests
             $"{Id(Districts)}-fill", $"{Id(Anything)}-fill",
             $"{Id(Districts)}-outline", $"{Id(Anything)}-outline",
             $"{Id(Feeders)}-line", $"{Id(Anything)}-line",
-            $"{Id(Anything)}-point", $"{Id(Poles)}-point");
+            $"{Id(Poles)}-point", $"{Id(Anything)}-point");
 
         var districts = LayerNamed(layers, $"{Id(Districts)}-fill");
         districts["source"]!.GetValue<string>().Should().Be(TileStyleDocument.VectorSourceId);

@@ -18,7 +18,8 @@ namespace GeoAssets.Server.Tiles;
 ///   <see cref="TileServingOptions.MaxCachedZoom"/>, raised to the first zoom of the highest-starting layer so every layer
 ///   is in some tile (the client overzooms past it).</item>
 ///   <item><b>Layers</b>, bottom first: the raster layer (over the zooms some layer is <see cref="TileRenderTier.Raster"/>),
-///   then for each asset type (<c>source-layer</c> = its id) its fills, polygon outlines, lines, points and — at its
+///   then for each asset type (<c>source-layer</c> = its id) its fills, polygon outlines, lines, points (the densest types'
+///   first, so sparse equipment is drawn above them — <see cref="DensestPointsFirst"/>, XD01-632) and — at its
 ///   <see cref="TileRenderTier.Aggregate"/> zooms — its aggregate circles (<see cref="AggregatePaint"/>). Each layer's
 ///   <c>minzoom</c>/<c>maxzoom</c> is the tier's zoom run (<see cref="ILodPolicy"/> within the type's own zoom range;
 ///   <c>maxzoom</c> is exclusive in the style spec, so it is the run's last zoom + 1, left out at the top zoom). A type
@@ -135,6 +136,8 @@ public static class TileStyleDocument
         for (var kind = 0; kind < byKind.Length; kind++) byKind[kind] = [];
         foreach (var (type, runs) in types)
             AddTypeLayers(byKind, layerSet, type, runs);
+
+        byKind[3] = DensestPointsFirst(byKind[3]);
 
         foreach (var layer in byKind.SelectMany(kind => kind))
             layers.Add(layer);
@@ -283,6 +286,16 @@ public static class TileStyleDocument
         if (runs.Aggregate is { } aggregate)
             byKind[4].Add(AggregateLayer(layerId, DefaultColor(layerSet, type), aggregate));
     }
+
+    /// <summary>
+    /// The types' point layers in draw order (XD01-632): the densest first — a later layer is drawn above — by each type's
+    /// first vector zoom (its <c>minzoom</c>, none = 0), descending, ties in catalog order. A type's vector tier starts
+    /// where its calibrated density first fits a tile, so a dense network's poles are drawn below its sparse equipment
+    /// (switches, breakers, capacitor banks), which they would otherwise hide. A Project's <c>sortOrder</c> still reorders
+    /// them on the map (<c>tileLayerOrder</c>); the legend, which can't see these zooms, keeps provider order for ties.
+    /// </summary>
+    private static List<JsonObject> DensestPointsFirst(List<JsonObject> pointLayers) =>
+        [.. pointLayers.OrderByDescending(layer => layer["minzoom"]?.GetValue<int>() ?? 0)];
 
     /// <summary>The <c>circle-radius</c> of a type whose vector tier starts at <paramref name="firstZoom"/> (<see cref="PointRadiusStops"/>).</summary>
     public static JsonArray PointRadiusFrom(int firstZoom) => ZoomCurve(firstZoom, PointRadiusStops);
