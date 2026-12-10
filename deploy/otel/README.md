@@ -104,6 +104,12 @@ stack and keeps its volumes; `down -v` deletes the stored telemetry (nothing els
 - `ALERT_*` — the alert receivers, [Alerts](#alerts). Leave them unset locally: email goes to Mailpit, Telegram to the
   local sink `telegram-sink` (an HTTP echo answering as Telegram's `sendMessage` does). No real message is sent.
 
+The .NET hosts never load `.env` (XD01-635): `deploy/server` (server, gateway, ipbilling-server),
+`deploy/neutral-operator` and every `deploy/distributor-silo` silo read `hosts.env` (git-ignored,
+[`hosts.env.example`](hosts.env.example), filled by `fetch-secrets.sh`) — only `NEW_RELIC_LICENSE_KEY` (and an optional
+`OTEL_EXPORTER_OTLP_HEADERS`), the one credential `AddGeoAssetsObservability` reads, so no container but the stack's own
+holds the Grafana, Postgres or alert passwords. A credential a host should get goes in `hosts.env`, never in `.env`.
+
 [`collector/checks.compose.yaml`](collector/checks.compose.yaml) names the hosts it probes and the Postgres servers it
 reads. A host you do not run shows as *not ready* (and its alert fires after five minutes): drop it there.
 
@@ -304,7 +310,8 @@ To stop sending to a vendor, remove it from the `*/vendors` pipelines — no app
 New Relic's ingest key is stored in the `geoassets-otel-kv` Key Vault (GeoAssets subscription, `Develop` resource group).
 Instead of pasting it into `.env` by hand, run `az login` then `./fetch-secrets.sh` (role `Key Vault Secrets User` or
 `Secrets Officer` on `geoassets-otel-kv`). It fills in `NEW_RELIC_LICENSE_KEY`, `AZURE_MONITOR_CONNECTION_STRING`,
-`DD_API_KEY` and `DD_SITE` once their secrets exist in the vault:
+`DD_API_KEY` and `DD_SITE` once their secrets exist in the vault, and `NEW_RELIC_LICENSE_KEY` into `hosts.env` too (the
+hosts' file, below):
 
 - **Azure Monitor** (once per environment, `Contributor` on the resource group and `Key Vault Secrets Officer` on the
   vault): find the Application Insights resource (`az monitor app-insights component show --app geoassets-insights

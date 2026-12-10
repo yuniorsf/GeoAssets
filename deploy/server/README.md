@@ -8,13 +8,15 @@ vendor" for why no Collector is needed for New Relic).
 This is a local stand-in for the production secret-injection path this repo
 doesn't have yet (no App Service/Container App/CI deploy job exists — see
 XD01 for tracking). `NEW_RELIC_LICENSE_KEY` here comes from the same Key
-Vault-backed file the local OTel Collector uses, not a hardcoded value.
+Vault as the local OTel Collector's, not a hardcoded value — written to
+`deploy/otel/hosts.env`, which holds nothing else (XD01-635).
 
 ## Running it
 
 ```bash
 # 1. New Relic license key — pulled from Key Vault, shared with deploy/otel/
-#    (optional: without deploy/otel/.env the stack still starts, exporting no telemetry to a vendor)
+#    (into deploy/otel/hosts.env, the hosts' only env file of deploy/otel — XD01-635; optional: without it the stack
+#    still starts, exporting no telemetry to a vendor)
 cd ../otel
 az login   # if not already
 ./fetch-secrets.sh
@@ -179,7 +181,7 @@ caller's grants reach on `GET …/service-orders` (XD01-603). The sync's check i
 refusing the feeds (no or rejected `ServiceAuth` credentials).
 
 It does not read this stack's `.env` as its environment (that file carries the kernel's own `AzureAdCiam__ClientId` and
-`AdditionalAudiences`), only `../otel/.env`'s vendor credentials; the OTLP target follows `.env`'s
+`AdditionalAudiences`), only `../otel/hosts.env`'s telemetry credential; the OTLP target follows `.env`'s
 `Observability__Otlp__Endpoint`/`__Protocol` like the kernel's. A blank `AzureAdCiam__Instance`/`ClientId` would make
 Microsoft.Identity.Web fail every request, `/healthz` included, so the unset defaults are placeholders: without any of
 these variables the container still starts and stays healthy (`/healthz` 200, `/readyz` 503, `/api/ip-billing/**` 401),

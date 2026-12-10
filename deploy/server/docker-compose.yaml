@@ -35,20 +35,18 @@ services:
     build:
       context: ../..
       dockerfile: apps/GeoAssets.Server/Dockerfile
-    # NEW_RELIC_LICENSE_KEY (and the other vendor credentials) come from the
-    # same Key Vault-backed .env used by the local OTel Collector — see
-    # deploy/otel/README.md "Pulling credentials from Key Vault instead".
-    # Run `deploy/otel/fetch-secrets.sh` (or copy deploy/otel/.env.example)
-    # and start the stack with GEOASSETS_TELEMETRY_EXPORT=true to export
-    # telemetry; without both the server still starts, exporting nothing to a
-    # vendor.
+    # NEW_RELIC_LICENSE_KEY comes from the git-ignored deploy/otel/hosts.env (XD01-635: only the hosts' telemetry
+    # credential, never the Collector's .env with its database and Grafana passwords) — see deploy/otel/README.md
+    # "Pulling credentials from Key Vault instead". Run `deploy/otel/fetch-secrets.sh` (or copy
+    # deploy/otel/hosts.env.example) and start the stack with GEOASSETS_TELEMETRY_EXPORT=true to export telemetry;
+    # without both the server still starts, exporting nothing to a vendor.
     env_file:
-      - path: ../otel/.env
+      - path: ../otel/hosts.env
         required: false
       - .env
     environment:
       ASPNETCORE_ENVIRONMENT: Production
-      # Telemetry export to the vendors of ../otel/.env stays off until you start the stack with
+      # Telemetry export to the vendors of ../otel/hosts.env stays off until you start the stack with
       # GEOASSETS_TELEMETRY_EXPORT=true (e.g. `GEOASSETS_TELEMETRY_EXPORT=true docker compose up -d`).
       Observability__ExportEnabled: ${GEOASSETS_TELEMETRY_EXPORT:-false}
       # XD01-605: every host on this Postgres caps its pool, so together they stay below its max_connections (100): see
@@ -93,7 +91,7 @@ services:
       context: ../..
       dockerfile: apps/GeoAssets.Gateway/Dockerfile
     env_file:
-      - path: ../otel/.env
+      - path: ../otel/hosts.env
         required: false
       # The distributor silos' routes (XD01-447/XD01-454): one Destinations__GeoAssets__Silos__<tenant domain> line per
       # company silo, in the git-ignored deploy/distributor-silo/gateway-silos.env (copy its .example). Read on every `up`,
@@ -103,7 +101,7 @@ services:
         required: false
     environment:
       ASPNETCORE_ENVIRONMENT: Production
-      # Telemetry export to the vendors of ../otel/.env stays off until you start the stack with
+      # Telemetry export to the vendors of ../otel/hosts.env stays off until you start the stack with
       # GEOASSETS_TELEMETRY_EXPORT=true (e.g. `GEOASSETS_TELEMETRY_EXPORT=true docker compose up -d`).
       Observability__ExportEnabled: ${GEOASSETS_TELEMETRY_EXPORT:-false}
       Destinations__GeoAssets__Shared: http://server:8080
@@ -178,14 +176,14 @@ services:
     build:
       context: ../..
       dockerfile: apps/GeoAssets.IpBilling.Server/Dockerfile
-    # Only the vendor credentials of ../otel/.env: this stack's .env holds the kernel's own AzureAdCiam__ClientId and
+    # Only the hosts' telemetry credential of ../otel/hosts.env: this stack's .env holds the kernel's own AzureAdCiam__ClientId and
     # AdditionalAudiences, which are not this host's — its settings are named below.
     env_file:
-      - path: ../otel/.env
+      - path: ../otel/hosts.env
         required: false
     environment:
       ASPNETCORE_ENVIRONMENT: Production
-      # Telemetry export to the vendors of ../otel/.env stays off until you start the stack with
+      # Telemetry export to the vendors of ../otel/hosts.env stays off until you start the stack with
       # GEOASSETS_TELEMETRY_EXPORT=true (e.g. `GEOASSETS_TELEMETRY_EXPORT=true docker compose up -d`).
       Observability__ExportEnabled: ${GEOASSETS_TELEMETRY_EXPORT:-false}
       # The same OTLP target as the server service when .env sets one (e.g. the local Collector of deploy/otel).
