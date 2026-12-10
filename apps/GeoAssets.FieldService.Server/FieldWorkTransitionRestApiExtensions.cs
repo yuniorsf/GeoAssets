@@ -103,9 +103,9 @@ internal static class FieldWorkTransitionRestApiExtensions
             var transitioned = await FieldWorkOrderTransitioner.TransitionAsync(
                 order, request.NewStatus, timeProvider, fieldWorkOrderType, guard, devicePoint, ct).ConfigureAwait(false);
 
-            await serviceOrders.UpdateAsync(CopyWithRowVersion(transitioned, request.RowVersion), ct).ConfigureAwait(false);
+            var saved = await SaveAsync(serviceOrders, transitioned, request.RowVersion, ct).ConfigureAwait(false);
 
-            return Results.Ok(FieldWorkTransitionResponse.FromDomain(transitioned));
+            return Results.Ok(FieldWorkTransitionResponse.FromDomain(saved));
         }
         catch (ArgumentException ex)
         {
@@ -128,6 +128,20 @@ internal static class FieldWorkTransitionRestApiExtensions
         {
             return GeoCoreUnavailableProblem.From(ex);
         }
+    }
+
+    /// <summary>
+    /// Saves <paramref name="transitioned"/> under the caller's <paramref name="rowVersion"/> and answers the saved order:
+    /// the save gives the row a new RowVersion that UpdateAsync doesn't hand back, and the caller's next transition must
+    /// present that one (XD01-622).
+    /// </summary>
+    private static async Task<ServiceOrder> SaveAsync(
+        IServiceOrderRepository serviceOrders, ServiceOrder transitioned, byte[] rowVersion, CancellationToken ct)
+    {
+        await serviceOrders.UpdateAsync(CopyWithRowVersion(transitioned, rowVersion), ct).ConfigureAwait(false);
+
+        return await serviceOrders.GetByIdAsync(transitioned.Id, ct).ConfigureAwait(false) as ServiceOrder
+            ?? throw new KeyNotFoundException($"ServiceOrder '{transitioned.Id}' not found after its transition.");
     }
 
     private static ServiceOrder CopyWithRowVersion(ServiceOrder source, byte[] rowVersion) => new()
