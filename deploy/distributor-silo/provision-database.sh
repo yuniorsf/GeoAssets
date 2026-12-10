@@ -97,7 +97,7 @@ fi
 
 # psql inside the container (PGPASSWORD passed by name, so its value never appears on a command line).
 psql_in_container() {
-  docker exec -e PGPASSWORD "$postgres_container" psql -v ON_ERROR_STOP=1 -U postgres -d postgres "$@"
+  docker exec -e PGPASSWORD -e PGAPPNAME=geoassets-provision-database "$postgres_container" psql -v ON_ERROR_STOP=1 -U postgres -d postgres "$@"
 }
 
 attempt=0
@@ -145,6 +145,6 @@ for context in GeoIdentityDbContext ServiceOrderDbContext ProjectDbContext; do
     --connection "$connection"
 done
 
-applied="$(docker exec -e PGPASSWORD "$postgres_container" psql -v ON_ERROR_STOP=1 -U postgres -d "$database" -tAc \
+applied="$(docker exec -e PGPASSWORD -e PGAPPNAME=geoassets-provision-database "$postgres_container" psql -v ON_ERROR_STOP=1 -U postgres -d "$database" -tAc \
   'SELECT count(*) FROM "__EFMigrationsHistory"')"
 echo "Done: ${database} has ${applied} applied migration(s). Start the silo: see deploy/distributor-silo/README.md."

@@ -69,7 +69,7 @@ case "$command" in
     stamp="$(date -u +%Y%m%dT%H%M%SZ)"
     started=$(date +%s)
     echo "Base backup of ${container} into base-${stamp}/…"
-    docker exec -u postgres "$container" pg_basebackup -D "/var/lib/postgresql/backups/base-${stamp}" \
+    docker exec -u postgres -e PGAPPNAME=geoassets-backup "$container" pg_basebackup -D "/var/lib/postgresql/backups/base-${stamp}" \
       -Ft -z -X stream -c fast -l "base-${stamp}"
     echo "Done in $(( $(date +%s) - started )) s: $(docker exec "$container" du -sh "/var/lib/postgresql/backups/base-${stamp}" | cut -f1)."
     ;;
@@ -80,7 +80,7 @@ case "$command" in
     stamp="$(date -u +%Y%m%dT%H%M%SZ)"
     started=$(date +%s)
     echo "Logical dump of ${database} into dump-${stamp}.dump…"
-    docker exec -u postgres "$container" pg_dump -Fc -f "/var/lib/postgresql/backups/dump-${stamp}.dump" "$database"
+    docker exec -u postgres -e PGAPPNAME=geoassets-backup "$container" pg_dump -Fc -f "/var/lib/postgresql/backups/dump-${stamp}.dump" "$database"
     echo "Done in $(( $(date +%s) - started )) s: $(docker exec "$container" du -sh "/var/lib/postgresql/backups/dump-${stamp}.dump" | cut -f1)."
     echo "Restore it into an empty database with: pg_restore -d <database> -j 4 dump-${stamp}.dump"
     ;;

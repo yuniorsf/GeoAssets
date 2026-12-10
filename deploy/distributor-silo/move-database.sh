@@ -64,12 +64,12 @@ SOURCE_PGPASSWORD="$(env_value "$server_env_file" POSTGRES_PASSWORD)"
 export SOURCE_PGPASSWORD
 
 in_target() {
-  docker exec -u postgres -e SOURCE_PGPASSWORD "$target_container" "$@"
+  docker exec -u postgres -e SOURCE_PGPASSWORD -e PGAPPNAME=geoassets-move-database "$target_container" "$@"
 }
 
 # The same, reading this script's stdin.
 in_target_stdin() {
-  docker exec -i -u postgres "$target_container" "$@"
+  docker exec -i -u postgres -e PGAPPNAME=geoassets-move-database "$target_container" "$@"
 }
 
 until in_target pg_isready -q; do sleep 1; done
