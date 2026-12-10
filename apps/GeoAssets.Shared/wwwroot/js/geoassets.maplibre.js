@@ -443,12 +443,42 @@ function usesZoom(value) {
 }
 
 /**
+ * XD01-631: `value`'s zoom curve — a top-level `['interpolate', interpolation, ['zoom'], z₀, v₀, …]`, as the style draws a
+ * type's points (TileStyleDocument.PointRadiusStops) — as its head (up to the first stop) and its [zoom, value] stops,
+ * else null. MapLibre takes zoom only as such a curve's input, so a value built on one (a case, a state match, a
+ * division) is built per stop (overZoomStops).
+ */
+function zoomCurveOf(value) {
+    if (!Array.isArray(value) || value[0] !== 'interpolate' || !Array.isArray(value[2]) || value[2][0] !== 'zoom') return null;
+    if (value.length < 5 || (value.length - 3) % 2 !== 0) return null;
+    const stops = [];
+    for (let i = 3; i < value.length; i += 2) stops.push([value[i], value[i + 1]]);
+    return { head: value.slice(0, 3), stops };
+}
+
+/**
+ * `fn(value)`, or — when `value` is a zoom curve (zoomCurveOf) — the same curve with `fn(stop value, stop index)` at each
+ * stop, collapsed to that one value when every stop gives the same (a constant override stays a constant).
+ */
+export function overZoomStops(value, fn) {
+    const curve = zoomCurveOf(value);
+    if (!curve) return fn(value, 0);
+    const outputs = curve.stops.map(([, stopValue], i) => fn(stopValue, i));
+    const first = JSON.stringify(outputs[0]);
+    if (outputs.every(output => JSON.stringify(output) === first)) return outputs[0];
+    return [...curve.head, ...curve.stops.flatMap(([zoom], i) => [zoom, outputs[i]])];
+}
+
+/**
  * `base` (a paint value or expression) with each state group's value where the feature id matches. A group whose
  * value is null (a state that keeps the property, e.g. `disabled`'s width) keeps `base`. A zoom expression can't be
- * nested in `match`, so a property whose base uses zoom is left as it is.
+ * nested in `match`: a zoom curve's base (a type's point radius, XD01-631) gets the match at each stop, any other
+ * property whose base uses zoom is left as it is.
  */
 export function stateExpression(base, groups, valueFor) {
-    if (!groups.length || usesZoom(base)) return base;
+    if (!groups.length) return base;
+    if (zoomCurveOf(base)) return overZoomStops(base, stopBase => stateExpression(stopBase, groups, valueFor));
+    if (usesZoom(base)) return base;
     const expression = ['match', ['to-string', ['id']]];
     for (const { name, ids } of groups) {
         const value = valueFor(name);
@@ -1019,6 +1049,15 @@ function caseOver(conditions, values, fallback) {
  * class's — `['case', class₁, value₁, …, fallback]`. Steps 1, 3 and 4 only for a data-driven property of a feature layer.
  */
 export function scopedPropertyValue(row, layer, typeScope, original, aggregate) {
+    if (!zoomCurveOf(original)) return scopedPropertyValueAt(row, layer, typeScope, original, aggregate);
+    // XD01-631: a zoom curve (a type's point radius) is scoped at each stop, its stop value as the original.
+    const values = zoomCurveOf(original).stops.map(([, stopValue]) => scopedPropertyValueAt(row, layer, typeScope, stopValue, aggregate));
+    if (values.every(value => value === undefined)) return undefined;
+    return overZoomStops(original, (stopValue, i) => values[i] === undefined ? stopValue : values[i]);
+}
+
+/** scopedPropertyValue for an `original` that is not a zoom curve: a value that otherwise uses zoom is left as it is. */
+function scopedPropertyValueAt(row, layer, typeScope, original, aggregate) {
     if (usesZoom(original)) return undefined;
     const fallbackOf = value => value ?? SCOPE_DEFAULTS[row.prop];
     const featureLevel = !aggregate && !row.constant;
@@ -1974,8 +2013,13 @@ const MARKER_PAINT = Object.freeze([
     ['icon-translate', 'circle-translate']
 ]);
 
-/** `radius` (a circle-radius) as an icon-size: radius ÷ MARKER_BASE_RADIUS (a zoom expression can't be divided: the default radius). */
+/**
+ * `radius` (a circle-radius) as an icon-size: radius ÷ MARKER_BASE_RADIUS — at each stop of a zoom curve (a type's point
+ * radius, XD01-631), so a shaped marker keeps its circle's size at every zoom; any other zoom expression can't be
+ * divided: the default radius.
+ */
 export function markerIconSize(radius) {
+    if (zoomCurveOf(radius)) return overZoomStops(radius, markerIconSize);
     const value = radius === undefined || radius === null || usesZoom(radius) ? SCOPE_DEFAULTS['circle-radius'] : radius;
     return typeof value === 'number' ? value / MARKER_BASE_RADIUS : ['/', value, MARKER_BASE_RADIUS];
 }

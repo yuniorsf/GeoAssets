@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-    planStyleUpdate, tileVersionOf, tokenScopeOf, isUnder, stateGroups, stateExpression, dashArrayOf, effectiveStyle,
+    planStyleUpdate, tileVersionOf, tokenScopeOf, isUnder, stateGroups, stateExpression, overZoomStops, dashArrayOf, effectiveStyle,
     toSourceFeature, wmsTileUrl, expandSubdomains, boundsOf, nearestVertex, featureIdOf, roundGeometry, toMapLibreZoom,
     fromMapLibreZoom, LIBRARIES, rasterTierOf, tileStyleInfo, withoutHiddenIds, tileBoundsOf, tileVertices, isTileSource, tileSetKeyOfHit,
     LOCAL_LIBRARIES, librariesFor, PACK_PROTOCOL, packTileTemplate, parsePackTileUrl, mvtLayerNames, packVectorLayers,
@@ -88,7 +88,11 @@ test('the state expression matches the ids and keeps the base elsewhere', () => 
         ['match', ['to-string', ['id']], ['a'], '#89b4fa', ['c'], '#ff0000', '#ff0000']);
     assert.equal(stateExpression('#ff0000', [], value), '#ff0000');
     const zoomed = ['interpolate', ['linear'], ['zoom'], 5, 1, 10, 3];
-    assert.equal(stateExpression(zoomed, groups, value), zoomed);
+    assert.deepEqual(stateExpression(zoomed, groups, value), ['interpolate', ['linear'], ['zoom'], 5,
+        ['match', ['to-string', ['id']], ['a'], '#89b4fa', ['c'], 1, 1], 10,
+        ['match', ['to-string', ['id']], ['a'], '#89b4fa', ['c'], 3, 3]]);
+    const stepped = ['step', ['zoom'], 1, 10, 3];
+    assert.equal(stateExpression(stepped, groups, value), stepped, 'a non-curve zoom expression is returned as is');
 });
 
 test('dash arrays are converted to line widths', () => {
@@ -731,13 +735,39 @@ test('scopeVisibilityFilter: no feature of a hidden rule (first-match) or hidden
     assert.deepEqual(scopeVisibilityFilter({ layer: null, rules: [r0, r1], scheme }), ['all', hiddenRule, hiddenClass]);
 });
 
-test('scopedPropertyValue: nothing in scope, or a zoom-driven value, is left as the style has it', () => {
+test('scopedPropertyValue: nothing in scope is left as the style has it; a zoom curve is scoped per stop, another zoom expression is left', () => {
     const style = { color: '#f00' };
     assert.equal(scopedPropertyValue(colorRow, {}, noScope, '#123', false), undefined);
     const zoomed = ['interpolate', ['linear'], ['zoom'], 0, '#000', 10, '#fff'];
-    assert.equal(scopedPropertyValue(colorRow, {}, { ...noScope, layer: { style } }, zoomed, false), undefined);
+    assert.equal(scopedPropertyValue(colorRow, {}, { ...noScope, layer: { style } }, zoomed, false), '#f00');
+    const stepped = ['step', ['zoom'], '#000', 10, '#fff'];
+    assert.equal(scopedPropertyValue(colorRow, {}, { ...noScope, layer: { style } }, stepped, false), undefined);
     assert.equal(scopedPropertyValue(colorRow, {}, { ...noScope, layer: { style: null } }, '#123', false), undefined);
     assert.equal(scopedPropertyValue(widthRow, {}, { ...noScope, layer: { style } }, 2, false), undefined, 'the override sets no width');
+});
+
+test('overZoomStops: a plain value is mapped once; a zoom curve per stop, collapsed when equal; a step is not a curve', () => {
+    const calls = [];
+    assert.equal(overZoomStops(4, (v, i) => { calls.push([v, i]); return v * 2; }), 8);
+    assert.deepEqual(calls, [[4, 0]]);
+    const curve = ['interpolate', ['linear'], ['zoom'], 14, 2, 15, 3];
+    const seen = [];
+    assert.deepEqual(overZoomStops(curve, (v, i) => { seen.push([v, i]); return v + i; }), ['interpolate', ['linear'], ['zoom'], 14, 2, 15, 4]);
+    assert.deepEqual(seen, [[2, 0], [3, 1]]);
+    assert.equal(overZoomStops(curve, () => 7), 7);
+    const step = ['step', ['zoom'], 1, 10, 3];
+    assert.equal(overZoomStops(step, () => 'x'), 'x');
+});
+
+test('scopedPropertyValue: a point radius curve — untouched without scope, a constant Project radius collapses, a rule is per stop', () => {
+    const radiusRow = { prop: 'circle-radius', value: s => (Number.isFinite(s.radius) ? s.radius : undefined), cls: 'size' };
+    const curve = ['interpolate', ['linear'], ['zoom'], 14, 2, 15, 3, 17, 5, 19, 6];
+    assert.equal(scopedPropertyValue(radiusRow, {}, noScope, curve, false), undefined);
+    assert.equal(scopedPropertyValue(radiusRow, {}, { ...noScope, layer: { style: { radius: 7 } } }, curve, false), 7);
+    const cond = [eq('a', 'x')];
+    const result = scopedPropertyValue(radiusRow, {}, { ...noScope, rules: [{ conditions: cond, style: { radius: 9 } }] }, curve, false);
+    const perStop = fallback => ['case', ['==', get('a'), 'x'], 9, fallback];
+    assert.deepEqual(result, ['interpolate', ['linear'], ['zoom'], 14, perStop(2), 15, perStop(3), 17, perStop(5), 19, perStop(6)]);
 });
 
 test('scopedPropertyValue: the asset type\'s override replaces the value; on an aggregate layer only the rows it takes', () => {

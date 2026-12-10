@@ -29,7 +29,8 @@ namespace GeoAssets.Server.Tiles;
 ///   (a rule whose layer is gone gives the default, as the resolver does), else the type's default layer, else its color.
 ///   Ordering conditions compare numbers only, as the resolver does (a non-numeric attribute never matches; MapLibre's
 ///   string-to-number reads hexadecimal too, the resolver does not). Paint follows <c>SkiaFeaturePainter</c>: 5 px points,
-///   2 px lines, polygons filled at 35 % with a 1.5 px outline.</item>
+///   2 px lines, polygons filled at 35 % with a 1.5 px outline — except that a type's points grow with zoom from its first
+///   vector zoom (<see cref="PointRadiusStops"/>, XD01-631), where the painter keeps 5 px.</item>
 ///   <item><c>metadata</c>: <c>geoassets:layerSet</c> and <c>geoassets:version</c> (the <c>{v}</c> in every URL).</item>
 ///   <item><b>Keyed sources</b> (XD01-459, additive — with none the style is exactly the above): each deployment-wide
 ///   <see cref="PublishedTileSource"/> is one more source, <see cref="KeyedSourceId"/> (<c>tiles:
@@ -60,6 +61,17 @@ public static class TileStyleDocument
     private const double PointRadius = 5;
     private const double PointOpacity = 0.78;
     private const double PointStrokeWidth = 1.5;
+
+    /// <summary>
+    /// A type's point radius by zoom past its first vector zoom (XD01-631): a (zooms after it, radius px) stop each. A type's
+    /// vector tier starts where its calibrated density first fits a tile, the densest zoom it is drawn at, so its points
+    /// start small and reach <see cref="PointRadius"/> three zooms later — a dense network's poles stay apart at street
+    /// level, a sparse type (vector from z0) is full size from z3.
+    /// </summary>
+    public static IReadOnlyList<(int ZoomsAfterFirst, double Radius)> PointRadiusStops { get; } = [(0, 2), (1, 3), (3, PointRadius), (5, 6)];
+
+    /// <summary>A type's point outline width by zoom past its first vector zoom, as <see cref="PointRadiusStops"/> (XD01-631).</summary>
+    public static IReadOnlyList<(int ZoomsAfterFirst, double Width)> PointStrokeWidthStops { get; } = [(0, 0.5), (3, PointStrokeWidth)];
 
     /// <summary>
     /// An aggregate cell's width on screen: a 512 px vector tile over the provider's 64 × 64 aggregate grid
@@ -259,17 +271,36 @@ public static class TileStyleDocument
             {
                 byKind[3].Add(VectorLayer($"{layerId}-point", "circle", layerId, vector, PointTypes, new JsonObject
                 {
-                    ["circle-radius"] = PointRadius,
+                    ["circle-radius"] = PointRadiusFrom(vector.Min),
                     ["circle-color"] = color.DeepClone(),
                     ["circle-opacity"] = PointOpacity,
                     ["circle-stroke-color"] = color.DeepClone(),
-                    ["circle-stroke-width"] = PointStrokeWidth,
+                    ["circle-stroke-width"] = PointStrokeWidthFrom(vector.Min),
                 }));
             }
         }
 
         if (runs.Aggregate is { } aggregate)
             byKind[4].Add(AggregateLayer(layerId, DefaultColor(layerSet, type), aggregate));
+    }
+
+    /// <summary>The <c>circle-radius</c> of a type whose vector tier starts at <paramref name="firstZoom"/> (<see cref="PointRadiusStops"/>).</summary>
+    public static JsonArray PointRadiusFrom(int firstZoom) => ZoomCurve(firstZoom, PointRadiusStops);
+
+    /// <summary>The <c>circle-stroke-width</c> of a type whose vector tier starts at <paramref name="firstZoom"/> (<see cref="PointStrokeWidthStops"/>).</summary>
+    public static JsonArray PointStrokeWidthFrom(int firstZoom) => ZoomCurve(firstZoom, PointStrokeWidthStops);
+
+    /// <summary><c>["interpolate", ["linear"], ["zoom"], firstZoom + z₀, v₀, …]</c>: linear between the stops, clamped outside.</summary>
+    private static JsonArray ZoomCurve(int firstZoom, IReadOnlyList<(int ZoomsAfterFirst, double Value)> stops)
+    {
+        var curve = new JsonArray("interpolate", new JsonArray("linear"), new JsonArray("zoom"));
+        foreach (var (zoomsAfterFirst, value) in stops)
+        {
+            curve.Add(firstZoom + zoomsAfterFirst);
+            curve.Add(value);
+        }
+
+        return curve;
     }
 
     private static JsonObject AggregateLayer(string layerId, string color, ZoomRun run) =>
