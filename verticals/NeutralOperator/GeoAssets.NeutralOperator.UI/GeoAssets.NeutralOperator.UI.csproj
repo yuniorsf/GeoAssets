@@ -16,6 +16,9 @@
 
   <ItemGroup>
     <PackageReference Include="Microsoft.AspNetCore.Components.Web" Version="10.0.7" />
+    <!-- XD01-634: pin past the vulnerable Microsoft.Extensions.Validation pulled transitively by
+         Microsoft.AspNetCore.Components.Forms (GHSA-rqwp-67g9-2w53, CVE-2026-136568). -->
+    <PackageReference Include="Microsoft.Extensions.Validation" Version="10.0.16" />
     <PackageReference Include="Microsoft.AspNetCore.Components.Authorization" Version="10.0.7" />
   </ItemGroup>
 

@@ -17,6 +17,9 @@
     <!-- Decodes the caller's bearer token to resolve the rate limiter's partition key (XD01-214, XD01-393) — only decodes
          when AzureAdCiam is not configured; see GatewayTokenValidator. -->
     <PackageReference Include="System.IdentityModel.Tokens.Jwt" Version="8.23.0" />
+    <!-- XD01-634: pin past the vulnerable Microsoft.Bcl.Cryptography 10.0.2 pulled transitively by
+         Microsoft.IdentityModel.Tokens (GHSA-jhxf-6qff-p2jg, CVE-2026-128145). -->
+    <PackageReference Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
     <!-- XD01-398: the CIAM tenant's OpenID Connect metadata (issuer, signing keys), cached by ConfigurationManager, that
          GatewayTokenValidator validates the token's signature, issuer and lifetime against. Same IdentityModel version. -->
     <PackageReference Include="Microsoft.IdentityModel.Protocols.OpenIdConnect" Version="8.23.0" />

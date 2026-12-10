@@ -6,7 +6,7 @@
 # The scripts come from the same checkout as the host images, so a migration added by a ticket is in the next build. The
 # runner scripts and seed data are bind-mounted from deploy/test/ at run time (deploy/test/ is in .dockerignore, so
 # editing them never rebuilds this or any host image).
-FROM mcr.microsoft.com/dotnet/sdk:10.0.404@sha256:bef136a371963aaa46ec97882845ef6f54dec15728bb4b128b1c2a400ffbc9b4 AS sql
+FROM mcr.microsoft.com/dotnet/sdk:10.0.405@sha256:aff8e56307cc2389d1b07d60a2d9512402361d445be6e24630e1edf89ae50bcd AS sql
 # The same protoc override as the host images (Grpc.Tools' arm64 protoc segfaults on Docker Desktop VM kernels).
 RUN apt-get update && \
     apt-get install -y --no-install-recommends protobuf-compiler && \
@@ -52,7 +52,7 @@ RUN --mount=type=cache,id=nuget,target=/root/.nuget/packages,sharing=locked \
     script field-service         verticals/FieldService/GeoAssets.FieldService.Persistence FieldServiceDbContext; \
     ls -l /sql
 
-FROM mcr.microsoft.com/dotnet/aspnet:10.0.15@sha256:12b1135f5f8b3c0a214f2a680ff2033dff4f684f445d6c697d9524ceeb303586
+FROM mcr.microsoft.com/dotnet/aspnet:10.0.16@sha256:e4f02c02f087efd118ac2d279306df7ef2c686945dd9e42e53a5666564830cd7
 RUN apt-get update && \
     apt-get install -y --no-install-recommends postgresql-client && \
     rm -rf /var/lib/apt/lists/*

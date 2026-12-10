@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1.29.0@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
 # Build context must be the repo root (GeoAssets.Web references sibling
 # projects under core/, providers/, apps/GeoAssets.Shared) — see deploy/web/docker-compose.yaml.
-FROM mcr.microsoft.com/dotnet/sdk:10.0.404@sha256:bef136a371963aaa46ec97882845ef6f54dec15728bb4b128b1c2a400ffbc9b4 AS build
+FROM mcr.microsoft.com/dotnet/sdk:10.0.405@sha256:aff8e56307cc2389d1b07d60a2d9512402361d445be6e24630e1edf89ae50bcd AS build
 WORKDIR /src
 # Restore from the solution-level build files and every project file only (their directory layout kept), so the restore
 # layer is reused until a .csproj or Directory.Build.props changes; packages live in the BuildKit cache mount.
