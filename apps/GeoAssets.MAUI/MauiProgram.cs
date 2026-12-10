@@ -213,6 +213,11 @@ internal static class MauiProgram
         // XD01-260: pole census's "pole lookup via IGeoCoreClient.GetFeatureByIdAsync" AC —
         // same Core GeoAssets Server this host already talks to for everything else.
         builder.Services.AddGeoCoreRestClient(geoAssetsServerBaseUrl.TrimEnd('/') + "/api/geoassets");
+        // Its requests go through the named client "GeoAssetsServer:default" (FederatedGeoCoreClientResolver), not
+        // "GeoAssetsServer", and this host has no service-caller token provider (what the server hosts authenticate it
+        // with): give it the signed-in user's token too, or the kernel answers 401 and the pole never loads (XD01-626).
+        builder.Services.AddHttpClient("GeoAssetsServer:default")
+            .AddHttpMessageHandler<MsalAuthorizationHandler>();
 
         // The map context menu's feature actions (XD01-370) — the same server, the same token-carrying client.
         builder.Services.AddFeatureActionsRest(geoAssetsServerBaseUrl);
