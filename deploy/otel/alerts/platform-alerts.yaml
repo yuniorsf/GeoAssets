@@ -6,6 +6,8 @@
 #   httpcheck.status (the Collector's http_check)    → httpcheck_status (one series per status class, 1 = the class seen)
 #   postgresql.db_size (the Collector's postgresql)   → postgresql_db_size_bytes, by postgresql_database_name and
 #                                                        postgresql_server (promoted resource attributes)
+#   postgresql.commits (the Collector's postgresql)   → postgresql_commits_total, the same labels (a cumulative counter
+#                                                        read from pg_stat_database)
 #
 # Routing (deploy/otel/alertmanager): severity warning|critical → the team (email + Telegram), business hours only
 # (08–18 America/Bahia) in every environment but the local ones.
@@ -115,3 +117,22 @@ groups:
             Its databases hold more than 80 % of the storage planned for it (geoassets:postgres_storage_capacity_bytes).
             The Flexible Server auto-grows its disk, so nothing stops yet; raise storage_mb in the Terraform (and the
             capacity here) or find what grew — the "Pilot overview" dashboard lists the databases' sizes.
+
+      - alert: GeoAssetsPostgresCrashRecovery
+        # XD01-648: a backend of the server died abnormally (a signal, an exit code other than 0/1), so Postgres ended
+        # every connection, replayed its WAL and started again — every open transaction on it was aborted. Postgres keeps
+        # its statistics across a clean shutdown and discards them after any crash recovery (also after a restore from a
+        # base backup), so a reset of pg_stat_database's commit counter marks it, and only it; nothing else resets that
+        # counter but pg_stat_reset() or a database dropped and re-created under the same name. Firing for the 10 minutes
+        # after it, no `for:` (the recovery itself lasts seconds).
+        expr: max by (postgresql_server) (resets(postgresql_commits_total[10m])) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: "Postgres server {{ $labels.postgresql_server }} went through crash recovery"
+          description: >-
+            Its statistics were reset {{ $value }} time(s) in the last 10 minutes: a backend crashed and Postgres
+            restarted every process, aborting the open transactions, or the server was restored from a backup. Its log
+            names the process ("server process (PID …) exited") and, with the connection logging of a silo's own Postgres
+            (XD01-648), the client that PID served ("connection received" with the same PID); on a Flexible Server, its
+            server logs. docs/runbooks/pilot-incident.md "A Postgres server crashed and recovered".

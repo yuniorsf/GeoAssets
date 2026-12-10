@@ -176,3 +176,103 @@ tests:
             exp_annotations:
               summary: "Postgres server silo-cepisa uses 85.94% of its storage"
               description: "Its databases hold more than 80 % of the storage planned for it (geoassets:postgres_storage_capacity_bytes). The Flexible Server auto-grows its disk, so nothing stops yet; raise storage_mb in the Terraform (and the capacity here) or find what grew — the \"Pilot overview\" dashboard lists the databases' sizes."
+
+  # A commit counter that only grows (no crash recovery) never fires.
+  - interval: 30s
+    input_series:
+      - series: 'postgresql_commits_total{postgresql_server="silo-cepisa", postgresql_database_name="geoassets_cepisa"}'
+        values: '100+10x40'
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: GeoAssetsPostgresCrashRecovery
+        exp_alerts: []
+      - eval_time: 10m
+        alertname: GeoAssetsPostgresCrashRecovery
+        exp_alerts: []
+      - eval_time: 19m
+        alertname: GeoAssetsPostgresCrashRecovery
+        exp_alerts: []
+
+  # The counter drops (statistics discarded by a crash recovery): fires right after, and stops once the drop is over 10 minutes old.
+  - interval: 30s
+    input_series:
+      - series: 'postgresql_commits_total{postgresql_server="silo-cepisa", postgresql_database_name="geoassets_cepisa"}'
+        values: '100+10x10 3+1x30'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: GeoAssetsPostgresCrashRecovery
+        exp_alerts: []
+      - eval_time: 6m
+        alertname: GeoAssetsPostgresCrashRecovery
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              postgresql_server: silo-cepisa
+            exp_annotations:
+              summary: "Postgres server silo-cepisa went through crash recovery"
+              description: "Its statistics were reset 1 time(s) in the last 10 minutes: a backend crashed and Postgres restarted every process, aborting the open transactions, or the server was restored from a backup. Its log names the process (\"server process (PID …) exited\") and, with the connection logging of a silo's own Postgres (XD01-648), the client that PID served (\"connection received\" with the same PID); on a Flexible Server, its server logs. docs/runbooks/pilot-incident.md \"A Postgres server crashed and recovered\"."
+      - eval_time: 10m
+        alertname: GeoAssetsPostgresCrashRecovery
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              postgresql_server: silo-cepisa
+            exp_annotations:
+              summary: "Postgres server silo-cepisa went through crash recovery"
+              description: "Its statistics were reset 1 time(s) in the last 10 minutes: a backend crashed and Postgres restarted every process, aborting the open transactions, or the server was restored from a backup. Its log names the process (\"server process (PID …) exited\") and, with the connection logging of a silo's own Postgres (XD01-648), the client that PID served (\"connection received\" with the same PID); on a Flexible Server, its server logs. docs/runbooks/pilot-incident.md \"A Postgres server crashed and recovered\"."
+      - eval_time: 17m
+        alertname: GeoAssetsPostgresCrashRecovery
+        exp_alerts: []
+
+  # Two servers, only one resets: only that server's alert fires.
+  - interval: 30s
+    input_series:
+      - series: 'postgresql_commits_total{postgresql_server="silo-cepisa", postgresql_database_name="geoassets_cepisa"}'
+        values: '100+10x10 3+1x30'
+      - series: 'postgresql_commits_total{postgresql_server="silo-coelba", postgresql_database_name="geoassets_coelba"}'
+        values: '100+10x40'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: GeoAssetsPostgresCrashRecovery
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              postgresql_server: silo-cepisa
+            exp_annotations:
+              summary: "Postgres server silo-cepisa went through crash recovery"
+              description: "Its statistics were reset 1 time(s) in the last 10 minutes: a backend crashed and Postgres restarted every process, aborting the open transactions, or the server was restored from a backup. Its log names the process (\"server process (PID …) exited\") and, with the connection logging of a silo's own Postgres (XD01-648), the client that PID served (\"connection received\" with the same PID); on a Flexible Server, its server logs. docs/runbooks/pilot-incident.md \"A Postgres server crashed and recovered\"."
+
+  # One server with two databases, only one resets: a single alert for the server (max by postgresql_server).
+  - interval: 30s
+    input_series:
+      - series: 'postgresql_commits_total{postgresql_server="silo-cepisa", postgresql_database_name="geoassets_cepisa"}'
+        values: '100+10x10 3+1x30'
+      - series: 'postgresql_commits_total{postgresql_server="silo-cepisa", postgresql_database_name="postgres"}'
+        values: '100+10x40'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: GeoAssetsPostgresCrashRecovery
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              postgresql_server: silo-cepisa
+            exp_annotations:
+              summary: "Postgres server silo-cepisa went through crash recovery"
+              description: "Its statistics were reset 1 time(s) in the last 10 minutes: a backend crashed and Postgres restarted every process, aborting the open transactions, or the server was restored from a backup. Its log names the process (\"server process (PID …) exited\") and, with the connection logging of a silo's own Postgres (XD01-648), the client that PID served (\"connection received\" with the same PID); on a Flexible Server, its server logs. docs/runbooks/pilot-incident.md \"A Postgres server crashed and recovered\"."
+
+  # Two resets within 10 minutes on one database: one alert reporting 2.
+  - interval: 30s
+    input_series:
+      - series: 'postgresql_commits_total{postgresql_server="silo-cepisa", postgresql_database_name="geoassets_cepisa"}'
+        values: '100+10x4 3+1x4 100+10x4 3+1x30'
+    alert_rule_test:
+      # The drops land at 2m30s and 7m30s.
+      - eval_time: 8m
+        alertname: GeoAssetsPostgresCrashRecovery
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              postgresql_server: silo-cepisa
+            exp_annotations:
+              summary: "Postgres server silo-cepisa went through crash recovery"
+              description: "Its statistics were reset 2 time(s) in the last 10 minutes: a backend crashed and Postgres restarted every process, aborting the open transactions, or the server was restored from a backup. Its log names the process (\"server process (PID …) exited\") and, with the connection logging of a silo's own Postgres (XD01-648), the client that PID served (\"connection received\" with the same PID); on a Flexible Server, its server logs. docs/runbooks/pilot-incident.md \"A Postgres server crashed and recovered\"."

@@ -72,6 +72,25 @@ To acknowledge:
 5. **Note the minutes.** The outage starts at the first failed check or the alert's start time, and ends at the first
    check passed again. Thirty minutes or more makes it a Sev-1.
 
+### A Postgres server crashed and recovered
+
+`GeoAssetsPostgresCrashRecovery` (XD01-648, warning, Sev-2): a server's statistics were reset, which Postgres does only
+after a crash recovery or a restore. A backend died, every connection was ended and the server replayed its WAL and came
+back, usually within seconds. Committed data is kept; transactions open at that moment were aborted.
+
+1. **Check the hosts came back.** The silo, NeutralOperator.Server and the kernel reconnect on their own; the Pilot
+   overview's readiness should show no gap past the recovery. If a host stays unready, go to
+   [The silo or the gateway is down](#the-silo-or-the-gateway-is-down).
+2. **Find the process.** In the Flexible Server's logs (`az postgres flexible-server` server logs, or the Log Analytics
+   workspace): the `server process (PID …) exited with …` or `terminated by signal …` line, the `Failed process was
+   running` line after it, and the connection line of that PID — only with the server parameters `log_connections` and
+   `log_disconnections` on (set them if they are off; the local silos' own Postgres has them, XD01-648). A query that
+   crashes it again and again is a defect: open a ticket with the statement.
+3. **Retry what it aborted.** An approval saga in flight retries itself; one still pending later is retried by hand
+   ([`deploy/neutral-operator/README.md`](../../deploy/neutral-operator/README.md) "The approval saga"). A bulk import
+   resumes from its checkpoint (`--checkpoint`).
+4. **Several in a day** — or one with data missing afterwards — is [Data loss](#data-loss) until shown otherwise.
+
 ### A cross-tenant leak
 
 **Contain first, investigate second.** Pick the narrowest step that stops the leak, and go wider if you are unsure:

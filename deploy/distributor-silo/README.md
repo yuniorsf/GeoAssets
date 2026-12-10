@@ -159,6 +159,7 @@ SILO_POSTGRES_PORT=5440
 | Settings | `wal_level=replica`, `archive_mode=on`, `archive_command` = copy into the WAL archive, `max_wal_size=4GB` |
 | Sizing (XD01-605) | `max_connections` 100, `shared_buffers` 1 GB, `effective_cache_size` 3 GB, `work_mem` 32 MB, `maintenance_work_mem` 256 MB, `random_page_cost` 1.1, `jit` off, `/dev/shm` 1 GB — overridable in the env file: `SILO_POSTGRES_MAX_CONNECTIONS`, `SILO_POSTGRES_SHARED_BUFFERS`, `SILO_POSTGRES_EFFECTIVE_CACHE_SIZE`, `SILO_POSTGRES_WORK_MEM`, `SILO_POSTGRES_SHM_SIZE` |
 | Silo's pool | `Maximum Pool Size` 30 (`SILO_DB_MAX_POOL_SIZE`), in either layout — see `deploy/server/README.md` "Database connections" |
+| Logging (XD01-648) | `log_connections`, `log_disconnections`, `log_line_prefix` `%m [%p] %q%u@%d %a %r ` (user@database, application name, client); the container's log rotated at 50 MB × 5. Clients name themselves: the silo `geoassets-server-<company>` (`Application Name`), the scripts `geoassets-backup`, `geoassets-move-database`, `geoassets-provision-database` (`PGAPPNAME`); `[local]` with no name is the healthcheck's `pg_isready` |
 
 Every `$SILO` command is unchanged: Compose starts `silo-postgres` with the silo. `$SILO down` keeps the volumes;
 **`$SILO down -v` deletes the company's database, its WAL archive and its backups**.
@@ -191,6 +192,18 @@ container after the move are not in the source.
 
 COELBA's move (2026-12-04, 4.18 M features and 50.3 M attribute rows, 17 GB on disk in `PostgresL`): see the timings in
 [`docs/runbooks/silo-backup-restore.md`](../../docs/runbooks/silo-backup-restore.md).
+
+**A crash recovery (XD01-648).** When a backend dies abnormally, Postgres ends every connection, replays its WAL and
+starts again within seconds; the silo's open transactions fail and its pool reconnects. The alert
+`GeoAssetsPostgresCrashRecovery` (deploy/otel) fires for it. To find the cause, read the log around it:
+
+```bash
+docker logs --since 30m geoasset-postgres-coelbabdgd 2>&1 | grep -E 'exited with|terminated by signal|Failed process'
+docker logs --since 2h geoasset-postgres-coelbabdgd 2>&1 | grep '\[<pid>\]'   # the PID above: its connection line names the client
+```
+
+`exited with exit code 2` with no "Failed process was running" line is an idle backend that received `SIGQUIT`;
+`terminated by signal 9` an out-of-memory kill (check the Docker VM: `docker run --rm --privileged alpine dmesg`).
 
 ### Backups and a point-in-time restore
 
