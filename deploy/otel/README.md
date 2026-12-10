@@ -97,9 +97,9 @@ stack and keeps its volumes; `down -v` deletes the stored telemetry (nothing els
 `.env` (git-ignored, [`.env.example`](.env.example)) holds the stack's settings and secrets:
 
 - `GRAFANA_ADMIN_PASSWORD` — required.
-- `POSTGRES_SHARED_MONITOR_*`, `POSTGRES_SILO_COELBA_MONITOR_*` — the logins the Collector reads database sizes with,
-  from `deploy/server`'s Postgres (service `postgres`) and the COELBA silo's own
-  (`geoasset-postgres-coelbabdgd`, the coelbabdgd silo). Locally the `postgres` user and its password;
+- `POSTGRES_SHARED_MONITOR_*`, `POSTGRES_SILO_COELBA_MONITOR_*`, `POSTGRES_SILO_CEPISA_MONITOR_*` — the logins the
+  Collector reads database sizes with, from `deploy/server`'s Postgres (service `postgres`) and the COELBA silo's own
+  (`geoasset-postgres-coelbabdgd`, the coelbabdgd silo) and the CEPISA silo's own (`geoasset-postgres-cepisa`). Locally the `postgres` user and its password;
   anywhere else a role with `pg_monitor` only. Required.
 - `ALERT_*` — the alert receivers, [Alerts](#alerts). Leave them unset locally: email goes to Mailpit, Telegram to the
   local sink `telegram-sink` (an HTTP echo answering as Telegram's `sendMessage` does). No real message is sent.

@@ -150,13 +150,16 @@ tests:
               summary: "Sev-1: http://gateway.geoassets.svc.cluster.local:8080/healthz has not been ready for 30 minutes"
               description: "A silo or the gateway has answered its readiness probe with no 2xx for 30 minutes: a Sev-1 of the pilot (docs/runbooks/pilot-incident.md). It restarts the pilot's 4-week clock. Start with the host's pods or container, its Postgres and the last release."
 
-  # Storage: 120 GiB of databases on the shared server's 128 GiB fires; the COELBA silo's 100 GiB of 256 does not.
+  # Storage: 120 GiB of databases on the shared server's 128 GiB fires, as do CEPISA's 220 GiB of 256; the COELBA silo's
+  # 100 GiB of 256 does not.
   - interval: 1m
     input_series:
       - series: 'postgresql_db_size_bytes{postgresql_server="shared", postgresql_database_name="geoassets"}'
         values: '128849018880x30'
       - series: 'postgresql_db_size_bytes{postgresql_server="silo-coelba", postgresql_database_name="geoassets_coelba"}'
         values: '107374182400x30'
+      - series: 'postgresql_db_size_bytes{postgresql_server="silo-cepisa", postgresql_database_name="geoassets_cepisa"}'
+        values: '236223201280x30'
     alert_rule_test:
       - eval_time: 20m
         alertname: GeoAssetsPostgresStorageHigh
@@ -166,4 +169,10 @@ tests:
               postgresql_server: shared
             exp_annotations:
               summary: "Postgres server shared uses 93.75% of its storage"
+              description: "Its databases hold more than 80 % of the storage planned for it (geoassets:postgres_storage_capacity_bytes). The Flexible Server auto-grows its disk, so nothing stops yet; raise storage_mb in the Terraform (and the capacity here) or find what grew — the \"Pilot overview\" dashboard lists the databases' sizes."
+          - exp_labels:
+              severity: warning
+              postgresql_server: silo-cepisa
+            exp_annotations:
+              summary: "Postgres server silo-cepisa uses 85.94% of its storage"
               description: "Its databases hold more than 80 % of the storage planned for it (geoassets:postgres_storage_capacity_bytes). The Flexible Server auto-grows its disk, so nothing stops yet; raise storage_mb in the Terraform (and the capacity here) or find what grew — the \"Pilot overview\" dashboard lists the databases' sizes."

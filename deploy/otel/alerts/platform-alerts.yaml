@@ -80,6 +80,7 @@ groups:
     # The storage each Postgres server has, by the name the Collector gives it (resource attribute postgresql.server, set
     # per receiver in collector/checks.*.yaml). The pilot's Flexible Servers (deploy/terraform/azure/production/main.tf:
     # shared_postgres storage_mb 131072, the COELBA silo's 262144); a server listed nowhere here raises no storage alert.
+    # The CEPISA silo (XD01-633) has no Flexible Server planned yet: it takes the COELBA silo's 256 GiB until it does.
     # Change these with the Terraform — the servers auto-grow, so the alert says "growing past its planned size".
     rules:
       - record: geoassets:postgres_storage_capacity_bytes
@@ -90,6 +91,10 @@ groups:
         expr: vector(274877906944)
         labels:
           postgresql_server: silo-coelba
+      - record: geoassets:postgres_storage_capacity_bytes
+        expr: vector(274877906944)
+        labels:
+          postgresql_server: silo-cepisa
 
   - name: geoassets-postgres
     rules:

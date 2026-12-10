@@ -2,8 +2,8 @@
 # endpoint — /readyz on the vertical hosts, /healthz on the kernel, the silos and the gateway — by its name on
 # geoassets_default, and the Postgres servers' database sizes: deploy/server's (service "postgres", every database but the
 # COELBA silo's) and the COELBA silo's own (deploy/distributor-silo, coelbabdgd.env, profile own-postgres; XD01-630:
-# the coelbabdgd silo, coelba-bdgd.local, replaced the coelba.local one). A host that is not running shows as not ready:
-# drop it here when a stack is not part of your setup.
+# the coelbabdgd silo, coelba-bdgd.local, replaced the coelba.local one), and the CEPISA silo's own (cepisa.env, XD01-633).
+# A host that is not running shows as not ready: drop it here when a stack is not part of your setup.
 receivers:
   http_check/readiness:
     collection_interval: 30s
@@ -14,6 +14,7 @@ receivers:
       - endpoint: http://ipbilling-server:8080/readyz
       - endpoint: http://geoasset-server-coelbabdgd:8080/healthz
       - endpoint: http://geoasset-server-cemar:8080/healthz
+      - endpoint: http://geoasset-server-cepisa:8080/healthz
   postgresql/shared:
     endpoint: postgres:5432
     transport: tcp
@@ -30,6 +31,14 @@ receivers:
     collection_interval: 60s
     tls:
       insecure: true
+  postgresql/silo-cepisa:
+    endpoint: geoasset-postgres-cepisa:5432
+    transport: tcp
+    username: ${env:POSTGRES_SILO_CEPISA_MONITOR_USER}
+    password: ${env:POSTGRES_SILO_CEPISA_MONITOR_PASSWORD}
+    collection_interval: 60s
+    tls:
+      insecure: true
 
 processors:
   # The servers' names in alerts/platform-alerts.yaml's capacity rules (geoassets:postgres_storage_capacity_bytes).
@@ -42,6 +51,11 @@ processors:
     attributes:
       - key: postgresql.server
         value: silo-coelba
+        action: upsert
+  resource/postgres-silo-cepisa:
+    attributes:
+      - key: postgresql.server
+        value: silo-cepisa
         action: upsert
 
 service:
@@ -57,4 +71,8 @@ service:
     metrics/postgres-silo-coelba:
       receivers: [postgresql/silo-coelba]
       processors: [memory_limiter, resource/postgres-silo-coelba, batch]
+      exporters: [otlp_http/prometheus]
+    metrics/postgres-silo-cepisa:
+      receivers: [postgresql/silo-cepisa]
+      processors: [memory_limiter, resource/postgres-silo-cepisa, batch]
       exporters: [otlp_http/prometheus]
