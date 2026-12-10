@@ -435,12 +435,13 @@ test('markerIconUrls: every distinct non-blank URL of the catalog and the scope'
     assert.deepEqual(markerIconUrls(null, null), []);
 });
 
-test('markerIconSize: a radius over the base radius; a zoom expression or none is the default radius; data-driven divides', () => {
+test('markerIconSize: a radius over the base radius; a zoom curve maps per stop, another zoom expression or none is the default radius; data-driven divides', () => {
     assert.equal(markerIconSize(12), 1);
     assert.equal(markerIconSize(6), 0.5);
     close(markerIconSize(undefined), 5 / 12);
     close(markerIconSize(null), 5 / 12);
-    close(markerIconSize(['interpolate', ['linear'], ['zoom'], 0, 2, 10, 8]), 5 / 12);
+    assert.deepEqual(markerIconSize(['interpolate', ['linear'], ['zoom'], 0, 2, 10, 8]), ['interpolate', ['linear'], ['zoom'], 0, 2 / 12, 10, 8 / 12]);
+    close(markerIconSize(['step', ['zoom'], 2, 10, 8]), 5 / 12);
     const data = ['case', ['==', ['get', 'a'], 'x'], 4, 8];
     assert.deepEqual(markerIconSize(data), ['/', data, 12]);
 });

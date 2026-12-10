@@ -153,6 +153,26 @@ public sealed class TileStyleTests
         LayerNamed(layers, $"{Id(Feeders)}-line")["minzoom"]!.GetValue<int>().Should().Be(12);
     }
 
+    [Fact]
+    public void Style_PointRadiusAndStrokeWidth_GrowFromEachTypesFirstVectorZoom()
+    {
+        TileStyleDocument.PointRadiusFrom(14).ToJsonString().Should().Be("""["interpolate",["linear"],["zoom"],14,2,15,3,17,5,19,6]""");
+
+        var threeTier = Layers(Build(new LodPolicy(new LodThresholds(RasterFromZoom: 6, VectorFromZoom: 12))));
+        var anything = LayerNamed(threeTier, $"{Id(Anything)}-point")["paint"]!;
+        anything["circle-radius"]!.ToJsonString().Should().Be(TileStyleDocument.PointRadiusFrom(12).ToJsonString());
+        anything["circle-stroke-width"]!.ToJsonString().Should().Be(TileStyleDocument.PointStrokeWidthFrom(12).ToJsonString());
+
+        var poles = LayerNamed(Layers(Build(VectorOnly)), $"{Id(Poles)}-point")["paint"]!;
+        poles["circle-radius"]!.ToJsonString().Should().Be(TileStyleDocument.PointRadiusFrom(15).ToJsonString());
+        poles["circle-stroke-width"]!.ToJsonString().Should().Be(TileStyleDocument.PointStrokeWidthFrom(15).ToJsonString());
+
+        var radius = poles["circle-radius"]!.AsArray();
+        var stops = Enumerable.Range(0, (radius.Count - 3) / 2).Select(i => (Zoom: Num(radius[3 + 2 * i]!), Value: Num(radius[4 + 2 * i]!))).ToList();
+        stops.Single(s => s.Zoom == 18).Value.Should().Be(5, "three zooms after the first is today's size");
+        stops.Max(s => s.Value).Should().BeLessThanOrEqualTo(6);
+    }
+
     private static double Num(JsonNode node) => double.Parse(node.ToJsonString(), CultureInfo.InvariantCulture);
 
     private static JsonObject FeedersAggregatePaint() =>
