@@ -1,8 +1,9 @@
 # XD01-555 — the probes of the local Compose stacks (merged after collector/pipelines.yaml): every host's readiness
 # endpoint — /readyz on the vertical hosts, /healthz on the kernel, the silos and the gateway — by its name on
 # geoassets_default, and the Postgres servers' database sizes: deploy/server's (service "postgres", every database but the
-# COELBA silo's) and the COELBA silo's own (deploy/distributor-silo, profile own-postgres). A host that is not running
-# shows as not ready: drop it here when a stack is not part of your setup.
+# COELBA silo's) and the COELBA silo's own (deploy/distributor-silo, coelbabdgd.env, profile own-postgres; XD01-630:
+# the coelbabdgd silo, coelba-bdgd.local, replaced the coelba.local one). A host that is not running shows as not ready:
+# drop it here when a stack is not part of your setup.
 receivers:
   http_check/readiness:
     collection_interval: 30s
@@ -11,7 +12,7 @@ receivers:
       - endpoint: http://gateway:8080/healthz
       - endpoint: http://neutral-operator:8080/readyz
       - endpoint: http://ipbilling-server:8080/readyz
-      - endpoint: http://geoasset-server-coelba:8080/healthz
+      - endpoint: http://geoasset-server-coelbabdgd:8080/healthz
       - endpoint: http://geoasset-server-cemar:8080/healthz
   postgresql/shared:
     endpoint: postgres:5432
@@ -22,7 +23,7 @@ receivers:
     tls:
       insecure: true
   postgresql/silo-coelba:
-    endpoint: geoasset-postgres-coelba:5432
+    endpoint: geoasset-postgres-coelbabdgd:5432
     transport: tcp
     username: ${env:POSTGRES_SILO_COELBA_MONITOR_USER}
     password: ${env:POSTGRES_SILO_COELBA_MONITOR_PASSWORD}
