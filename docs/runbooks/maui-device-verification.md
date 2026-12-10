@@ -174,3 +174,67 @@ Per step (copy for each platform):
 | 13 | MapLibre A–G (XD01-460) | | recorded on XD01-460 |
 
 A failure is fixed on XD01-461 or split out as its own Error ticket linked to it.
+
+## Field work on Android (XD01-618)
+
+The contractor flow of XD01-218 on a real Android device, against the local Compose stack with FieldService.Server.
+Run it after steps 1–3 above pass on the same build. What it found still missing is epic XD01-636.
+
+### Setup
+
+1. **Stack.** The `deploy/server` stack with the gateway on host port 8090 and FieldService.Server behind it
+   (`/api/field-service/**`). FieldService.Server isn't part of the Compose stack yet (XD01-638): start it on its own, on the kernel's
+   network, with its database migrated (its `ServiceOrderDbContext`, then the NeutralOperator and `FieldServiceDbContext` chains — see *PostgreSQL Provider* in `CLAUDE.md`).
+2. **`appsettings.Local.json`** (setup 2 above): `GeoAssetsServer:BaseUrl` and `FieldServiceServer:BaseUrl` =
+   `http://localhost:8090`, `ServiceOrders:ApiBaseUrl` = `http://localhost:8090/api/workflow`. Plain `http` works only
+   on the device's loopback (`Platforms/Android/Resources/xml/network_security_config.xml`); reach the Mac's gateway
+   through it with `adb reverse tcp:8090 tcp:8090` (again after every reconnect of the cable).
+3. **Build and install a standalone APK.** A Debug build uses fast deployment (assemblies outside the APK), which an
+   `adb install` alone can't run:
+   ```bash
+   dotnet build apps/GeoAssets.MAUI -f net10.0-android -p:EmbedAssembliesIntoApk=true
+   adb install -r apps/GeoAssets.MAUI/bin/Debug/net10.0-android/com.geoassets.app-Signed.apk
+   adb shell am start -n com.geoassets.app/crc649909e16684c468d7.MainActivity
+   ```
+4. **Driving the WebView from the Mac.** There is no navigation to the field-work pages yet, so open them by URL
+   through the WebView's DevTools socket (Debug builds):
+   ```bash
+   adb forward tcp:9333 localabstract:webview_devtools_remote_$(adb shell pidof com.geoassets.app)
+   curl -s http://localhost:9333/json   # the page's webSocketDebuggerUrl
+   ```
+   then `Runtime.evaluate` `Blazor.navigateTo('/field-work/execution')` (or `/field-work/pole-census/<poleId>`) over that socket,
+   or open `chrome://inspect` in Chrome. The forward names the app's pid: redo it after every restart of the app.
+5. **Network off and on.** Airplane mode from the Mac, so the device stays on the cable:
+   `adb shell cmd connectivity airplane-mode enable|disable`. The app syncs only on a transition into connectivity
+   (`ConnectivitySyncTrigger`) — there is no sync at start-up and no sync button — so turning it off and on again is
+   what triggers a sync.
+6. **Data to look at.** Orders: `geoassets_field_service."ServiceOrders"` (`Status`, `AttributesJson`, `RowVersion`);
+   postings: the `field_service` schema; the pole: `geoassets.geo_entity.custom_attributes`. Never record a device
+   location in the results: the device's fixes stay on the device.
+
+Known on the device: the Android Back key acts as the browser's back and leaves the page (a census form being filled
+is lost); the app draws under the system bars; shared panels show localization keys.
+
+### Steps
+
+| # | Step | Expected result |
+|---|---|---|
+| F1 | Install, sign in (setup 3). | The map page opens signed in. |
+| F2 | Dispatch a `field-work` order to the technician's organization (by API — no dispatch UI yet), open `/field-work/execution` on the device. | The order (synced into the device's store) shows with its status. |
+| F3 | Work the order: arrive, start, complete (online — the execution page has no offline mode, photos or measurements yet). | Each transition is saved; the server's `RowVersion` advances; no 409 on the next transition (XD01-622). |
+| F4 | Offline census: airplane mode on, open `/field-work/pole-census/<poleId>` within 15 m of the pole with a fix of 10 m or better, submit; airplane mode off; repeat the off/on. | The submission queues (*queued for sync*), syncs once on reconnect: one census order, the pole's occupants written once; the second off/on sends nothing new. |
+| F5 | Inspect the completed order (`POST /api/field-service/orders/<id>/inspect` with the order's current `RowVersion`), then again. | The first posts the order's US lines against the client's catalog and ends it `Inspected`; the repeat is refused (XD01-625) and posts nothing. |
+
+### Results — 2026-12-08 to 2026-12-10
+
+| Device | Android | Build | Stack |
+|---|---|---|---|
+| Samsung Galaxy Tab A7 Lite (SM-T220), arm64, GNSS MediaTek MT6631 | 14 | develop after XD01-621 + the XD01-622/625/626 fixes, Debug, `EmbedAssembliesIntoApk=true` | local Compose + FieldService.Server container |
+
+| # | Pass/Fail | Notes |
+|---|---|---|
+| F1 | Pass | After XD01-621 (the app crashed at launch before it). |
+| F2 | Pass | Order dispatched by API; no dispatch/assignment API or UI for a contractor technician; a technician of the contractor's own organization gets 404 on the distributor's order (XD01-641). The page renders outside the layout and calls the order *another organization's* (MAUI's current user has no organization, XD01-639); no navigation to the page (XD01-642). |
+| F3 | Pass after XD01-622 | The second transition answered 409 until the server returned the saved `RowVersion`. No checklist for plain field work; `CompletedAt` stays empty; nothing written to the order's action log (XD01-640). |
+| F4 | Blocked | The census needs a fix of 10 m or better (`GpsAccuracyGate`) within 15 m of the pole (`PoleCensusProximityGate`); this tablet's GNSS gave no fix at all in several outdoor tries, and its network location (13–20 m online, 100 m in airplane mode) is refused — the gate is right. The pole lookup itself needed XD01-626 (the kernel answered 401 without the user's token). Replayed from the Web instead: the same census pushed twice to `POST /api/field-service/sync/service-orders` with one idempotency key gave one order and one occupancy write, but the second push was applied as an update (`duplicate: false`) — a census's first push doesn't stamp its idempotency key (XD01-637). |
+| F5 | Pass after XD01-625 | First inspection: 200, 2 postings. A repeat with a stale `RowVersion`: 409. A repeat with the current one posted again until XD01-625. No inspect or catalog UI (XD01-645). |
