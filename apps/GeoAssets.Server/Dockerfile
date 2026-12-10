@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1.29.0@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
 # Build context must be the repo root (GeoAssets.Server references sibling
 # projects under core/, providers/, workflow/) — see deploy/server/docker-compose.yaml.
-FROM mcr.microsoft.com/dotnet/sdk:10.0.404@sha256:bef136a371963aaa46ec97882845ef6f54dec15728bb4b128b1c2a400ffbc9b4 AS build
+FROM mcr.microsoft.com/dotnet/sdk:10.0.405@sha256:aff8e56307cc2389d1b07d60a2d9512402361d445be6e24630e1edf89ae50bcd AS build
 ARG TARGETARCH
 # XD01-459: the GDAL plugin (module gdal-cloud-native: keyed PMTiles/COG tile sources under /tiles/sources/, configured by
 # GeoAssets:Gdal:PMTiles|Cog:{id}:Path) ships in plugins/providers/GeoAssets.Provider.Gdal/ with the target RID's MaxRev
@@ -47,7 +47,7 @@ RUN --mount=type=cache,id=nuget,target=/root/.nuget/packages,sharing=locked \
       -c Release -o /app/publish -r $RID --self-contained false \
       -p:Protobuf_ProtocFullPath=/usr/bin/protoc -p:IncludeGdalPlugin=$INCLUDE_GDAL_PLUGIN
 
-FROM mcr.microsoft.com/dotnet/aspnet:10.0.15@sha256:12b1135f5f8b3c0a214f2a680ff2033dff4f684f445d6c697d9524ceeb303586 AS runtime
+FROM mcr.microsoft.com/dotnet/aspnet:10.0.16@sha256:e4f02c02f087efd118ac2d279306df7ef2c686945dd9e42e53a5666564830cd7 AS runtime
 WORKDIR /app
 COPY --from=build /app/publish .
 ENV ASPNETCORE_URLS=http://+:8080

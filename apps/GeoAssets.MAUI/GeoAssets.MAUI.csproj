@@ -30,10 +30,13 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.Maui.Controls" Version="10.0.51" />
     <PackageReference Include="Microsoft.AspNetCore.Components.WebView.Maui" Version="10.0.51" />
+    <!-- XD01-634: pin past the vulnerable Microsoft.Extensions.Validation pulled transitively by
+         Microsoft.AspNetCore.Components.Forms (GHSA-rqwp-67g9-2w53, CVE-2026-136568). -->
+    <PackageReference Include="Microsoft.Extensions.Validation" Version="10.0.16" />
     <PackageReference Include="Microsoft.Extensions.Logging.Debug" Version="10.0.7" />
     <!-- MSAL.NET public-client interactive/silent token acquisition (XD01-52) — version pinned
          to match apps/GeoAssets.Server/GeoAssets.Server.csproj's existing reference. -->
-    <PackageReference Include="Microsoft.Identity.Client" Version="4.87.0" />
+    <PackageReference Include="Microsoft.Identity.Client" Version="4.90.1" />
     <PackageReference Include="sqlite-net-pcl" Version="1.11.285" />
     <PackageReference Include="SQLitePCLRaw.bundle_e_sqlcipher" Version="2.1.11" />
     <!-- Watermark burn-in for field-work evidence photos (XD01-244) — version pinned to match

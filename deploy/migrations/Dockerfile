@@ -10,7 +10,7 @@
 # The bundles are framework-dependent for the target architecture (TARGETARCH → linux-x64 / linux-arm64) and run on the
 # same pinned ASP.NET Core runtime as the hosts: the kernel's chains start GeoAssets.Server's Program up to Build() to
 # get their DbContext (no design-time factory), which needs the ASP.NET Core shared framework.
-FROM mcr.microsoft.com/dotnet/sdk:10.0.404@sha256:bef136a371963aaa46ec97882845ef6f54dec15728bb4b128b1c2a400ffbc9b4 AS bundles
+FROM mcr.microsoft.com/dotnet/sdk:10.0.405@sha256:aff8e56307cc2389d1b07d60a2d9512402361d445be6e24630e1edf89ae50bcd AS bundles
 ARG TARGETARCH
 # The same protoc override as the host images (Grpc.Tools' arm64 protoc segfaults on Docker Desktop VM kernels).
 RUN apt-get update && \
@@ -94,7 +94,7 @@ RUN --mount=type=cache,id=nuget,target=/root/.nuget/packages,sharing=locked \
       'field_service."__EFMigrationsHistory_field_service"'; \
     ls -l /migrations/*
 
-FROM mcr.microsoft.com/dotnet/aspnet:10.0.15@sha256:12b1135f5f8b3c0a214f2a680ff2033dff4f684f445d6c697d9524ceeb303586
+FROM mcr.microsoft.com/dotnet/aspnet:10.0.16@sha256:e4f02c02f087efd118ac2d279306df7ef2c686945dd9e42e53a5666564830cd7
 # psql and pg_isready for the runner's checks (the bundles themselves connect through Npgsql).
 RUN apt-get update && \
     apt-get install -y --no-install-recommends postgresql-client && \
