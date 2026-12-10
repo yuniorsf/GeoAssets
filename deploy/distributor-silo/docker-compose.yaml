@@ -90,9 +90,10 @@ services:
     restart: unless-stopped
     # XD01-623: tini as PID 1, so a crash exits and the restart policy recovers it (deploy/server/README.md "Init process").
     init: true
-    # The same Key Vault-backed vendor credentials as deploy/server (NEW_RELIC_LICENSE_KEY, …), when present.
+    # The same Key Vault-backed telemetry credential as deploy/server (../otel/hosts.env: NEW_RELIC_LICENSE_KEY only,
+    # XD01-635), when present.
     env_file:
-      - path: ../otel/.env
+      - path: ../otel/hosts.env
         required: false
       # XD01-485: the company's tile settings (GeoAssets__Tiles__…, e.g. the LOD thresholds GET /tiles/lod-calibration
       # recommends), git-ignored like every *.env here. The silo env file itself only fills this file's ${…}.

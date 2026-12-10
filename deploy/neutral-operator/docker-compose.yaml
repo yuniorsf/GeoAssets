@@ -37,16 +37,17 @@ services:
     build:
       context: ../..
       dockerfile: apps/GeoAssets.NeutralOperator.Server/Dockerfile
-    # The same Key Vault-backed vendor credentials as deploy/server (NEW_RELIC_LICENSE_KEY, …) when present, then this
+    # The same Key Vault-backed telemetry credential as deploy/server (../otel/hosts.env: NEW_RELIC_LICENSE_KEY only,
+    # XD01-635) when present, then this
     # stack's own .env (AzureAdCiam__*, ServiceAuth__*).
     env_file:
-      - path: ../otel/.env
+      - path: ../otel/hosts.env
         required: false
       - path: .env
         required: false
     environment:
       ASPNETCORE_ENVIRONMENT: Production
-      # Telemetry export to the vendors of ../otel/.env stays off until you start the stack with
+      # Telemetry export to the vendors of ../otel/hosts.env stays off until you start the stack with
       # GEOASSETS_TELEMETRY_EXPORT=true (e.g. `GEOASSETS_TELEMETRY_EXPORT=true docker compose up -d`).
       Observability__ExportEnabled: ${GEOASSETS_TELEMETRY_EXPORT:-false}
       # XD01-605: capped, so it fits deploy/server's Postgres budget with the other hosts (deploy/server/README.md

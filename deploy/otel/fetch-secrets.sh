@@ -26,6 +26,20 @@ fi
 
 echo "NEW_RELIC_LICENSE_KEY pulled from Key Vault '$VAULT_NAME' into .env"
 
+# XD01-635: the .NET hosts load hosts.env, never .env — it carries only their telemetry credential.
+if [ ! -f hosts.env ]; then
+  cp hosts.env.example hosts.env
+fi
+
+if grep -q '^NEW_RELIC_LICENSE_KEY=' hosts.env; then
+  sed -i.bak "s|^NEW_RELIC_LICENSE_KEY=.*|NEW_RELIC_LICENSE_KEY=${NEW_RELIC_LICENSE_KEY}|" hosts.env
+  rm hosts.env.bak
+else
+  echo "NEW_RELIC_LICENSE_KEY=${NEW_RELIC_LICENSE_KEY}" >> hosts.env
+fi
+
+echo "NEW_RELIC_LICENSE_KEY pulled from Key Vault '$VAULT_NAME' into hosts.env"
+
 AZURE_MONITOR_CONNECTION_STRING=$(az keyvault secret show \
   --vault-name "$VAULT_NAME" \
   --name AZURE-MONITOR-CONNECTION-STRING \
