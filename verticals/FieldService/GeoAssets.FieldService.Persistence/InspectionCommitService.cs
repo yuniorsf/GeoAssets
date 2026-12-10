@@ -63,6 +63,8 @@ public sealed class InspectionCommitService(
         var fieldWorkOrderType = orderTypeRegistry.Find(order.OrderTypeId)
             ?? throw new KeyNotFoundException($"OrderType '{order.OrderTypeId}' is not registered.");
 
+        EnsureCompleted(order);
+
         var contractorOrganizationId = ServiceOrderBoqAttributes.ReadContractorOrganizationId(order.Attributes);
         var lines = ServiceOrderBoqAttributes.ReadBoqLines(order.Attributes);
 
@@ -128,6 +130,17 @@ public sealed class InspectionCommitService(
         }
 
         return postedPostings;
+    }
+
+    /// <summary>
+    /// Only a Completed order is inspected (both branches of <see cref="CommitAsync"/> end it Inspected). The state machine
+    /// lets Inspected → Inspected through as a same-state change, and the RowVersion check refuses only a stale version,
+    /// so without this an inspection of an already-Inspected order posted its US lines again (XD01-625).
+    /// </summary>
+    private static void EnsureCompleted(IServiceOrder order)
+    {
+        if (!string.Equals(order.Status, FieldWorkStatus.Completed, StringComparison.Ordinal))
+            throw new InvalidServiceOrderTransitionException(order.Status, FieldWorkStatus.Inspected);
     }
 
     /// <summary>

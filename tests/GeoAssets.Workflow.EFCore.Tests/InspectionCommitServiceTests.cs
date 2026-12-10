@@ -136,6 +136,34 @@ public sealed class InspectionCommitServiceTests : IDisposable
         postedLedgerRows.Should().BeEmpty("the crashed transaction must leave zero ledger rows, even though the posting was already flushed before the rollback");
     }
 
+    // ── An inspected order is never inspected again: its lines are posted once (XD01-625) ─────
+
+    [Fact]
+    public async Task CommitAsync_OrderAlreadyInspected_WithItsCurrentRowVersion_IsRefusedAndPostsNothingMore()
+    {
+        await SeedCatalogItemAsync("US-EL-014", baseUsFactor: 2.5m, regionalMultiplier: 1.2m, monetaryConversionRate: 85m);
+        var (orderId, rowVersion) = await SeedOrderAsync("""[{"itemCode":"US-EL-014","quantity":2}]""");
+        await BuildService().CommitAsync(orderId, rowVersion, performedByUserId: "inspector-1", catalogInstanceId: "catalog-primary");
+
+        byte[] currentRowVersion;
+        using (var readContext = _fixture.NewContext())
+        {
+            currentRowVersion = (await new EFServiceOrderRepository(readContext, orderTypeRegistry: _registry).GetByIdAsync(orderId))!.RowVersion;
+        }
+
+        var act = async () => await BuildService().CommitAsync(orderId, currentRowVersion, performedByUserId: "inspector-1", catalogInstanceId: "catalog-primary");
+
+        await act.Should().ThrowAsync<InvalidServiceOrderTransitionException>();
+
+        using var verifyContext = _fixture.NewContext();
+        var postedLedgerRows = await new EFContractorUsPostingRepository(FieldServiceTestContext.Over(verifyContext)).GetByServiceOrderIdAsync(orderId);
+        postedLedgerRows.Should().ContainSingle("the order's one BoQ line was posted by its one inspection");
+
+        var outbox = new EFOutboxStore(verifyContext, _timeProvider, new ProtobufIntegrationMessageSerializer(), "verify-worker");
+        var claimed = await outbox.ClaimPendingBatchAsync(batchSize: 10, leaseDuration: TimeSpan.FromMinutes(5), workerId: "verify-worker");
+        claimed.Should().ContainSingle(m => m.Envelope.PartitionKey == orderId);
+    }
+
     // ── Missing catalog item mid-transaction: same all-or-nothing guarantee ────────────────────
 
     [Fact]
