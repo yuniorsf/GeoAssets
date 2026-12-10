@@ -153,6 +153,75 @@ public sealed class TileStyleTests
         LayerNamed(layers, $"{Id(Feeders)}-line")["minzoom"]!.GetValue<int>().Should().Be(12);
     }
 
+    private static double Num(JsonNode node) => double.Parse(node.ToJsonString(), CultureInfo.InvariantCulture);
+
+    private static JsonObject FeedersAggregatePaint() =>
+        LayerNamed(Layers(Build(new LodPolicy(new LodThresholds(RasterFromZoom: 6, VectorFromZoom: 12)))), $"{Id(Feeders)}-aggregate")["paint"]!.AsObject();
+
+    private static IEnumerable<(double Zoom, JsonArray Inner)> RampStops(JsonNode expression)
+    {
+        var array = expression.AsArray();
+        for (var i = 3; i < array.Count; i += 2)
+            yield return (Num(array[i]!), array[i + 1]!.AsArray());
+    }
+
+    [Fact]
+    public void AggregateLayer_Paint_IsTheDensityRamp_WithNoCellStroke()
+    {
+        var paint = FeedersAggregatePaint();
+
+        paint.ToJsonString().Should().Be(TileStyleDocument.AggregatePaint(Feeders.Color).ToJsonString());
+        Num(paint["circle-stroke-width"]!).Should().Be(0);
+    }
+
+    [Fact]
+    public void AggregatePaint_Radius_NeverExceedsHalfACell_SoNeighboursAtMostTouch()
+    {
+        TileStyleDocument.AggregateMaxRadius.Should().Be(TileStyleDocument.AggregateCellPixels / 2);
+
+        var radii = RampStops(FeedersAggregatePaint()["circle-radius"]!).SelectMany(s => new[] { Num(s.Inner[4]!), Num(s.Inner[6]!) });
+
+        radii.Should().OnlyContain(r => r <= TileStyleDocument.AggregateMaxRadius);
+    }
+
+    [Theory]
+    [InlineData("circle-radius")]
+    [InlineData("circle-opacity")]
+    public void AggregatePaint_Ramp_ScalesTheCountStopsWithZoom(string property)
+    {
+        var (min, max) = string.Equals(property, "circle-radius", StringComparison.Ordinal)
+            ? (TileStyleDocument.AggregateMinRadius, TileStyleDocument.AggregateMaxRadius)
+            : (TileStyleDocument.AggregateMinOpacity, TileStyleDocument.AggregateMaxOpacity);
+        var expression = FeedersAggregatePaint()[property]!;
+        var stops = RampStops(expression).ToList();
+
+        stops.Select(s => (int)s.Zoom).Should().Equal(TileStyleDocument.AggregateRampZooms);
+        foreach (var (zoom, inner) in stops)
+        {
+            var shift = (TileStyleDocument.AggregateReferenceZoom - zoom) * Math.Log(2);
+            inner[2]!.ToJsonString().Should().Be("""["ln",["max",1,["get","count"]]]""");
+            Num(inner[3]!).Should().BeApproximately(shift, 1e-3);
+            Num(inner[4]!).Should().Be(min);
+            Num(inner[5]!).Should().BeApproximately(Math.Log(TileStyleDocument.AggregateDenseCount) + shift, 1e-3);
+            Num(inner[6]!).Should().Be(max);
+        }
+
+        var reference = stops.Single(s => (int)s.Zoom == TileStyleDocument.AggregateReferenceZoom).Inner;
+        Num(reference[3]!).Should().Be(0);
+        Num(reference[5]!).Should().BeApproximately(Math.Log(64), 1e-3);
+    }
+
+    [Theory]
+    [InlineData("circle-radius")]
+    [InlineData("circle-opacity")]
+    public void AggregatePaint_OutermostInput_IsTheZoom_NotTheAbsoluteCount(string property)
+    {
+        var expression = FeedersAggregatePaint()[property]!.AsArray();
+
+        expression[2]!.ToJsonString().Should().Be("""["zoom"]""");
+        expression[2]!.ToJsonString().Should().NotContain("count");
+    }
+
     [Fact]
     public void Style_SourceMaxZoom_RisesToTheHighestFirstZoom_SoEveryTypeIsInSomeTile()
     {

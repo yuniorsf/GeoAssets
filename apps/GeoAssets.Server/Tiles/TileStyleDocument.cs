@@ -19,7 +19,7 @@ namespace GeoAssets.Server.Tiles;
 ///   is in some tile (the client overzooms past it).</item>
 ///   <item><b>Layers</b>, bottom first: the raster layer (over the zooms some layer is <see cref="TileRenderTier.Raster"/>),
 ///   then for each asset type (<c>source-layer</c> = its id) its fills, polygon outlines, lines, points and — at its
-///   <see cref="TileRenderTier.Aggregate"/> zooms — its aggregate circles (sized by <c>count</c>). Each layer's
+///   <see cref="TileRenderTier.Aggregate"/> zooms — its aggregate circles (<see cref="AggregatePaint"/>). Each layer's
 ///   <c>minzoom</c>/<c>maxzoom</c> is the tier's zoom run (<see cref="ILodPolicy"/> within the type's own zoom range;
 ///   <c>maxzoom</c> is exclusive in the style spec, so it is the run's last zoom + 1, left out at the top zoom). A type
 ///   restricted to one geometry gets that geometry's layers only, others all three, each filtered by geometry type.</item>
@@ -60,7 +60,28 @@ public static class TileStyleDocument
     private const double PointRadius = 5;
     private const double PointOpacity = 0.78;
     private const double PointStrokeWidth = 1.5;
-    private const double AggregateOpacity = 0.6;
+
+    /// <summary>
+    /// An aggregate cell's width on screen: a 512 px vector tile over the provider's 64 × 64 aggregate grid
+    /// (<c>PostgresVectorTileSource.AggregateGridSize</c>).
+    /// </summary>
+    public const double AggregateCellPixels = 8;
+
+    /// <summary>The widest an aggregate circle is drawn: half a cell, so neighbouring cells' circles at most touch (XD01-629).</summary>
+    public const double AggregateMaxRadius = AggregateCellPixels / 2;
+
+    public const double AggregateMinRadius = 1.5;
+    public const double AggregateMinOpacity = 0.25;
+    public const double AggregateMaxOpacity = 0.9;
+
+    /// <summary>The zoom at which a cell of <see cref="AggregateSparseCount"/> features is drawn faintest and one of <see cref="AggregateDenseCount"/> strongest.</summary>
+    public const int AggregateReferenceZoom = 12;
+
+    public const double AggregateSparseCount = 1;
+    public const double AggregateDenseCount = 64;
+
+    /// <summary>The zooms the density ramp is given at; MapLibre interpolates between them.</summary>
+    public static IReadOnlyList<int> AggregateRampZooms { get; } = [0, 6, 12, 18];
 
     private static readonly string[] PolygonTypes = ["Polygon", "MultiPolygon"];
     private static readonly string[] LineTypes = ["LineString", "MultiLineString"];
@@ -259,15 +280,48 @@ public static class TileStyleDocument
             ["source"] = VectorSourceId,
             ["source-layer"] = layerId,
             ["filter"] = new JsonArray("has", "count"),
-            ["paint"] = new JsonObject
-            {
-                ["circle-radius"] = new JsonArray("interpolate", new JsonArray("linear"), new JsonArray("get", "count"), 1, 4, 100, 10, 10_000, 24),
-                ["circle-color"] = color,
-                ["circle-opacity"] = AggregateOpacity,
-                ["circle-stroke-color"] = color,
-                ["circle-stroke-width"] = 1,
-            },
+            ["paint"] = AggregatePaint(color),
         }, run);
+
+    /// <summary>
+    /// An aggregate layer's paint (XD01-629): one circle per cell, no wider than <see cref="AggregateMaxRadius"/> and without
+    /// an outline, so a dense catalog's cells stay apart instead of merging into one mass. A cell's density sets both its
+    /// radius (<see cref="AggregateMinRadius"/> to <see cref="AggregateMaxRadius"/>) and its opacity
+    /// (<see cref="AggregateMinOpacity"/> to <see cref="AggregateMaxOpacity"/>), on a log scale of its <c>count</c>: at
+    /// <see cref="AggregateReferenceZoom"/> from <see cref="AggregateSparseCount"/> to <see cref="AggregateDenseCount"/>
+    /// features, both bounds doubling with each zoom out (a cell covers four times the area, and a network fills it about
+    /// twice as densely), so a state-wide view still tells dense areas from sparse ones. The stroke color stays for a
+    /// Project's color override.
+    /// </summary>
+    public static JsonObject AggregatePaint(string color) => new()
+    {
+        ["circle-radius"] = DensityRamp(AggregateMinRadius, AggregateMaxRadius),
+        ["circle-color"] = color,
+        ["circle-opacity"] = DensityRamp(AggregateMinOpacity, AggregateMaxOpacity),
+        ["circle-stroke-color"] = color,
+        ["circle-stroke-width"] = 0,
+    };
+
+    /// <summary>
+    /// <paramref name="sparse"/> for a cell of <see cref="AggregateSparseCount"/> features at
+    /// <see cref="AggregateReferenceZoom"/>, <paramref name="dense"/> for <see cref="AggregateDenseCount"/>, linear in
+    /// <c>ln(count)</c> between them (clamped outside), both counts doubled per zoom below the reference zoom (halved above).
+    /// </summary>
+    private static JsonArray DensityRamp(double sparse, double dense)
+    {
+        var byZoom = new JsonArray("interpolate", new JsonArray("linear"), new JsonArray("zoom"));
+        foreach (var zoom in AggregateRampZooms)
+        {
+            var scale = Math.Pow(2, AggregateReferenceZoom - zoom);
+            byZoom.Add(zoom);
+            byZoom.Add(new JsonArray(
+                "interpolate", new JsonArray("linear"), new JsonArray("ln", new JsonArray("max", 1, new JsonArray("get", "count"))),
+                Math.Round(Math.Log(AggregateSparseCount * scale), 4), sparse,
+                Math.Round(Math.Log(AggregateDenseCount * scale), 4), dense));
+        }
+
+        return byZoom;
+    }
 
     /// <summary>
     /// The paint color of <paramref name="type"/>'s features: <see cref="Core.Services.LayerResolver"/> as a MapLibre
