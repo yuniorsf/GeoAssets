@@ -186,7 +186,7 @@ public sealed class FieldWorkTransitionApiTests : IAsyncLifetime, IDisposable
 
     private static Uri TransitionUri(string orderId) => new($"/api/field-service/orders/{orderId}/field-work-transition", UriKind.Relative);
 
-    private sealed record Request(string NewStatus, byte[] RowVersion, Dictionary<string, string>? Attributes = null, double? DeviceLongitude = null, double? DeviceLatitude = null);
+    private sealed record Request(string NewStatus, byte[] RowVersion, Dictionary<string, string>? Attributes = null, double? DeviceLongitude = null, double? DeviceLatitude = null, string? IdempotencyKey = null);
 
     [Fact]
     public async Task UnguardedEdge_DispatchedToEnRoute_Succeeds()
@@ -381,7 +381,7 @@ public sealed class FieldWorkTransitionApiTests : IAsyncLifetime, IDisposable
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
     }
 
-    private sealed record Response(string ServiceOrderId, string Status, byte[] RowVersion);
+    private sealed record Response(string ServiceOrderId, string Status, byte[] RowVersion, bool Duplicate = false);
 
     private async Task<ServiceOrder> ReloadAsync(string id)
     {
@@ -459,6 +459,65 @@ public sealed class FieldWorkTransitionApiTests : IAsyncLifetime, IDisposable
         reloaded.Status.Should().Be(FieldWorkStatus.EnRoute);
         reloaded.ActionLog.Should().BeEmpty();
         reloaded.CompletedAt.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task AReplayedAction_WithTheKeyLastApplied_IsADuplicate_ChangesNothing_EvenWithAStaleRowVersion()
+    {
+        var order = await SeedOrderAsync(TenantA, "order-1", FieldWorkStatus.Dispatched);
+        using var client = CreateClient(TenantA);
+        var first = await client.PostAsJsonAsync(TransitionUri("order-1"), new Request(FieldWorkStatus.EnRoute, order.RowVersion, IdempotencyKey: "action-1"));
+        var applied = (await first.Content.ReadFromJsonAsync<Response>())!;
+        applied.Duplicate.Should().BeFalse();
+
+        var replay = await client.PostAsJsonAsync(TransitionUri("order-1"), new Request(FieldWorkStatus.EnRoute, order.RowVersion, IdempotencyKey: "action-1"));
+
+        replay.StatusCode.Should().Be(HttpStatusCode.OK, "the device never saw the first answer, and its RowVersion is the one it had then");
+        var duplicate = (await replay.Content.ReadFromJsonAsync<Response>())!;
+        duplicate.Duplicate.Should().BeTrue();
+        duplicate.RowVersion.Should().Equal(applied.RowVersion);
+        var stored = await ReloadAsync("order-1");
+        stored.Status.Should().Be(FieldWorkStatus.EnRoute);
+        stored.ActionLog.Should().ContainSingle("a replay writes no second entry");
+        stored.Attributes.Should().Contain(FieldWorkTransitionRestApiExtensions.LastActionKeyAttribute, "action-1");
+    }
+
+    [Fact]
+    public async Task TheNextAction_WithANewKey_IsApplied()
+    {
+        var order = await SeedOrderAsync(TenantA, "order-1", FieldWorkStatus.Dispatched);
+        using var client = CreateClient(TenantA);
+        var first = (await (await client.PostAsJsonAsync(TransitionUri("order-1"), new Request(FieldWorkStatus.EnRoute, order.RowVersion, IdempotencyKey: "action-1")))
+            .Content.ReadFromJsonAsync<Response>())!;
+
+        var next = await client.PostAsJsonAsync(TransitionUri("order-1"), new Request(FieldWorkStatus.Cancelled, first.RowVersion, IdempotencyKey: "action-2"));
+
+        next.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await next.Content.ReadFromJsonAsync<Response>())!.Duplicate.Should().BeFalse();
+        var stored = await ReloadAsync("order-1");
+        stored.Status.Should().Be(FieldWorkStatus.Cancelled);
+        stored.ActionLog.Should().HaveCount(2);
+        stored.Attributes.Should().Contain(FieldWorkTransitionRestApiExtensions.LastActionKeyAttribute, "action-2");
+    }
+
+    [Fact]
+    public async Task ASameStateAction_RecordsItsAttributes_WithoutMovingTheOrder()
+    {
+        var order = await SeedOrderAsync(TenantA, "order-1", FieldWorkStatus.InProgress);
+        var measurements = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["measurements"] = """[{"key":"groundResistance","value":4.2,"unit":"ohm","takenAtUtc":"2026-12-11T10:00:00Z"}]""",
+        };
+        using var client = CreateClient(TenantA);
+
+        var response = await client.PostAsJsonAsync(TransitionUri("order-1"),
+            new Request(FieldWorkStatus.InProgress, order.RowVersion, measurements, IdempotencyKey: "measure-1"));
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var stored = await ReloadAsync("order-1");
+        stored.Status.Should().Be(FieldWorkStatus.InProgress);
+        stored.Attributes.Should().ContainKey("measurements");
+        stored.ActionLog.Should().ContainSingle().Which.Comment.Should().Be("InProgress → InProgress");
     }
 
     [Fact]

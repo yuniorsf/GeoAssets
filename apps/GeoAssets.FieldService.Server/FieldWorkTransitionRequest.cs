@@ -15,4 +15,5 @@ internal sealed record FieldWorkTransitionRequest(
     byte[] RowVersion,
     Dictionary<string, string>? Attributes = null,
     double? DeviceLongitude = null,
-    double? DeviceLatitude = null);
+    double? DeviceLatitude = null,
+    string? IdempotencyKey = null);

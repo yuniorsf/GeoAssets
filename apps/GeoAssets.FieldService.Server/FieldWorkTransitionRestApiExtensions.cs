@@ -43,6 +43,12 @@ namespace GeoAssets.FieldService.Server;
 /// technician on an order its distributor dispatched to it (<see cref="FieldWorkContractorDispatchRestApiExtensions"/>);
 /// anything else of another organization is 404.
 ///
+/// Offline replay (XD01-651): a request may carry an <c>IdempotencyKey</c> (the device's queued action id), stored on the
+/// order as <see cref="LastActionKeyAttribute"/> with the transition. A request repeating the key the order last applied
+/// is answered 200 with the order as it is and <c>Duplicate: true</c>, before any RowVersion check — the device's replay
+/// of an action whose answer it never got changes nothing. The device replays one order's actions in order, so the last
+/// key is the only one a lost answer can repeat.
+///
 /// Tenant boundary: same "cross-tenant id looks like 404, not 403" convention as
 /// <see cref="FieldWorkInspectionRestApiExtensions"/>/<see cref="FieldServiceSyncRestApiExtensions"/>.
 ///
@@ -57,6 +63,9 @@ namespace GeoAssets.FieldService.Server;
 /// </summary>
 internal static class FieldWorkTransitionRestApiExtensions
 {
+    /// <summary>The order attribute holding the idempotency key of the last action applied through this route.</summary>
+    public const string LastActionKeyAttribute = "lastFieldWorkActionKey";
+
     public static IEndpointRouteBuilder MapFieldWorkTransitionApi(
         this IEndpointRouteBuilder routes,
         string prefix = "/api/field-service/orders")
@@ -109,6 +118,9 @@ internal static class FieldWorkTransitionRestApiExtensions
         if (fieldWorkOrderType is null)
             return Results.BadRequest($"OrderType '{order.OrderTypeId}' is not registered.");
 
+        if (IsReplayOfLastAction(order, request))
+            return Results.Ok(FieldWorkTransitionResponse.FromDomain(order) with { Duplicate = true });
+
         var devicePoint = MergeRequest(order, request);
         var from = order.Status;
         try
@@ -144,7 +156,15 @@ internal static class FieldWorkTransitionRestApiExtensions
         }
     }
 
-    /// <summary>Merges the request's attributes into <paramref name="order"/> and answers its device point, if any.</summary>
+    private static bool IsReplayOfLastAction(ServiceOrder order, FieldWorkTransitionRequest request) =>
+        !string.IsNullOrEmpty(request.IdempotencyKey)
+        && order.Attributes.TryGetValue(LastActionKeyAttribute, out var last)
+        && string.Equals(last, request.IdempotencyKey, StringComparison.Ordinal);
+
+    /// <summary>
+    /// Merges the request's attributes (and its idempotency key) into <paramref name="order"/> and answers its device
+    /// point, if any.
+    /// </summary>
     private static GeoPoint? MergeRequest(ServiceOrder order, FieldWorkTransitionRequest request)
     {
         if (request.Attributes is { Count: > 0 })
@@ -152,6 +172,9 @@ internal static class FieldWorkTransitionRestApiExtensions
             foreach (var (key, value) in request.Attributes)
                 order.Attributes[key] = value;
         }
+
+        if (!string.IsNullOrEmpty(request.IdempotencyKey))
+            order.Attributes[LastActionKeyAttribute] = request.IdempotencyKey;
 
         return request.DeviceLongitude is { } lon && request.DeviceLatitude is { } lat ? new GeoPoint(lon, lat) : null;
     }

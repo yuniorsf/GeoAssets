@@ -12,7 +12,9 @@ namespace GeoAssets.MAUI.Pages;
 public sealed partial class FieldWorkExecution
 {
     [Inject] private ILocalServiceOrderStore LocalServiceOrderStore { get; set; } = default!;
-    [Inject] private IFieldWorkTransitionClient TransitionClient { get; set; } = default!;
+    [Inject] private FieldWorkActionRecorder Recorder { get; set; } = default!;
+    [Inject] private ILocalFieldWorkActionQueue Actions { get; set; } = default!;
+    [Inject] private OfflineSyncCoordinator Sync { get; set; } = default!;
     [Inject] private TimeProvider TimeProvider { get; set; } = default!;
     [Inject] private ICurrentUserAccessor CurrentUserAccessor { get; set; } = default!;
 
@@ -25,7 +27,13 @@ public sealed partial class FieldWorkExecution
     private ServiceOrder? _order;
     private Guid? _otherOwner;
     private string? _lastExplanation;
+    private string? _syncNote;
     private bool _busy;
+
+    // XD01-651: a measurement recorded on the order (FieldWorkMeasurements), without moving it.
+    private string _measurementKey = string.Empty;
+    private double _measurementValue;
+    private string _measurementUnit = string.Empty;
 
     // Electrical APR checklist fields — SafetyChecklistSchemas.ElectricalAprSchema's required booleans.
     private bool _circuitDeenergized;
@@ -112,6 +120,23 @@ public sealed partial class FieldWorkExecution
 
     private Task CompleteAsync() => AttemptAsync(FieldWorkStatus.Completed);
 
+    private Task RecordMeasurementAsync()
+    {
+        if (_order is null || string.IsNullOrWhiteSpace(_measurementKey) || string.IsNullOrWhiteSpace(_measurementUnit)) return Task.CompletedTask;
+
+        var measurement = new FieldWorkMeasurement(_measurementKey.Trim(), _measurementValue, _measurementUnit.Trim(), TimeProvider.GetUtcNow().UtcDateTime);
+        var attributes = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            [FieldWorkMeasurements.AttributeKey] = FieldWorkMeasurements.Append(_order.Attributes, measurement),
+        };
+        return AttemptAsync(_order.Status, attributes);
+    }
+
+    /// <summary>
+    /// XD01-651: records the transition on the device (<see cref="FieldWorkActionRecorder"/>) — refused here only for an
+    /// edge the field-work graph doesn't have — then asks for a sync, which replays it through the guarded route. Online,
+    /// the answer is known when the sync ends (sent, or refused with the server's reason); offline, it stays queued.
+    /// </summary>
     private async Task AttemptAsync(
         string newStatus,
         IReadOnlyDictionary<string, string>? attributes = null,
@@ -122,61 +147,35 @@ public sealed partial class FieldWorkExecution
 
         _busy = true;
         _lastExplanation = null;
+        _syncNote = null;
         StateHasChanged();
 
         try
         {
-            var outcome = await TransitionClient.AttemptTransitionAsync(
-                _order.Id, newStatus, _order.RowVersion, attributes, deviceLongitude, deviceLatitude);
-
-            if (!outcome.Succeeded)
+            var recording = await Recorder.RecordAsync(_order.Id, newStatus, attributes, deviceLongitude, deviceLatitude);
+            if (!recording.Recorded)
             {
-                _lastExplanation = outcome.RejectionReason;
+                _lastExplanation = recording.RefusalReason;
                 return;
             }
 
-            if (attributes is not null)
+            _order = recording.Order;
+            _syncNote = "Saved on this device.";
+            StateHasChanged();
+
+            await Sync.SyncAsync(OfflineSyncReason.OnDemand);
+            var queued = (await Actions.GetPendingInOrderAsync()).FirstOrDefault(a => a.Id == recording.ActionId);
+            (_syncNote, _lastExplanation) = queued switch
             {
-                foreach (var (key, value) in attributes)
-                    _order.Attributes[key] = value;
-            }
-
-            _order.Status = outcome.NewStatus!;
-            _order = WithRowVersion(_order, outcome.NewRowVersion!);
-
-            await LocalServiceOrderStore.UpsertAsync(_order);
+                null => ("Sent to the server.", null),
+                { LastError: { } error } => ("Not sent: the server refused it.", error),
+                _ => ("Saved on this device; it will be sent when you are back online.", null),
+            };
+            _order = await LocalServiceOrderStore.GetAsync(_order!.Id) ?? _order;
         }
         finally
         {
             _busy = false;
         }
     }
-
-    /// <summary>
-    /// <see cref="ServiceOrder.RowVersion"/> is <c>init</c>-only, so advancing it on an in-memory
-    /// instance (the server already persisted the real row) needs a full copy — same field list
-    /// as <c>InspectionCommitService.CopyWithRowVersion</c>'s own private helper.
-    /// </summary>
-    private static ServiceOrder WithRowVersion(ServiceOrder source, byte[] rowVersion) => new()
-    {
-        Id = source.Id,
-        RowVersion = rowVersion,
-        Title = source.Title,
-        Description = source.Description,
-        OrderTypeId = source.OrderTypeId,
-        Status = source.Status,
-        Priority = source.Priority,
-        CreatedBy = source.CreatedBy,
-        AssignedTo = source.AssignedTo,
-        OrganizationId = source.OrganizationId,
-        CreatedAt = source.CreatedAt,
-        UpdatedAt = source.UpdatedAt,
-        ScheduledAt = source.ScheduledAt,
-        CompletedAt = source.CompletedAt,
-        Attributes = source.Attributes,
-        Features = source.Features,
-        SelectionSpec = source.SelectionSpec,
-        FeatureIds = source.FeatureIds,
-        ParentOrderId = source.ParentOrderId,
-    };
 }
