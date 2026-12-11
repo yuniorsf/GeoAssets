@@ -3,6 +3,7 @@ using GeoAssets.Core.Interfaces;
 using GeoAssets.Core.Models.Geometry;
 using GeoAssets.FieldService.FieldWork;
 using GeoAssets.Workflow.Orders;
+using Microsoft.Extensions.Time.Testing;
 using Xunit;
 
 namespace GeoAssets.Workflow.Tests.FieldWork;
@@ -130,5 +131,78 @@ public class FieldWorkOrderTransitionerTests
         (await guard.CanArriveAsync(order, SomeDevicePoint)).Should().BeTrue();
         (await guard.CanStartWorkAsync(order)).Should().BeTrue();
         (await guard.CanCompleteAsync(order)).Should().BeTrue();
+    }
+
+    // ── XD01-640: CompletedAt is when the crew finished the work ─────────────────────────────
+
+    private static readonly DateTimeOffset CompletedTime = new(2026, 12, 11, 10, 0, 0, TimeSpan.Zero);
+
+    [Fact]
+    public async Task TransitionAsync_ToCompleted_StampsCompletedAtFromTheTimeProvider()
+    {
+        var clock = new FakeTimeProvider(CompletedTime);
+        var order = new ServiceOrder { Status = FieldWorkStatus.InProgress };
+
+        await FieldWorkOrderTransitioner.TransitionAsync(order, FieldWorkStatus.Completed, clock, FieldWorkOrderType);
+
+        order.CompletedAt.Should().Be(CompletedTime.UtcDateTime);
+    }
+
+    [Theory]
+    [InlineData(FieldWorkStatus.Inspected)]
+    [InlineData(FieldWorkStatus.ConflictReview)]
+    public void Apply_AfterCompleted_KeepsTheCompletionTime(string laterStatus)
+    {
+        var clock = new FakeTimeProvider(CompletedTime);
+        var order = new ServiceOrder { Status = FieldWorkStatus.InProgress };
+        FieldWorkOrderTransitioner.Apply(order, FieldWorkStatus.Completed, clock, FieldWorkOrderType);
+
+        clock.Advance(TimeSpan.FromDays(2));
+        FieldWorkOrderTransitioner.Apply(order, laterStatus, clock, FieldWorkOrderType);
+
+        order.Status.Should().Be(laterStatus);
+        order.CompletedAt.Should().Be(CompletedTime.UtcDateTime, "the sign-off or review must not move when the work was completed");
+    }
+
+    [Fact]
+    public void Apply_ToInspected_OfAnOrderWithoutACompletionTime_StampsTheSignOffTime()
+    {
+        var clock = new FakeTimeProvider(CompletedTime);
+        var order = new ServiceOrder { Status = FieldWorkStatus.Completed };
+
+        FieldWorkOrderTransitioner.Apply(order, FieldWorkStatus.Inspected, clock, FieldWorkOrderType);
+
+        order.CompletedAt.Should().Be(CompletedTime.UtcDateTime, "an order completed before XD01-640 keeps the old meaning");
+    }
+
+    [Fact]
+    public void Apply_ARejectedReviewBackToPending_ClearsTheCompletionTime()
+    {
+        var order = new ServiceOrder { Status = FieldWorkStatus.ConflictReview, CompletedAt = CompletedTime.UtcDateTime };
+
+        ThreeWayConflictReconciler.Adjudicate(order, approve: false, new FakeTimeProvider(CompletedTime.AddDays(1)), FieldWorkOrderType);
+
+        order.Status.Should().Be(FieldWorkStatus.Pending);
+        order.CompletedAt.Should().BeNull("the work has to be done again");
+    }
+
+    [Fact]
+    public void Apply_SameState_KeepsTheCompletionTime()
+    {
+        var order = new ServiceOrder { Status = FieldWorkStatus.Completed, CompletedAt = CompletedTime.UtcDateTime };
+
+        FieldWorkOrderTransitioner.Apply(order, FieldWorkStatus.Completed, new FakeTimeProvider(CompletedTime.AddHours(3)), FieldWorkOrderType);
+
+        order.CompletedAt.Should().Be(CompletedTime.UtcDateTime);
+    }
+
+    [Fact]
+    public void Apply_BeforeCompletion_LeavesNoCompletionTime()
+    {
+        var order = new ServiceOrder { Status = FieldWorkStatus.Dispatched };
+
+        FieldWorkOrderTransitioner.Apply(order, FieldWorkStatus.EnRoute, new FakeTimeProvider(CompletedTime), FieldWorkOrderType);
+
+        order.CompletedAt.Should().BeNull();
     }
 }

@@ -72,7 +72,7 @@ public static class ThreeWayConflictReconciler
         ArgumentNullException.ThrowIfNull(order);
 
         var newStatus = approve ? FieldWorkStatus.Inspected : FieldWorkStatus.Pending;
-        return order.Transition(newStatus, timeProvider, fieldWorkOrderType);
+        return FieldWorkOrderTransitioner.Apply(order, newStatus, timeProvider, fieldWorkOrderType);
     }
 
     /// <summary>

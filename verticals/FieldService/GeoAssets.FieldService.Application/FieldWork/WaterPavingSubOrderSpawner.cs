@@ -46,7 +46,7 @@ public static class WaterPavingSubOrderSpawner
             throw new TrenchGeometryDivergenceException(recordedTrench.AreaSquareMeters, actualAreaSquareMeters);
 
         var child = BuildChildOrder(parentOrder, recordedTrench, pavingOrderType, timeProvider);
-        parentOrder.Transition(FieldWorkStatus.Inspected, timeProvider, parentOrderType);
+        FieldWorkOrderTransitioner.Apply(parentOrder, FieldWorkStatus.Inspected, timeProvider, parentOrderType);
         return child;
     }
 
