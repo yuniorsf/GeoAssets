@@ -123,7 +123,7 @@ internal static class FieldServiceSyncRestApiExtensions
         // census submission has none of, so this applies the mutation inline, best-effort, on
         // the sync path itself rather than reusing that unrelated pipeline.
         if (existing is null && string.Equals(order.OrderTypeId, PoleCensusOrderTypes.PoleCensusInspectionId, StringComparison.Ordinal))
-            return await PushNewPoleCensusAsync(order, repo, tenantContext, geoCoreClient, timeProvider, ct).ConfigureAwait(false);
+            return await PushNewPoleCensusAsync(item, repo, tenantContext, geoCoreClient, timeProvider, ct).ConfigureAwait(false);
 
         if (existing is null)
             return new PushServiceOrderResult(order.Id, Success: false, Error: "ServiceOrder not found.");
@@ -171,12 +171,15 @@ internal static class FieldServiceSyncRestApiExtensions
     /// AC's "synced submission updates the pole's slot occupancy in geo_entity". The order is
     /// still created even if the mutation fails (the census record itself is the primary
     /// artifact; the geo_entity projection is reported as a per-item error so the client can
-    /// retry just the projection without re-submitting the whole form).
+    /// retry just the projection without re-submitting the whole form). The census is stored with
+    /// the push's idempotency key (XD01-637), so a replay of this first push is answered as a
+    /// duplicate instead of being applied again as an update.
     /// </summary>
     private static async Task<PushServiceOrderResult> PushNewPoleCensusAsync(
-        ServiceOrder pushed, IServiceOrderRepository repo, ITenantContext tenantContext,
+        PushServiceOrderItem item, IServiceOrderRepository repo, ITenantContext tenantContext,
         IGeoCoreClient geoCoreClient, TimeProvider timeProvider, CancellationToken ct)
     {
+        var pushed = item.Order;
         // XD01-332: a census is recorded under the caller's own tenant and no other — stamped
         // with it when the pushed order states no organization, refused when it states another
         // (and nothing is stored, nor any mutation sent to Core, under that other organization).
@@ -196,6 +199,7 @@ internal static class FieldServiceSyncRestApiExtensions
             return new PushServiceOrderResult(pushed.Id, Success: false, Error: ex.Message);
         }
 
+        order.Attributes[LastPushIdempotencyKeyAttribute] = item.IdempotencyKey;
         await repo.AddAsync(order, ct).ConfigureAwait(false);
 
         AssetFeatureMutationItem mutation;

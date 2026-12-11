@@ -410,6 +410,81 @@ public sealed class FieldServiceSyncApiTests : IAsyncLifetime, IDisposable
         pulled!.Should().ContainSingle(o => o.Id == "census-1");
     }
 
+    /// <summary>
+    /// XD01-637: the census's first push is stored with its idempotency key, so a replay of that
+    /// push (the device never saw the ack) is answered as a duplicate — the stored order is not
+    /// written again and no second slot-occupancy batch goes to the kernel.
+    /// </summary>
+    [Fact]
+    public async Task Push_SamePoleCensusTwiceWithOneKey_SecondIsADuplicate_ChangesNothing_AndSendsNoSecondBatch()
+    {
+        using var client = CreateClient(TenantA);
+        var first = await client.PostAsJsonAsync(PushUri, new List<PushServiceOrderItem> { new(NewPoleCensus("census-2"), "idem-census-2") });
+        (await first.Content.ReadFromJsonAsync<List<PushServiceOrderResult>>())!
+            .Should().ContainSingle(r => r.Id == "census-2" && r.Success && !r.Duplicate);
+        var stored = await GetStoredAsync("census-2");
+        stored.Attributes[FieldServiceSyncRestApiExtensions.LastPushIdempotencyKeyAttribute].Should().Be("idem-census-2");
+
+        var replay = await client.PostAsJsonAsync(PushUri, new List<PushServiceOrderItem> { new(NewPoleCensus("census-2"), "idem-census-2") });
+
+        replay.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await replay.Content.ReadFromJsonAsync<List<PushServiceOrderResult>>())!
+            .Should().ContainSingle(r => r.Id == "census-2" && r.Success && r.Duplicate);
+        var afterReplay = await GetStoredAsync("census-2");
+        afterReplay.RowVersion.Should().Equal(stored.RowVersion, "a replay must not write the stored census again");
+        afterReplay.Attributes.Should().BeEquivalentTo(stored.Attributes);
+        _geoCoreClient.AppliedBatches.Should().ContainSingle("only the first push projects the census onto the pole");
+    }
+
+    /// <summary>
+    /// XD01-637: a later push of an already-synced census under another idempotency key is a new
+    /// edit — it follows the normal update path (applied, not a duplicate, its key stamped) and,
+    /// like every update, sends no slot-occupancy batch of its own.
+    /// </summary>
+    [Fact]
+    public async Task Push_SyncedPoleCensusWithAnotherKey_FollowsTheUpdatePath()
+    {
+        using var client = CreateClient(TenantA);
+        await client.PostAsJsonAsync(PushUri, new List<PushServiceOrderItem> { new(NewPoleCensus("census-3"), "idem-census-3a") });
+        var pulled = (await (await client.GetAsync(PullUri(DateTime.MinValue))).Content.ReadFromJsonAsync<List<ServiceOrder>>())!
+            .Single(o => string.Equals(o.Id, "census-3", StringComparison.Ordinal));
+        pulled.Attributes["structuralCondition"] = "Poor";
+
+        var response = await client.PostAsJsonAsync(PushUri, new List<PushServiceOrderItem> { new(pulled, "idem-census-3b") });
+
+        (await response.Content.ReadFromJsonAsync<List<PushServiceOrderResult>>())!
+            .Should().ContainSingle(r => r.Id == "census-3" && r.Success && !r.Duplicate);
+        var stored = await GetStoredAsync("census-3");
+        stored.Attributes["structuralCondition"].Should().Be("Poor");
+        stored.Attributes[FieldServiceSyncRestApiExtensions.LastPushIdempotencyKeyAttribute].Should().Be("idem-census-3b");
+        _geoCoreClient.AppliedBatches.Should().ContainSingle();
+    }
+
+    private static ServiceOrder NewPoleCensus(string id) => new()
+    {
+        Id = id,
+        Title = $"Pole census — {id}",
+        OrderTypeId = PoleCensusOrderTypes.PoleCensusInspectionId,
+        CreatedBy = "tech-1",
+        OrganizationId = TenantA,
+        Features = [new GeoFeature { Id = $"pole-of-{id}", Properties = new() { AssetTypeId = "neutral-pole" } }],
+        Attributes = new(StringComparer.Ordinal)
+        {
+            ["structuralCondition"] = "Fair",
+            ["band500mmCompliant"] = "true",
+            ["clearanceMeasurements"] = """{"groundToLowestCableMeters": 4.8, "powerToCommunicationBandMeters": 0.55}""",
+            ["occupants"] = """[{"slotIndex": 1, "status": "AuthorizedContracted", "operatorCnpj": "12345678000190"}]""",
+            ["unauthorizedCableDetected"] = "false",
+        },
+    };
+
+    private async Task<ServiceOrder> GetStoredAsync(string id)
+    {
+        using var scope = _server.Services.CreateScope();
+        var repo = scope.ServiceProvider.GetRequiredService<IServiceOrderRepository>();
+        return (ServiceOrder)(await repo.GetByIdAsync(id))!;
+    }
+
     [Fact]
     public async Task Pull_NoAuthenticatedPrincipal_Returns401()
     {
