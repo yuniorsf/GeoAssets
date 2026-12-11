@@ -79,6 +79,21 @@ internal sealed class FieldServiceCrossOrganizationAccess(
     }
 
     /// <summary>
+    /// Whether the caller may take <paramref name="action"/> on <paramref name="order"/> through a crew route (XD01-641):
+    /// always on its own organization's order, as those routes always allowed; on another organization's only when the
+    /// rules over its mirrored grants and scoped roles allow that action — the contractor's technician on an order its
+    /// distributor dispatched to it under the grant's scope.
+    /// </summary>
+    public async Task<bool> MayTakeActionAsync(IServiceOrder order, OrderAction action, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(order);
+        if (order.OrganizationId == tenantContext.CurrentOrganizationId) return true;
+
+        var principal = await GetPrincipalAsync(ct).ConfigureAwait(false);
+        return rules.Evaluate(principal, action, order).Allowed;
+    }
+
+    /// <summary>
     /// The action a push performs: the one the order type's graph tags the move from <paramref name="from"/> to
     /// <paramref name="to"/> with (<see cref="WorkflowTransition.TriggerAction"/> — <c>Complete</c> for a field-work order
     /// reaching <c>Completed</c>, <c>Accept</c> for one leaving <c>Dispatched</c>, ...); for a type without a graph,
