@@ -6,6 +6,10 @@ namespace GeoAssets.Shared.Services.Offline;
 /// are large and shouldn't round-trip through the same small JSON-mutation queue — the hardware
 /// capture pipeline (XD01-244) and photo-gating engine (XD01-246) are the actual producers/
 /// consumers of this store; this ticket only provisions it.
+///
+/// XD01-652: a field-work photo also carries its gating <see cref="Stage"/> (<c>Before</c>/<c>During</c>/<c>After</c>) and
+/// BoQ <see cref="ItemCode"/>, which the upload sends; a failed upload its <see cref="LastError"/>, and one the server
+/// refused (too large, badly signed, ...) <see cref="Refused"/> — it stays on the device and is not sent again.
 /// </summary>
 public sealed record LocalMediaStagingEntry(
     Guid Id,
@@ -13,4 +17,8 @@ public sealed record LocalMediaStagingEntry(
     string LocalFilePath,
     DateTime CapturedAtUtc,
     int UploadAttemptCount,
-    bool Uploaded);
+    bool Uploaded,
+    string? Stage = null,
+    string? ItemCode = null,
+    string? LastError = null,
+    bool Refused = false);

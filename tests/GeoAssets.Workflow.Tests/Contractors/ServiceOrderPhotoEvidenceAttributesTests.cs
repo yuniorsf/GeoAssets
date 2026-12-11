@@ -67,4 +67,34 @@ public class ServiceOrderPhotoEvidenceAttributesTests
 
         act.Should().Throw<ArgumentNullException>();
     }
+
+    // ── XD01-652: the photo upload and the device add a photo to an order's photoEvidenceStages ──
+
+    [Fact]
+    public void WithEvidence_AddsTheEntry_KeepingThoseAlreadyThere_AndReadsBackAsWritten()
+    {
+        var attributes = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            [ServiceOrderPhotoEvidenceAttributes.EvidenceStagesKey] = """[{"itemCode":"US-EL-014","stage":"Before","evidenceHash":"h-1"}]""",
+        };
+
+        attributes[ServiceOrderPhotoEvidenceAttributes.EvidenceStagesKey] =
+            ServiceOrderPhotoEvidenceAttributes.WithEvidence(attributes, "US-EL-014", PhotoGatingStage.After, "h-2");
+
+        ServiceOrderPhotoEvidenceAttributes.ReadEvidenceStages(attributes).Should().Equal(
+            ("US-EL-014", PhotoGatingStage.Before, "h-1"), ("US-EL-014", PhotoGatingStage.After, "h-2"));
+    }
+
+    [Fact]
+    public void WithEvidence_OnAnOrderWithoutEvidence_StartsTheList_AndDoesNotRepeatAnIdenticalEntry()
+    {
+        var attributes = new Dictionary<string, string>(StringComparer.Ordinal);
+
+        attributes[ServiceOrderPhotoEvidenceAttributes.EvidenceStagesKey] =
+            ServiceOrderPhotoEvidenceAttributes.WithEvidence(attributes, "US-EL-014", PhotoGatingStage.During, "h-1");
+        var again = ServiceOrderPhotoEvidenceAttributes.WithEvidence(attributes, "US-EL-014", PhotoGatingStage.During, "h-1");
+
+        again.Should().Be(attributes[ServiceOrderPhotoEvidenceAttributes.EvidenceStagesKey]);
+        again.Should().Be("""[{"itemCode":"US-EL-014","stage":"During","evidenceHash":"h-1"}]""");
+    }
 }

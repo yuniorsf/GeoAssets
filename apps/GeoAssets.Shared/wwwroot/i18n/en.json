@@ -941,6 +941,8 @@
   "sync.lastFailed": "Last sync failed",
   "sync.failedEntries": "Not sent yet",
   "sync.attempts": "Attempts",
+  "sync.photo": "Photo",
+  "sync.photoRefused": "Refused by the server; kept on this device",
   "offlinePacks.refresh": "Refresh",
   "offlinePacks.totalUsed": "Offline maps use {0} on this device.",
   "offlinePacks.loading": "Loading offline maps…",

@@ -1,6 +1,7 @@
 using System.Text.Json;
 using GeoAssets.Core.Services;
 using GeoAssets.FieldService.FieldWork;
+using GeoAssets.Shared.Services.FieldWork;
 using GeoAssets.Workflow.Orders;
 
 namespace GeoAssets.Shared.Services.Offline;
@@ -26,6 +27,12 @@ namespace GeoAssets.Shared.Services.Offline;
 /// (<see cref="FieldWorkActionReplayer"/>), when the host registers it; and the pull then leaves the device's copy of an
 /// order that still has actions queued as it is (it only refreshes its base snapshot), so a refused action's work stays
 /// on the device for the technician.
+///
+/// XD01-652: before the actions, the device's staged field-work photos are uploaded (<see cref="FieldWorkPhotoUploader"/>),
+/// so photo gating on Completed sees them, and each order's actions start from the RowVersion its last upload answered;
+/// the pull leaves an order with photos still to upload as it is on the device too; after the pull the open field-work
+/// orders' evidence keys are fetched (<see cref="FieldWorkEvidenceKeyCache"/>) so their photos can be signed offline; and
+/// last, the uploaded photos of every order whose actions all went through are removed from the device.
 /// </summary>
 public sealed class MauiSyncGateway(
     ILocalServiceOrderStore localStore,
@@ -33,7 +40,9 @@ public sealed class MauiSyncGateway(
     ILocalSyncCursorStore cursorStore,
     IFieldServiceSyncClient syncClient,
     TimeProvider timeProvider,
-    FieldWorkActionReplayer? actionReplayer = null)
+    FieldWorkActionReplayer? actionReplayer = null,
+    FieldWorkPhotoUploader? photoUploader = null,
+    FieldWorkEvidenceKeyCache? evidenceKeys = null)
 {
     private static readonly JsonSerializerOptions _opts = GeoJsonSerializer.Options;
 
@@ -44,7 +53,11 @@ public sealed class MauiSyncGateway(
         var failed = 0;
         var errors = new List<string>();
 
-        var replay = actionReplayer is null ? FieldWorkActionReplay.None : await actionReplayer.ReplayAsync(ct).ConfigureAwait(false);
+        var photos = photoUploader is null ? FieldWorkPhotoUpload.None : await photoUploader.UploadAsync(ct).ConfigureAwait(false);
+        errors.AddRange(photos.Errors);
+        var replay = actionReplayer is null
+            ? FieldWorkActionReplay.None
+            : await actionReplayer.ReplayAsync(photos.RowVersions, ct).ConfigureAwait(false);
         errors.AddRange(replay.Errors);
 
         var pending = await outbox.GetPendingInOrderAsync(ct).ConfigureAwait(false);
@@ -73,11 +86,26 @@ public sealed class MauiSyncGateway(
             }
         }
 
+        var pulledCount = await PullAsync(ct).ConfigureAwait(false);
+
+        return new SyncResult(
+            pushed, pulledCount, reconciled, failed, errors, replay.Applied, replay.Failed, photos.Uploaded, photos.Failed);
+    }
+
+    /// <summary>
+    /// Pulls the server's changes since the last sync — leaving the device's copy of an order with actions queued or photos
+    /// to upload as it is — then refreshes the evidence keys and removes the photos no order needs any more.
+    /// </summary>
+    private async Task<int> PullAsync(CancellationToken ct)
+    {
         var sinceUtc = await cursorStore.GetLastSyncedUtcAsync(ct).ConfigureAwait(false);
         var pulled = await syncClient.PullSinceAsync(sinceUtc, ct).ConfigureAwait(false);
-        var keptLocal = actionReplayer is null
+        var withActions = actionReplayer is null
             ? new HashSet<string>(StringComparer.Ordinal)
             : await actionReplayer.OrdersWithPendingActionsAsync(ct).ConfigureAwait(false);
+        var keptLocal = photoUploader is null
+            ? withActions
+            : [.. withActions, .. await photoUploader.OrdersWithPhotosToUploadAsync(ct).ConfigureAwait(false)];
         foreach (var remote in pulled)
         {
             if (!keptLocal.Contains(remote.Id))
@@ -87,7 +115,12 @@ public sealed class MauiSyncGateway(
 
         await cursorStore.SetLastSyncedUtcAsync(timeProvider.GetUtcNow().UtcDateTime, ct).ConfigureAwait(false);
 
-        return new SyncResult(pushed, pulled.Count, reconciled, failed, errors, replay.Applied, replay.Failed);
+        if (evidenceKeys is not null)
+            await evidenceKeys.RefreshAsync(await localStore.GetAllAsync(ct).ConfigureAwait(false), ct).ConfigureAwait(false);
+        if (photoUploader is not null)
+            await photoUploader.CleanUpAsync(withActions, ct).ConfigureAwait(false);
+
+        return pulled.Count;
     }
 
     private static ServiceOrder DeserializeOrder(LocalOutboxEntry entry) =>

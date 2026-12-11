@@ -23,6 +23,7 @@ public static class ServiceOrderPhotoEvidenceAttributes
     public const string EvidenceStagesKey = "photoEvidenceStages";
 
     private static readonly JsonSerializerOptions JsonOptions = new() { PropertyNameCaseInsensitive = true };
+    private static readonly JsonSerializerOptions WriteOptions = new(JsonSerializerDefaults.Web);
 
     public static IReadOnlyList<(string ItemCode, PhotoGatingStage Stage, string EvidenceHash)> ReadEvidenceStages(
         IReadOnlyDictionary<string, string> attributes)
@@ -36,6 +37,28 @@ public static class ServiceOrderPhotoEvidenceAttributes
             ?? throw new InvalidOperationException($"ServiceOrder.Attributes['{EvidenceStagesKey}'] could not be parsed as a photo-evidence-stage array.");
 
         return parsed.ConvertAll(e => (e.ItemCode, Enum.Parse<PhotoGatingStage>(e.Stage, ignoreCase: true), e.EvidenceHash));
+    }
+
+    /// <summary>
+    /// XD01-652: the attribute's value with (<paramref name="itemCode"/>, <paramref name="stage"/>,
+    /// <paramref name="evidenceHash"/>) added — the entries already there kept in their order, an identical entry not
+    /// added twice. Written by the photo upload route on the server and by the device when it stages a photo.
+    /// </summary>
+    public static string WithEvidence(
+        IReadOnlyDictionary<string, string> attributes, string itemCode, PhotoGatingStage stage, string evidenceHash)
+    {
+        ArgumentNullException.ThrowIfNull(attributes);
+        ArgumentException.ThrowIfNullOrEmpty(itemCode);
+        ArgumentException.ThrowIfNullOrEmpty(evidenceHash);
+
+        var entries = ReadEvidenceStages(attributes)
+            .Select(e => new PhotoEvidenceStageDto(e.ItemCode, e.Stage.ToString(), e.EvidenceHash))
+            .ToList();
+        var added = new PhotoEvidenceStageDto(itemCode, stage.ToString(), evidenceHash);
+        if (!entries.Contains(added))
+            entries.Add(added);
+
+        return JsonSerializer.Serialize(entries, WriteOptions);
     }
 
     private sealed record PhotoEvidenceStageDto(string ItemCode, string Stage, string EvidenceHash);

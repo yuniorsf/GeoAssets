@@ -926,6 +926,8 @@
   "sync.lastFailed": "A última sincronização falhou",
   "sync.failedEntries": "Ainda não enviados",
   "sync.attempts": "Tentativas",
+  "sync.photo": "Foto",
+  "sync.photoRefused": "Recusada pelo servidor; mantida neste dispositivo",
   "offlinePacks.refresh": "Atualizar",
   "offlinePacks.totalUsed": "Os mapas offline ocupam {0} neste dispositivo.",
   "offlinePacks.loading": "Carregando mapas offline…",

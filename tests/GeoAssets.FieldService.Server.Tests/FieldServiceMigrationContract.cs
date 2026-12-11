@@ -33,6 +33,7 @@ internal static class FieldServiceMigrationContract
 {
     public const string BaselineName = "AdoptFieldServiceTables";
     public const string OrderOrganizationInsertMigrationName = "AdmitOrderOrganizationPostingsUnderRowLevelSecurity";
+    public const string FieldWorkPhotosMigrationName = "AddFieldWorkPhotos";
     public const string FieldServiceModelMigrationName = "RemoveFieldServiceTablesFromKernelModel";
     public const string ServerDropMigrationName = "DropFieldServiceTablesFromKernel";
     public const string OccupancyMigrationName = "RemoveOccupancyFromKernelModel";
@@ -42,6 +43,9 @@ internal static class FieldServiceMigrationContract
     public const string Postings = "field_contractor_us_postings";
     public const string Paving = "field_icerp_paving_measurements";
     public const string Manholes = "field_manhole_audits";
+
+    /// <summary>The field-work photos of XD01-652: created by the chain, not moved, so not one of <see cref="Tables"/>.</summary>
+    public const string Photos = "field_work_photos";
     public const string FieldServiceSchema = "field_service";
     public const string PolicyName = "tenant_isolation_policy";
 
@@ -49,10 +53,13 @@ internal static class FieldServiceMigrationContract
     public const string OrderOrganizationInsertPolicyName = "order_organization_insert_policy";
 
     /// <summary>The chain's migrations in order, by name.</summary>
-    public static readonly string[] ChainNames = [BaselineName, OrderOrganizationInsertMigrationName];
+    public static readonly string[] ChainNames = [BaselineName, OrderOrganizationInsertMigrationName, FieldWorkPhotosMigrationName];
 
     /// <summary>The tables in the order the baseline's loops handle them: the last one is the one a stray copy must trip over.</summary>
     public static readonly string[] Tables = [Ledger, Catalog, Postings, Paving, Manholes];
+
+    /// <summary>Every table the FieldService model maps.</summary>
+    public static readonly string[] ModelTables = [.. Tables, Photos];
 
     private const string ScopedRole = "field_service_contract_scoped_role";
     private static readonly SemaphoreSlim RoleLock = new(1, 1);
@@ -408,6 +415,40 @@ internal static class FieldServiceMigrationContract
             (await QueryAsync(db, CountSql(FieldServiceSchema, table))).Should().Equal(string.Equals(table, Paving, StringComparison.Ordinal) ? "2" : "3");
     }
 
+    /// <summary>
+    /// XD01-652, as a non-owner role: a contractor (Y) writes a photo of the order's organization's (X) order under its own
+    /// name, both read it, a third organization does not; the order's organization can neither change nor delete it; and no
+    /// photo is written under another organization's name, nor naming an organization that does not own the order.
+    /// </summary>
+    public static async Task AssertRowLevelSecurityHoldsOnTheFieldWorkPhotosAsync(Func<Task<ServiceOrderDbContext>> newEmptyDatabase)
+    {
+        ArgumentNullException.ThrowIfNull(newEmptyDatabase);
+        await using var db = await newEmptyDatabase();
+        await MigrateKernelToTheLastMigrationHoldingTheTablesAsync(db);
+        await SeedAsync(db);
+        await using var fieldService = NewFieldService(db);
+        await fieldService.Database.MigrateAsync();
+        await using var scoped = await OpenScopedRoleAsync(db);
+        var photo = Guid.NewGuid();
+
+        await SetOrganizationAsync(scoped, OrgY);
+        await ExecuteAsync(scoped, InsertPhotoSql, ("id", photo), ("order", "ord-1"), ("org", OrgY), ("orderOrg", OrgX));
+        var underOthersName = async () => await ExecuteAsync(scoped, InsertPhotoSql, ("id", Guid.NewGuid()), ("order", "ord-1"), ("org", OrgX), ("orderOrg", OrgX));
+        var namingAnotherOrderOrganization = async () => await ExecuteAsync(scoped, InsertPhotoSql, ("id", Guid.NewGuid()), ("order", "ord-1"), ("org", OrgY), ("orderOrg", OrgY));
+        foreach (var rejected in new[] { underOthersName, namingAnotherOrderOrganization })
+            (await rejected.Should().ThrowAsync<PostgresException>()).Which.SqlState.Should().Be(PostgresErrorCodes.InsufficientPrivilege);
+        (await ReadIdsAsync(scoped, Photos)).Should().Equal(photo.ToString());
+
+        await SetOrganizationAsync(scoped, OrgX);
+        (await ReadIdsAsync(scoped, Photos)).Should().Equal([photo.ToString()], "the order's organization reads its contractor's photos");
+        (await ExecuteAsync(scoped, $"""UPDATE field_service.{Photos} SET "ItemCode" = 'X' """)).Should().Be(0);
+        (await ExecuteAsync(scoped, $"""DELETE FROM field_service.{Photos}""")).Should().Be(0);
+
+        await SetOrganizationAsync(scoped, Guid.NewGuid());
+        (await ReadIdsAsync(scoped, Photos)).Should().BeEmpty();
+        (await QueryAsync(db, CountSql(FieldServiceSchema, Photos))).Should().Equal("1");
+    }
+
     // ── The models and their snapshots ────────────────────────────────────────
 
     /// <summary>
@@ -428,15 +469,15 @@ internal static class FieldServiceMigrationContract
         db.Database.HasPendingModelChanges().Should().BeFalse("the kernel model and its shipped snapshot agree");
         fieldService.Database.HasPendingModelChanges().Should().BeFalse("the FieldService model and its shipped snapshot agree");
 
-        db.Model.GetEntityTypes().Select(e => e.GetTableName()).Should().NotIntersectWith(Tables);
+        db.Model.GetEntityTypes().Select(e => e.GetTableName()).Should().NotIntersectWith(ModelTables);
         db.Model.GetEntityTypes().Select(e => e.ClrType.Namespace ?? string.Empty)
             .Should().NotContain(ns => ns.StartsWith("GeoAssets.FieldService", StringComparison.Ordinal));
         db.GetService<IMigrationsAssembly>().ModelSnapshot!.Model.GetEntityTypes().Select(e => e.GetTableName())
-            .Should().NotIntersectWith(Tables, "the kernel's shipped snapshot was regenerated without them");
-        fieldService.Model.GetEntityTypes().Select(e => e.GetTableName()).Should().BeEquivalentTo(Tables);
+            .Should().NotIntersectWith(ModelTables, "the kernel's shipped snapshot was regenerated without them");
+        fieldService.Model.GetEntityTypes().Select(e => e.GetTableName()).Should().BeEquivalentTo(ModelTables);
         fieldService.Model.GetEntityTypes().Select(e => e.GetSchema()).Should().OnlyContain(schema => string.Equals(schema, FieldServiceSchema, StringComparison.Ordinal));
         fieldService.GetService<IMigrationsAssembly>().ModelSnapshot!.Model.GetEntityTypes().Select(e => e.GetTableName())
-            .Should().BeEquivalentTo(Tables);
+            .Should().BeEquivalentTo(ModelTables);
     }
 
     /// <summary>
@@ -509,6 +550,12 @@ internal static class FieldServiceMigrationContract
         """
         INSERT INTO field_service.field_icerp_paving_measurements ("Id", "ParentServiceOrderId", "ChildServiceOrderId", "OrganizationId", "LengthMeters", "WidthMeters", "DepthMeters", "RecordedAreaSquareMeters", "ActualAreaSquareMeters", "VolumeCubicMeters", "RecordedAtUtc")
         VALUES (@id, @parent, @child, @org, 1, 1, 1, 1, 1, 1, now())
+        """;
+
+    private const string InsertPhotoSql =
+        """
+        INSERT INTO field_service.field_work_photos ("Id", "ServiceOrderId", "OrganizationId", "OrderOrganizationId", "Stage", "ItemCode", "ContentHash", "EvidenceSignature", "SizeBytes", "Content", "CapturedAtUtc", "UploadedAtUtc", "UploadedBy")
+        VALUES (@id, @order, @org, @orderOrg, 'Before', 'US-EL-014', @id::text, 'signature', 3, '\xffd8ff'::bytea, now(), now(), 'tester')
         """;
 
     private const string InsertManholeSql =
@@ -768,6 +815,7 @@ internal static class FieldServiceMigrationContract
                 GRANT SELECT, INSERT, UPDATE, DELETE ON field_service.field_contractor_us_postings TO {ScopedRole};
                 GRANT SELECT, INSERT, UPDATE, DELETE ON field_service.field_icerp_paving_measurements TO {ScopedRole};
                 GRANT SELECT, INSERT, UPDATE, DELETE ON field_service.field_manhole_audits TO {ScopedRole};
+                GRANT SELECT, INSERT, UPDATE, DELETE ON field_service.field_work_photos TO {ScopedRole};
                 """;
             await setup.ExecuteNonQueryAsync();
         }

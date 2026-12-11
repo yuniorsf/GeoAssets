@@ -303,6 +303,10 @@ services:
       ServiceAuth__ClientId: ${FIELDSERVICE_SERVICE_AUTH_CLIENT_ID:-}
       ServiceAuth__ClientSecret: ${FIELDSERVICE_SERVICE_AUTH_CLIENT_SECRET:-}
       ServiceAuth__Scope: ${FIELDSERVICE_SERVICE_AUTH_SCOPE:-api://geoassets-server/.default}
+      # XD01-652: the key every field-work order's evidence key is derived from (at least 32 characters). Unset, the photo
+      # upload and evidence-key routes answer 503 field-work.evidence-unconfigured. Photos up to 5 MiB by default.
+      FieldService__Evidence__SigningKey: ${FIELDSERVICE_EVIDENCE_SIGNING_KEY:-}
+      FieldService__Evidence__MaxPhotoBytes: ${FIELDSERVICE_EVIDENCE_MAX_PHOTO_BYTES:-5242880}
       # XD01-603: the kernel identity sync (organization-grant and scoped-role mirrors) reads the kernel's /api/identity/…/sync
       # feeds as the service caller above.
       OrganizationGrantSync__CoreApiBaseUrl: http://server:8080/api/identity

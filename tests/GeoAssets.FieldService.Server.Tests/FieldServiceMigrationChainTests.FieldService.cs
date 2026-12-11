@@ -50,6 +50,10 @@ public partial class FieldServiceMigrationChainTests
         FieldServiceMigrationContract.AssertRowLevelSecurityHoldsOnTheMovedTablesAsync(NewContextOnEmptyDatabaseAsync);
 
     [Fact]
+    public Task FieldWorkPhotos_KeepToTheUploaderAndTheOrdersOrganization_AsANonOwnerRole() =>
+        FieldServiceMigrationContract.AssertRowLevelSecurityHoldsOnTheFieldWorkPhotosAsync(NewContextOnEmptyDatabaseAsync);
+
+    [Fact]
     public Task FieldServiceModels_OnMigratedDatabases_HaveNoPendingChanges_AndTheKernelModelHasNoFieldServiceEntities() =>
         FieldServiceMigrationContract.AssertTheKernelModelHasNoFieldServiceEntitiesAndBothModelsMatchTheirSnapshotsAsync(NewContextOnEmptyDatabaseAsync);
 

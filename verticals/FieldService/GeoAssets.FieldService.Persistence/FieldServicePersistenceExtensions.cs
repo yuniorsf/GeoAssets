@@ -37,7 +37,8 @@ public static class FieldServicePersistenceExtensions
     /// <item><description>
     /// The stores, one scoped instance each: <see cref="IContractorUsLedgerRepository"/> (XD01-207),
     /// <see cref="IUsCatalogRepository"/> and <see cref="IContractorUsPostingRepository"/> (XD01-241/XD01-242),
-    /// <see cref="IPavingMeasurementRepository"/> (XD01-291) and <see cref="IManholeAuditRepository"/> (XD01-265).
+    /// <see cref="IPavingMeasurementRepository"/> (XD01-291), <see cref="IManholeAuditRepository"/> (XD01-265) and
+    /// <see cref="IFieldWorkPhotoStore"/> (XD01-652).
     /// </description></item>
     /// <item><description>
     /// <see cref="InspectionCommitService"/> (XD01-228), scoped: it also needs the kernel's
@@ -67,6 +68,7 @@ public static class FieldServicePersistenceExtensions
         services.TryAddScoped<IContractorUsPostingRepository, EFContractorUsPostingRepository>();
         services.TryAddScoped<IPavingMeasurementRepository, EFPavingMeasurementRepository>();
         services.TryAddScoped<IManholeAuditRepository, EFManholeAuditRepository>();
+        services.TryAddScoped<IFieldWorkPhotoStore, EFFieldWorkPhotoStore>();
         services.TryAddScoped<InspectionCommitService>();
 
         return services;
