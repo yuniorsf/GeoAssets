@@ -1,3 +1,4 @@
+using GeoAssets.Shared.Services.Offline;
 using System.Collections.Concurrent;
 using Bunit;
 using FluentAssertions;
@@ -86,7 +87,7 @@ public sealed partial class MainLayoutCompositionTests : IDisposable
         await using var context = NewMauiContext();
         var panels = context.Services.GetRequiredService<MenuRegistry>().All.OfType<MenuPanelItem>().ToList();
 
-        panels.Select(panel => panel.Id).Should().Contain(["collections", "projects", "offline-packs"]);
+        panels.Select(panel => panel.Id).Should().Contain(["collections", "projects", "offline-packs", "offline-sync"]);
         foreach (var panel in panels)
         {
             var render = () => context.Render(builder =>
@@ -227,8 +228,21 @@ public sealed partial class MainLayoutCompositionTests : IDisposable
             sp.GetRequiredService<ILogger<ObservableAssetService>>(),
             sp.GetRequiredService<TimeProvider>()));
 
+        // AddOfflineSync (XD01-644: the Sync panel) — the device's SQLCipher outbox stands in as an in-memory one.
+        services.AddFieldServiceOfflineSync(GatewayBaseUrl + "/api/field-service/sync");
+        services.AddSingleton<ILocalActionOutbox, InMemoryOutbox>();
+
         // XD01-476
         services.AddMauiMainLayoutServices();
+    }
+
+    private sealed class InMemoryOutbox : ILocalActionOutbox
+    {
+        public Task<long> NextSequenceNumberAsync(CancellationToken ct = default) => Task.FromResult(1L);
+        public Task EnqueueAsync(LocalOutboxEntry entry, CancellationToken ct = default) => Task.CompletedTask;
+        public Task<IReadOnlyList<LocalOutboxEntry>> GetPendingInOrderAsync(CancellationToken ct = default) => Task.FromResult<IReadOnlyList<LocalOutboxEntry>>([]);
+        public Task MarkDispatchedAsync(Guid entryId, CancellationToken ct = default) => Task.CompletedTask;
+        public Task MarkFailedAsync(Guid entryId, string error, CancellationToken ct = default) => Task.CompletedTask;
     }
 
     private sealed class SignedInUser : ICurrentUserAccessor

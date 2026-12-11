@@ -1,8 +1,11 @@
 @namespace GeoAssets.MAUI
 @using GeoAssets.MAUI.Pages
 @using GeoAssets.Shared.Pages
+@using GeoAssets.Shared.Components.Offline
 
 <CascadingAuthenticationState>
+    @* XD01-644: one sync once the user is signed in at start-up. *@
+    <SyncOnSignIn />
     <Router AppAssembly="@typeof(WebApp).Assembly"
             AdditionalAssemblies="@(new[] { typeof(GeoAssets.Shared.Pages.Index).Assembly, typeof(GeoAssets.NeutralOperator.UI.Pages.Isp.TenantPortal).Assembly, typeof(GeoAssets.IpBilling.UI.Pages.Municipios).Assembly })">
         <Found Context="routeData">
