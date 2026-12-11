@@ -169,7 +169,14 @@ internal static class MauiProgram
         builder.Services.AddScoped<MauiMsalAuthenticationStateProvider>();
         builder.Services.AddScoped<AuthenticationStateProvider>(
             sp => sp.GetRequiredService<MauiMsalAuthenticationStateProvider>());
-        builder.Services.AddScoped<ICurrentUserAccessor, MauiCurrentUserAccessor>();
+        // XD01-639: the user's organization is the kernel's answer (IGeoAuthorizationService, below) when the token has
+        // none, remembered on the device for offline use.
+        builder.Services.AddSingleton(_ => new CallerOrganizationStore(FileSystem.AppDataDirectory));
+        builder.Services.AddScoped<ICurrentUserAccessor>(sp => new MauiCurrentUserAccessor(
+            sp.GetRequiredService<AuthenticationStateProvider>(),
+            sp.GetService<IGeoAuthorizationService>(),
+            sp.GetRequiredService<CallerOrganizationStore>(),
+            sp.GetService<ClaimMapping>()));
         builder.Services.AddScoped<IAuthNavigationService, MauiAuthNavigationService>();
 
         // Which scope each "GeoAssetsServer" request's token carries (XD01-397): GeoAssetsServer:ApiScope, or a

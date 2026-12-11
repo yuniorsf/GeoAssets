@@ -20,7 +20,8 @@ namespace GeoAssets.MAUI.Services.Identity;
 /// The current user's <see cref="AuthorizationContext"/> and the policy catalog are each
 /// fetched once and cached for the lifetime of this instance (scoped — one per
 /// <c>BlazorWebView</c> session). There is no cache-invalidation/refresh here — role or
-/// permission changes on the server take effect on the next app restart.
+/// permission changes on the server take effect on the next app restart. A context lookup that fails — the app opened
+/// offline — is not kept: the next call asks again (XD01-639).
 /// </summary>
 internal sealed class RestGeoAuthorizationService(HttpClient http) : IGeoAuthorizationService
 {
@@ -60,8 +61,19 @@ internal sealed class RestGeoAuthorizationService(HttpClient http) : IGeoAuthori
         return Evaluate(policy, ctx);
     }
 
-    public Task<AuthorizationContext> GetAuthorizationContextAsync(CancellationToken ct = default)
-        => _context ??= FetchAuthorizationContextAsync(ct);
+    public async Task<AuthorizationContext> GetAuthorizationContextAsync(CancellationToken ct = default)
+    {
+        var pending = _context ??= FetchAuthorizationContextAsync(ct);
+        try
+        {
+            return await pending;
+        }
+        catch
+        {
+            _ = Interlocked.CompareExchange(ref _context, null, pending);
+            throw;
+        }
+    }
 
     private async Task<AuthorizationContext> FetchAuthorizationContextAsync(CancellationToken ct)
     {
