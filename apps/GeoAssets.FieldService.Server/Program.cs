@@ -394,6 +394,10 @@ app.MapFieldWorkInspectionApi();
 // — see FieldWorkTransitionRestApiExtensions for the full endpoint list.
 app.MapFieldWorkTransitionApi();
 
+// XD01-641: the distributor dispatches a field-work order to a contractor's technician under the contractor's mirrored
+// grant; the technician then reaches that order through the sync and transition routes above.
+app.MapFieldWorkContractorDispatchApi();
+
 // Contractor governance portal endpoints under /api/field-service/contractor-governance-portal
 // (XD01-238) — see ContractorGovernancePortalRestApiExtensions for the full endpoint list.
 app.MapContractorGovernancePortalApi();

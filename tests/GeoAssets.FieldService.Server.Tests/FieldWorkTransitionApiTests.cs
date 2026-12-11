@@ -96,6 +96,9 @@ public sealed class FieldWorkTransitionApiTests : IAsyncLifetime, IDisposable
                                 OrganizationIdClaimTypes = [OrganizationClaimType],
                             }));
                     services.AddScoped<ITenantContext, TokenClaimTenantContext>();
+                    services.AddServiceOrderRules();
+                    services.AddScoped<IMirroredCrossOrganizationEntitlements, EFMirroredCrossOrganizationEntitlements>();
+                    services.AddFieldServiceCrossOrganizationAccess();
 
                     services.AddOrderTypeRegistry(FieldWorkOrderTypes.RegisterAll);
                     services.AddDbContext<ServiceOrderDbContext>(options => options

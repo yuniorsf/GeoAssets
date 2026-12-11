@@ -4,7 +4,7 @@ using GeoAssets.FieldService.FieldWork;
 using GeoAssets.Identity.Authentication;
 using GeoAssets.Workflow.Orders;
 using GeoAssets.Workflow.Persistence;
-using Microsoft.EntityFrameworkCore;
+using Microsoft.AspNetCore.Mvc;
 
 namespace GeoAssets.FieldService.Server;
 
@@ -37,6 +37,11 @@ namespace GeoAssets.FieldService.Server;
 /// "from → to" as its comment, the new status as its <see cref="OrderActionLog.ResultingStatus"/>, and when — in the same
 /// transaction as the status change, as the chassis' action route records a transition; a refused transition writes
 /// neither. <see cref="ServiceOrder.CompletedAt"/> follows <see cref="FieldWorkOrderTransitioner.Apply"/>.
+///
+/// Contractors (XD01-641): an order of another organization is reachable when the caller's mirrored grant lets it take the
+/// edge's action on it (<see cref="FieldServiceCrossOrganizationAccess.MayTakeActionAsync"/>) — the contractor's
+/// technician on an order its distributor dispatched to it (<see cref="FieldWorkContractorDispatchRestApiExtensions"/>);
+/// anything else of another organization is 404.
 ///
 /// Tenant boundary: same "cross-tenant id looks like 404, not 403" convention as
 /// <see cref="FieldWorkInspectionRestApiExtensions"/>/<see cref="FieldServiceSyncRestApiExtensions"/>.
@@ -73,7 +78,7 @@ internal static class FieldWorkTransitionRestApiExtensions
         string serviceOrderId,
         FieldWorkTransitionRequest request,
         IServiceOrderRepository serviceOrders,
-        ITenantContext tenantContext,
+        [FromServices] FieldServiceCrossOrganizationAccess access,
         OrderTypeRegistry orderTypeRegistry,
         IFieldWorkTransitionGuard guard,
         ICurrentUserAccessor currentUserAccessor,
@@ -93,13 +98,14 @@ internal static class FieldWorkTransitionRestApiExtensions
             return Results.Unauthorized();
 
         var existing = await serviceOrders.GetByIdAsync(serviceOrderId, ct).ConfigureAwait(false);
-        if (existing is null || existing.OrganizationId != tenantContext.CurrentOrganizationId)
+        var fieldWorkOrderType = existing is null ? null : orderTypeRegistry.Find(existing.OrderTypeId);
+        if (existing is null || !await access.MayTakeActionAsync(
+                existing, FieldServiceCrossOrganizationAccess.PushedAction(fieldWorkOrderType, existing.Status, request.NewStatus), ct).ConfigureAwait(false))
             return Results.NotFound();
 
         if (existing is not ServiceOrder order)
             return Results.Problem($"Expected a {nameof(ServiceOrder)} instance, got {existing.GetType().Name}.", statusCode: StatusCodes.Status500InternalServerError);
 
-        var fieldWorkOrderType = orderTypeRegistry.Find(order.OrderTypeId);
         if (fieldWorkOrderType is null)
             return Results.BadRequest($"OrderType '{order.OrderTypeId}' is not registered.");
 
@@ -111,7 +117,7 @@ internal static class FieldWorkTransitionRestApiExtensions
                 order, request.NewStatus, timeProvider, fieldWorkOrderType, guard, devicePoint, ct).ConfigureAwait(false);
 
             var entry = EntryOf(fieldWorkOrderType, from, transitioned, performedBy, timeProvider);
-            var saved = await SaveAsync(serviceOrders, db, transitioned, request.RowVersion, entry, ct).ConfigureAwait(false);
+            var saved = await FieldWorkOrderWrites.SaveWithActionAsync(serviceOrders, db, transitioned, request.RowVersion, entry, ct).ConfigureAwait(false);
 
             return Results.Ok(FieldWorkTransitionResponse.FromDomain(saved));
         }
@@ -138,30 +144,6 @@ internal static class FieldWorkTransitionRestApiExtensions
         }
     }
 
-    /// <summary>
-    /// Saves <paramref name="transitioned"/> under the caller's <paramref name="rowVersion"/> and appends
-    /// <paramref name="entry"/> to its action log in one transaction (XD01-640), then answers the saved order: the save
-    /// gives the row a new RowVersion that UpdateAsync doesn't hand back, and the caller's next transition must present
-    /// that one (XD01-622). The entry's resulting status is the one just saved, so its append is a same-state change.
-    /// </summary>
-    private static async Task<ServiceOrder> SaveAsync(
-        IServiceOrderRepository serviceOrders, ServiceOrderDbContext db, ServiceOrder transitioned, byte[] rowVersion,
-        OrderActionLog entry, CancellationToken ct)
-    {
-        var transaction = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
-        await using (transaction.ConfigureAwait(false))
-        {
-            await serviceOrders.UpdateAsync(CopyWithRowVersion(transitioned, rowVersion), ct).ConfigureAwait(false);
-            await serviceOrders.AppendActionAsync(transitioned.Id, entry, ct).ConfigureAwait(false);
-            await transaction.CommitAsync(ct).ConfigureAwait(false);
-        }
-
-        // Two writes of one row: answer the RowVersion the database holds, not the one a tracked entity last read back.
-        db.ChangeTracker.Clear();
-        return await serviceOrders.GetByIdAsync(transitioned.Id, ct).ConfigureAwait(false) as ServiceOrder
-            ?? throw new KeyNotFoundException($"ServiceOrder '{transitioned.Id}' not found after its transition.");
-    }
-
     /// <summary>Merges the request's attributes into <paramref name="order"/> and answers its device point, if any.</summary>
     private static GeoPoint? MergeRequest(ServiceOrder order, FieldWorkTransitionRequest request)
     {
@@ -177,36 +159,7 @@ internal static class FieldWorkTransitionRestApiExtensions
     /// <summary>The action-log entry of the applied <paramref name="from"/> → new-status transition (XD01-640).</summary>
     private static OrderActionLog EntryOf(
         OrderType orderType, string from, ServiceOrder transitioned, string performedBy, TimeProvider timeProvider) =>
-        new(ActionOf(orderType, from, transitioned.Status), performedBy,
+        new(FieldServiceCrossOrganizationAccess.PushedAction(orderType, from, transitioned.Status), performedBy,
             transitioned.UpdatedAt ?? timeProvider.GetUtcNow().UtcDateTime,
             Comment: $"{from} → {transitioned.Status}", ResultingStatus: transitioned.Status);
-
-    /// <summary>The action the graph tags the <paramref name="from"/> → <paramref name="to"/> edge with, else Execute.</summary>
-    private static OrderAction ActionOf(OrderType orderType, string from, string to) =>
-        orderType.Transitions.FirstOrDefault(t =>
-            string.Equals(t.FromStateKey, from, StringComparison.Ordinal) && string.Equals(t.ToStateKey, to, StringComparison.Ordinal))
-            ?.TriggerAction ?? OrderAction.Execute;
-
-    private static ServiceOrder CopyWithRowVersion(ServiceOrder source, byte[] rowVersion) => new()
-    {
-        Id = source.Id,
-        RowVersion = rowVersion,
-        Title = source.Title,
-        Description = source.Description,
-        OrderTypeId = source.OrderTypeId,
-        Status = source.Status,
-        Priority = source.Priority,
-        CreatedBy = source.CreatedBy,
-        AssignedTo = source.AssignedTo,
-        OrganizationId = source.OrganizationId,
-        CreatedAt = source.CreatedAt,
-        UpdatedAt = source.UpdatedAt,
-        ScheduledAt = source.ScheduledAt,
-        CompletedAt = source.CompletedAt,
-        Attributes = source.Attributes,
-        Features = source.Features,
-        SelectionSpec = source.SelectionSpec,
-        FeatureIds = source.FeatureIds,
-        ParentOrderId = source.ParentOrderId,
-    };
 }
