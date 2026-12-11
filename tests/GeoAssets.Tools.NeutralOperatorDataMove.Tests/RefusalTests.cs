@@ -11,6 +11,9 @@ public sealed class RefusalTests : IAsyncLifetime, IAsyncDisposable
 {
     private const string Org = "a0a0a0a0-0000-4000-8000-000000000382";
 
+    // Not "pw": the generated database names (lowercase base36 and hex) can contain that, never this.
+    private const string RolePassword = "Report-Secret";
+
     private static string OrderInsert(string id, string title, string orderType = "shared-use-pole-work", string? parent = null) => $$"""
         INSERT INTO "ServiceOrders" ("Id","Title","Description","OrderTypeId","Status","Priority","CreatedBy","OrganizationId","CreatedAt","AttributesJson","FeatureIdsJson","RowVersion","ParentOrderId")
         VALUES ('{{id}}','{{title}}','d','{{orderType}}','Draft',1,'owner-admin','{{Org}}','2026-11-20T10:00:00Z','{}','[]','\x00',{{(parent is null ? "NULL" : $"'{parent}'")}})
@@ -175,14 +178,14 @@ public sealed class RefusalTests : IAsyncLifetime, IAsyncDisposable
         var (kernel, target) = await MoveTool.SeededPairAsync(_databases);
         var role = $"mover_{Guid.NewGuid():N}";
         await GrantReadAsync(role, "NOBYPASSRLS", kernel, target);
-        var filtered = (Kernel: MoveDatabases.WithRole(kernel, role, "pw"), Target: MoveDatabases.WithRole(target, role, "pw"));
+        var filtered = (Kernel: MoveDatabases.WithRole(kernel, role, RolePassword), Target: MoveDatabases.WithRole(target, role, RolePassword));
 
         foreach (var verb in new[] { "plan", "copy", "verify" })
         {
             var result = await MoveTool.RunAsync(filtered.Kernel, filtered.Target, [verb, .. FlagsOf(verb)]);
             result.ExitCode.Should().Be(3, $"{verb}: {result.Text}");
             result.Text.Should().Contain("rls.filtered").And.Contain("BYPASSRLS");
-            result.Text.Should().NotContain("pw", "no credentials in the report");
+            result.Text.Should().NotContain(RolePassword, "no credentials in the report");
         }
 
         (await Sql.CountAsync(target, "public.\"ServiceOrders\"")).Should().Be(0);
@@ -196,7 +199,7 @@ public sealed class RefusalTests : IAsyncLifetime, IAsyncDisposable
         var role = $"bypass_{Guid.NewGuid():N}";
         await GrantReadAsync(role, "BYPASSRLS", kernel, target);
 
-        var result = await MoveTool.RunAsync(MoveDatabases.WithRole(kernel, role, "pw"), MoveDatabases.WithRole(target, role, "pw"), "plan");
+        var result = await MoveTool.RunAsync(MoveDatabases.WithRole(kernel, role, RolePassword), MoveDatabases.WithRole(target, role, RolePassword), "plan");
 
         result.ExitCode.Should().Be(0, result.Text);
         ReportRows.Of(result.Text, "public.ServiceOrders")[ReportRows.Source].Should().Be(6, "the role sees every row");
@@ -209,7 +212,7 @@ public sealed class RefusalTests : IAsyncLifetime, IAsyncDisposable
         var role = $"reader_{Guid.NewGuid():N}";
         await GrantReadAsync(role, "BYPASSRLS", kernel, target);
 
-        var result = await MoveTool.RunAsync(MoveDatabases.WithRole(kernel, role, "pw"), MoveDatabases.WithRole(target, role, "pw"), "copy", "--include-pending-outbox");
+        var result = await MoveTool.RunAsync(MoveDatabases.WithRole(kernel, role, RolePassword), MoveDatabases.WithRole(target, role, RolePassword), "copy", "--include-pending-outbox");
 
         result.ExitCode.Should().Be(3, result.Text);
         result.Text.Should().Contain("privileges.missing").And.Contain("INSERT");
@@ -252,7 +255,7 @@ public sealed class RefusalTests : IAsyncLifetime, IAsyncDisposable
 
     private static async Task GrantReadAsync(string role, string bypass, params string[] databases)
     {
-        await Sql.ExecAsync(await MoveDatabases.AdminAsync(), $"""CREATE ROLE "{role}" LOGIN PASSWORD 'pw' {bypass}""");
+        await Sql.ExecAsync(await MoveDatabases.AdminAsync(), $"""CREATE ROLE "{role}" LOGIN PASSWORD '{RolePassword}' {bypass}""");
         foreach (var database in databases)
         {
             await Sql.ExecAsync(database, $"""
