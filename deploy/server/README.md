@@ -45,11 +45,12 @@ Each included file keeps reading its own `.env` (`deploy/broker/.env`, `deploy/s
 Started this way, the kernel waits for the broker to be healthy (`deploy/ordering/server.yaml`). Starting one file
 on its own (`docker compose up` here) works too and lands in the same project: Compose then lists the other files'
 containers as "orphans" — harmless; don't pass `--remove-orphans` unless you mean to stop them. Every published port is
-bound to `127.0.0.1` only: Postgres **5433**, the kernel **8080**, `GeoAssets.IpBilling.Server` **8083**, the gateway
-**8090** (and `deploy/web` **8081**, `deploy/neutral-operator` **8082**). The kernel, the IP-billing host and the gateway
-restart `unless-stopped` and have a compose healthcheck on `GET /healthz` (over bash's `/dev/tcp`; the images ship no
-curl); the IP-billing host starts once the kernel is healthy, the gateway once the kernel is healthy and the IP-billing
-host has started. The containers run as the image's unprivileged `app` user (uid 1654).
+bound to `127.0.0.1` only: Postgres **5433**, the kernel **8080**, `GeoAssets.IpBilling.Server` **8083**,
+`GeoAssets.FieldService.Server` **8084**, the gateway **8090** (and `deploy/web` **8081**, `deploy/neutral-operator`
+**8082**). The kernel, the IP-billing and field-service hosts and the gateway restart `unless-stopped` and have a compose
+healthcheck on `GET /healthz` (over bash's `/dev/tcp`; the images ship no curl); the IP-billing host starts once the
+kernel is healthy, the field-service host once the kernel is healthy and its migrations have run, the gateway once the
+kernel is healthy and both vertical hosts have started. The containers run as the image's unprivileged `app` user (uid 1654).
 
 ### Init process (XD01-623)
 
@@ -234,6 +235,37 @@ UPDATE "ServiceOrders" SET "OrganizationId" = '<org>' WHERE "OrganizationId" = '
 UPDATE "ServiceOrderTargets" SET "OrganizationId" = '<org>' WHERE "OrganizationId" = '00000000-0000-0000-0000-000000000000';
 ```
 
+## Field service (GeoAssets.FieldService.Server) (XD01-638)
+
+Service `fieldservice-server` (container `geoasset-fieldservice`, host port **8084**, image
+`apps/GeoAssets.FieldService.Server/Dockerfile`) runs the field-service vertical — field work, the mobile clients' offline
+sync, the pole census, the contractor US ledger — behind the gateway's `/api/field-service/**` route
+(`FIELDSERVICE_DESTINATION`, default `http://fieldservice-server:8080`). It has a database of its own,
+`geoassets_field_service`, on this stack's Postgres, and reaches the kernel only over REST
+(`GeoCoreServer__BaseUrl=http://server:8080/api/geoassets`; its outbox relays to the kernel's API, so it needs no broker).
+
+**Migrations run on every `up`.** The one-shot `fieldservice-server-migrate` service runs the migration image of
+`deploy/migrations` (built here as `geoassets-migrations:local`; the same bundles and runner as the Helm charts' Jobs) with
+the database's three chains, in the order XD01-616 fixed — `field-service-service-orders` (this host's
+`ServiceOrderDbContext`), `neutral-operator` (`NeutralOperatorDbContext`, the same chain as NeutralOperator.Server's), then
+`field-service` (`FieldServiceDbContext`) — and exits; the host starts only after it succeeds. On a fresh volume the first
+bundle creates the database. With nothing pending each chain is a no-op, so a redeploy just re-checks. A failed chain
+stops the rest and keeps the host from starting: `docker compose logs fieldservice-server-migrate` names it (exit codes in
+`deploy/migrations/README.md`). The first build of the image takes several minutes: it bundles every chain of the image,
+the kernel's included.
+
+| `.env` variable | Setting | Unset |
+|---|---|---|
+| `AzureAdCiam__Instance`, `AzureAdCiam__TenantId` | `AzureAdCiam__Instance`/`__TenantId` — the kernel's CIAM tenant (shared with the `server` and `gateway` services) | `appsettings.json`'s placeholders |
+| `FIELDSERVICE_API_CLIENT_ID` | `AzureAdCiam__ClientId` — the audience its bearer tokens must carry: this host's own API registration (model (b)) | `.env`'s `AzureAdCiam__ClientId`, the kernel's (model (a)): what the Web and MAUI clients' tokens for `/api/field-service/**` carry unless `GeoAssetsServer:RouteScopes` names another scope; with neither, a placeholder (every token 401) |
+| `FIELDSERVICE_SERVICE_AUTH_ENABLED`, `FIELDSERVICE_SERVICE_AUTH_INSTANCE`, `_TENANT_ID`, `_CLIENT_ID`, `_CLIENT_SECRET`, `_SCOPE` | `ServiceAuth__*` — its `GeoAssets.ServiceCaller` credentials, for the kernel identity sync, a census's or an inspection's mutation batch and the outbox relay | `false`: those kernel calls answer 401 and `/readyz` stays 503 (`/healthz` 200) |
+| `FIELDSERVICE_DB_MAX_POOL_SIZE` | `Maximum Pool Size` of its connection string | 10 ([Database connections](#database-connections-xd01-605)) |
+| `FIELDSERVICE_DESTINATION` | the gateway's `Destinations__FieldService__Shared` | `http://fieldservice-server:8080` |
+
+Like the other vertical hosts it mirrors the kernel's organization grants and scoped roles (`OrganizationGrantSync`, the
+kernel's `/api/identity/…/sync` feeds as the service caller) and stamps its stores with the caller's organization as the
+kernel answers it (XD01-579), so a request through the gateway needs a signed-in token the kernel accepts too.
+
 ## PMTiles and COG tile sources (XD01-459)
 
 The kernel image carries the GDAL plugin (`plugins/providers/GeoAssets.Provider.Gdal/`, module `gdal-cloud-native`,
@@ -260,12 +292,14 @@ waited (XD01-558, gate 4). The pools sharing one server must stay below its `max
 | kernel (`deploy/server`) | this stack's Postgres | `KERNEL_DB_MAX_POOL_SIZE` | 30 |
 | IpBilling.Server (`deploy/server`) | this stack's Postgres | `IPBILLING_DB_MAX_POOL_SIZE` | 10 |
 | NeutralOperator.Server (`deploy/neutral-operator`) | this stack's Postgres | `NEUTRAL_OPERATOR_DB_MAX_POOL_SIZE` | 15 |
+| FieldService.Server (`deploy/server`) | this stack's Postgres | `FIELDSERVICE_DB_MAX_POOL_SIZE` | 10 |
 | a silo, shared layout (`deploy/distributor-silo`) | this stack's Postgres | `SILO_DB_MAX_POOL_SIZE` | 30 |
 | a silo, own layout (`own-postgres`) | its own Postgres (`SILO_POSTGRES_MAX_CONNECTIONS`, 100) | `SILO_DB_MAX_POOL_SIZE` | 30 |
 
 Each kernel replica adds two unpooled listening connections (below). This stack's Postgres keeps its default
-`max_connections` (100): the kernel, IpBilling, NeutralOperator and one shared-layout silo take at most 85. A second
-shared-layout silo needs smaller pools or a larger `max_connections`. A request that finds its pool full waits for a
+`max_connections` (100): the kernel, IpBilling, NeutralOperator and FieldService take at most 65, and with one
+shared-layout silo 95 — which leaves almost no reserve, so give that silo a smaller `SILO_DB_MAX_POOL_SIZE` (or this
+Postgres a larger `max_connections`); a silo in the own layout takes nothing here. A request that finds its pool full waits for a
 connection (Npgsql's `Timeout`, 15 s) instead of failing the server for everyone.
 
 In Kubernetes and Azure the connection strings come from Key Vault. The Terraform's `postgres` module writes
@@ -328,6 +362,7 @@ kernel therefore has to accept their audiences too (CIAM model (b): one app regi
 | `GeoAssets.Server` (kernel) | the kernel's API | — (its own `ClientId` and `api://{ClientId}` are always accepted) |
 | `GeoAssets.IpBilling.Server` | the IP-billing API | `AzureAdCiam__AdditionalAudiences__0=<IpBilling API client id>` |
 | `GeoAssets.NeutralOperator.Server` | the NeutralOperator API | `AzureAdCiam__AdditionalAudiences__1=<NeutralOperator API client id>` |
+| `GeoAssets.FieldService.Server` | the FieldService API (`FIELDSERVICE_API_CLIENT_ID`), or by default the kernel's (model (a), nothing to add) | `AzureAdCiam__AdditionalAudiences__2=<FieldService API client id>` (model (b) only) |
 
 List whatever the tokens carry as `aud` — the API's client id for v2.0 access tokens, or its App ID URI
 (`api://<client id>`) — in this stack's `.env` (passed to the `server` container) or the kernel's environment. Empty (the
@@ -385,8 +420,8 @@ configuration manager keeps *last-known-good* configurations: a metadata/JWKS th
 `AzureAdCiam__LastKnownGoodLifetime` after it was last the current one — default `00:05:00` (IdentityModel's own default is
 one hour), any positive time span; zero, negative or unparsable fails the host's startup. So after the CIAM tenant retires a
 signing key, tokens signed with it are still accepted by a host that had validated with it for up to that lifetime, then
-refused (401). It is per host: set it in each host's environment (here `.env` for `server`; `ipbilling-server` only takes
-its listed variables). Last-known-good only covers a refreshed JWKS that no longer validates a token; while the tenant's
+refused (401). It is per host: set it in each host's environment (here `.env` for `server`; `ipbilling-server` and
+`fieldservice-server` only take their listed variables). Last-known-good only covers a refreshed JWKS that no longer validates a token; while the tenant's
 metadata is unreachable a host keeps the keys it last read whatever this lifetime is. The **gateway differs**: its
 rate-limit token validator (`GatewayTokenValidator`, XD01-398) keeps no last-known-good configuration and stops trusting a
 retired key as soon as it re-reads the JWKS — a token of that key is then keyed by client IP (it is never rejected there).
@@ -454,10 +489,11 @@ the FieldService database first.` and changes nothing.
 `GeoAssets.IpBilling.Server`'s `IpBillingDbContext` goes to its own database, `geoassets_ipbilling` — see
 [IP billing](#ip-billing-geoassetsipbillingserver) for the command.
 
-`GeoAssets.FieldService.Server` (its own `FieldService` database, not part of this stack) applies, in
-this order: its own `ServiceOrderDbContext` chain, `NeutralOperatorDbContext`, then
-`FieldServiceDbContext` (XD01-381, schema `field_service`), whose baseline adopts the kernel-created
-tables:
+`GeoAssets.FieldService.Server`'s database (`geoassets_field_service`) gets its chains from this stack's
+`fieldservice-server-migrate` service on every `up` (XD01-638, [Field service](#field-service-geoassetsfieldserviceserver-xd01-638)).
+By hand — another FieldService database, or without that service — apply, in this order: its own
+`ServiceOrderDbContext` chain, `NeutralOperatorDbContext`, then `FieldServiceDbContext` (XD01-381, schema
+`field_service`), whose baseline adopts the kernel-created tables:
 
 ```bash
 dotnet ef database update \
