@@ -183,8 +183,9 @@ Run it after steps 1–3 above pass on the same build. What it found still missi
 ### Setup
 
 1. **Stack.** The `deploy/server` stack with the gateway on host port 8090 and FieldService.Server behind it
-   (`/api/field-service/**`). FieldService.Server isn't part of the Compose stack yet (XD01-638): start it on its own, on the kernel's
-   network, with its database migrated (its `ServiceOrderDbContext`, then the NeutralOperator and `FieldServiceDbContext` chains — see *PostgreSQL Provider* in `CLAUDE.md`).
+   (`/api/field-service/**`): its `fieldservice-server` service, whose database the `fieldservice-server-migrate` service
+   migrates on every `up` (XD01-638). Set `FIELDSERVICE_SERVICE_AUTH_*` in `deploy/server/.env` for its kernel calls
+   (`deploy/server/README.md` "Field service").
 2. **`appsettings.Local.json`** (setup 2 above): `GeoAssetsServer:BaseUrl` and `FieldServiceServer:BaseUrl` =
    `http://localhost:8090`, `ServiceOrders:ApiBaseUrl` = `http://localhost:8090/api/workflow`. Plain `http` works only
    on the device's loopback (`Platforms/Android/Resources/xml/network_security_config.xml`); reach the Mac's gateway

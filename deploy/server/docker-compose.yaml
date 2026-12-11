@@ -110,7 +110,7 @@ services:
       Destinations__NeutralOperator__Shared: ${NEUTRAL_OPERATOR_DESTINATION:-http://neutral-operator:8080}
       # /api/ip-billing/** → the ipbilling-server service below (XD01-536).
       Destinations__IpBilling__Shared: ${IPBILLING_DESTINATION:-http://ipbilling-server:8080}
-      # Not part of this stack: requests under this prefix answer 502 until such a host runs at this address.
+      # /api/field-service/** → the fieldservice-server service below (XD01-638).
       Destinations__FieldService__Shared: ${FIELDSERVICE_DESTINATION:-http://fieldservice-server:8080}
       Cors__AllowedOrigins__0: ${WEB_ORIGIN:-http://localhost:8081}
       Cors__AllowedOrigins__1: http://localhost:5012
@@ -130,6 +130,10 @@ services:
       # Started with the gateway, but never a reason for the gateway not to start: IP billing is optional here, and until
       # it answers, /api/ip-billing/** answers 502.
       ipbilling-server:
+        condition: service_started
+        required: false
+      # Likewise for field service (XD01-638): until it answers, /api/field-service/** answers 502.
+      fieldservice-server:
         condition: service_started
         required: false
     ports:
@@ -223,6 +227,93 @@ services:
       - "127.0.0.1:8083:8080"
     # GET /healthz (liveness, 200 even while the registration is Degraded) over bash's /dev/tcp: the runtime image has no
     # curl or wget.
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080 && printf 'GET /healthz HTTP/1.0\\r\\nHost: localhost\\r\\n\\r\\n' >&3 && head -n1 <&3 | grep -q ' 200 '"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+
+  # XD01-638: one-shot — FieldService.Server's three migration chains on its own database, geoassets_field_service, in the
+  # order XD01-616 fixed: its workflow chain (ServiceOrderDbContext), the NeutralOperatorDbContext chain, then
+  # FieldServiceDbContext. The same image and runner (deploy/migrations, `geoassets-migrate <chain>`) as the Helm charts'
+  # migration Jobs; its bundles create the database when it does not exist. Every `up` runs it again: nothing pending is a
+  # no-op, and the host below starts only after it succeeds. README.md "Field service (GeoAssets.FieldService.Server)".
+  fieldservice-server-migrate:
+    image: geoassets-migrations:local
+    build:
+      context: ../..
+      dockerfile: deploy/migrations/Dockerfile
+    entrypoint:
+      - bash
+      - -c
+      - geoassets-migrate field-service-service-orders && geoassets-migrate neutral-operator && geoassets-migrate field-service
+    environment:
+      GEOASSETS_MIGRATIONS_CONNECTION: Host=postgres;Port=5432;Database=geoassets_field_service;Username=postgres;Password=${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in deploy/server/.env}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  # XD01-638: GeoAssets.FieldService.Server — the field-service vertical (field work, offline sync, pole census, the
+  # contractor US ledger) over its own database, geoassets_field_service, reaching the kernel only over REST (its outbox
+  # relays to the kernel's API, no broker). Behind the gateway at /api/field-service/**. Without FIELDSERVICE_* settings
+  # in .env it still starts: /healthz 200, /readyz 503 (the kernel identity sync is refused without ServiceCaller
+  # credentials).
+  fieldservice-server:
+    container_name: geoasset-fieldservice
+    restart: unless-stopped
+    # XD01-623: tini as PID 1, so a crash exits and the restart policy recovers it (deploy/server/README.md "Init process").
+    init: true
+    build:
+      context: ../..
+      dockerfile: apps/GeoAssets.FieldService.Server/Dockerfile
+    # Only the hosts' telemetry credential of ../otel/hosts.env, as ipbilling-server: its settings are named below.
+    env_file:
+      - path: ../otel/hosts.env
+        required: false
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      # Telemetry export to the vendors of ../otel/hosts.env stays off until you start the stack with
+      # GEOASSETS_TELEMETRY_EXPORT=true (e.g. `GEOASSETS_TELEMETRY_EXPORT=true docker compose up -d`).
+      Observability__ExportEnabled: ${GEOASSETS_TELEMETRY_EXPORT:-false}
+      # The same OTLP target as the server service when .env sets one (e.g. the local Collector of deploy/otel).
+      Observability__Otlp__Endpoint: ${Observability__Otlp__Endpoint:-https://otlp.nr-data.net:4317}
+      Observability__Otlp__Protocol: ${Observability__Otlp__Protocol:-Grpc}
+      # XD01-605: capped, so it fits this Postgres's budget with the other hosts (README.md "Database connections").
+      ConnectionStrings__FieldService: Host=postgres;Port=5432;Database=geoassets_field_service;Username=postgres;Password=${POSTGRES_PASSWORD};Maximum Pool Size=${FIELDSERVICE_DB_MAX_POOL_SIZE:-10}
+      # The kernel's GeoAssets API on the project's network (the server service): this host's GeoCoreServer:BaseUrl is
+      # …/api/geoassets, the kernel's root derived from it (XD01-579).
+      GeoCoreServer__BaseUrl: http://server:8080/api/geoassets
+      # Bearer-token validation: the same CIAM tenant as the kernel. The audience defaults to the kernel's own client id
+      # (model (a), XD01-343): the Web and MAUI clients ask the kernel's ApiScope for /api/field-service/** unless
+      # GeoAssetsServer:RouteScopes names another. FIELDSERVICE_API_CLIENT_ID = this host's own API registration for model (b)
+      # (README "Token audiences of the vertical hosts"). The placeholders keep it starting with neither set: a blank
+      # Instance/ClientId would fail every request, /healthz included.
+      AzureAdCiam__Instance: ${AzureAdCiam__Instance:-https://YOUR_TENANT_SUBDOMAIN.ciamlogin.com/}
+      AzureAdCiam__TenantId: ${AzureAdCiam__TenantId:-YOUR_CIAM_TENANT_ID}
+      AzureAdCiam__ClientId: ${FIELDSERVICE_API_CLIENT_ID:-${AzureAdCiam__ClientId:-YOUR_FIELDSERVICE_API_CLIENT_ID}}
+      # GeoAssets.ServiceCaller client credentials (XD01-299): the kernel identity sync, the mutation batches of a census or
+      # an inspection, and the outbox relay call the kernel with them. Off by default: those calls answer 401 and /readyz
+      # stays 503.
+      ServiceAuth__Enabled: ${FIELDSERVICE_SERVICE_AUTH_ENABLED:-false}
+      # The CIAM instance tokens are asked from (XD01-452); empty = AzureAdCiam__Instance.
+      ServiceAuth__Instance: ${FIELDSERVICE_SERVICE_AUTH_INSTANCE:-}
+      ServiceAuth__TenantId: ${FIELDSERVICE_SERVICE_AUTH_TENANT_ID:-}
+      ServiceAuth__ClientId: ${FIELDSERVICE_SERVICE_AUTH_CLIENT_ID:-}
+      ServiceAuth__ClientSecret: ${FIELDSERVICE_SERVICE_AUTH_CLIENT_SECRET:-}
+      ServiceAuth__Scope: ${FIELDSERVICE_SERVICE_AUTH_SCOPE:-api://geoassets-server/.default}
+      # XD01-603: the kernel identity sync (organization-grant and scoped-role mirrors) reads the kernel's /api/identity/…/sync
+      # feeds as the service caller above.
+      OrganizationGrantSync__CoreApiBaseUrl: http://server:8080/api/identity
+    depends_on:
+      fieldservice-server-migrate:
+        condition: service_completed_successfully
+      server:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8084:8080"
+    # GET /healthz (liveness) over bash's /dev/tcp: the runtime image has no curl or wget.
     healthcheck:
       test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080 && printf 'GET /healthz HTTP/1.0\\r\\nHost: localhost\\r\\n\\r\\n' >&3 && head -n1 <&3 | grep -q ' 200 '"]
       interval: 10s

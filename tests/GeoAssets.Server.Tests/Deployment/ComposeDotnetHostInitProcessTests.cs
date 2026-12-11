@@ -25,6 +25,7 @@ public sealed class ComposeDotnetHostInitProcessTests
                 "deploy/server/docker-compose.yaml:server",
                 "deploy/server/docker-compose.yaml:gateway",
                 "deploy/server/docker-compose.yaml:ipbilling-server",
+                "deploy/server/docker-compose.yaml:fieldservice-server",
                 "deploy/distributor-silo/docker-compose.yaml:kernel-silo",
                 "deploy/neutral-operator/docker-compose.yaml:neutral-operator",
                 "deploy/docker-compose.test.yaml:server",
