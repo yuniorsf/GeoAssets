@@ -27,15 +27,17 @@ services:
       PROMETHEUS_OTLP_ENDPOINT: http://prometheus:9090/api/v1/otlp
       TEMPO_OTLP_ENDPOINT: tempo:4317
       LOKI_OTLP_ENDPOINT: http://loki:3100/otlp
-      # The Postgres servers of the local stacks (collector/checks.compose.yaml): deploy/server's (PostgresL) and the COELBA
-      # silo's own (geoasset-postgres-coelbabdgd) and the CEPISA silo's own (geoasset-postgres-cepisa, XD01-633). A login with
-      # pg_monitor is enough; locally, the servers' postgres user.
+      # The Postgres servers of the local stacks (collector/checks.compose.yaml): deploy/server's (PostgresL) and the silos'
+      # own: COELBA's (geoasset-postgres-coelba), CEPISA's (geoasset-postgres-cepisa, XD01-633) and CEMAR's
+      # (geoasset-postgres-cemar, XD01-649). A login with pg_monitor is enough; locally, the servers' postgres user.
       POSTGRES_SHARED_MONITOR_USER: ${POSTGRES_SHARED_MONITOR_USER:-postgres}
       POSTGRES_SHARED_MONITOR_PASSWORD: ${POSTGRES_SHARED_MONITOR_PASSWORD:?set POSTGRES_SHARED_MONITOR_PASSWORD in deploy/otel/.env (deploy/server's POSTGRES_PASSWORD)}
       POSTGRES_SILO_COELBA_MONITOR_USER: ${POSTGRES_SILO_COELBA_MONITOR_USER:-postgres}
-      POSTGRES_SILO_COELBA_MONITOR_PASSWORD: ${POSTGRES_SILO_COELBA_MONITOR_PASSWORD:?set POSTGRES_SILO_COELBA_MONITOR_PASSWORD in deploy/otel/.env (coelbabdgd.env's POSTGRES_PASSWORD)}
+      POSTGRES_SILO_COELBA_MONITOR_PASSWORD: ${POSTGRES_SILO_COELBA_MONITOR_PASSWORD:?set POSTGRES_SILO_COELBA_MONITOR_PASSWORD in deploy/otel/.env (coelba.env's POSTGRES_PASSWORD)}
       POSTGRES_SILO_CEPISA_MONITOR_USER: ${POSTGRES_SILO_CEPISA_MONITOR_USER:-postgres}
       POSTGRES_SILO_CEPISA_MONITOR_PASSWORD: ${POSTGRES_SILO_CEPISA_MONITOR_PASSWORD:?set POSTGRES_SILO_CEPISA_MONITOR_PASSWORD in deploy/otel/.env (cepisa.env's POSTGRES_PASSWORD)}
+      POSTGRES_SILO_CEMAR_MONITOR_USER: ${POSTGRES_SILO_CEMAR_MONITOR_USER:-postgres}
+      POSTGRES_SILO_CEMAR_MONITOR_PASSWORD: ${POSTGRES_SILO_CEMAR_MONITOR_PASSWORD:?set POSTGRES_SILO_CEMAR_MONITOR_PASSWORD in deploy/otel/.env (cemar.env's POSTGRES_PASSWORD)}
     networks:
       - default
       # The hosts send to otel-collector:4317 here, and their readiness endpoints and Postgres servers are probed here.

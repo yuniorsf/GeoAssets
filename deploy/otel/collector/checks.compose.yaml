@@ -1,8 +1,9 @@
 # XD01-555 — the probes of the local Compose stacks (merged after collector/pipelines.yaml): every host's readiness
 # endpoint — /readyz on the vertical hosts, /healthz on the kernel, the silos and the gateway — by its name on
 # geoassets_default, and the Postgres servers' database sizes: deploy/server's (service "postgres", every database but the
-# COELBA silo's) and the COELBA silo's own (deploy/distributor-silo, coelbabdgd.env, profile own-postgres; XD01-630:
-# the coelbabdgd silo, coelba-bdgd.local, replaced the coelba.local one), and the CEPISA silo's own (cepisa.env, XD01-633).
+# silos') and the silos' own (deploy/distributor-silo, profile own-postgres): COELBA's (coelba.env, tenant
+# coelba-bdgd.local; XD01-630, renamed from coelbabdgd by XD01-649), CEPISA's (cepisa.env, XD01-633) and CEMAR's (cemar.env,
+# the ANEEL BDGD silo that replaced the shapefile one, XD01-649).
 # A host that is not running shows as not ready: drop it here when a stack is not part of your setup.
 receivers:
   http_check/readiness:
@@ -12,7 +13,7 @@ receivers:
       - endpoint: http://gateway:8080/healthz
       - endpoint: http://neutral-operator:8080/readyz
       - endpoint: http://ipbilling-server:8080/readyz
-      - endpoint: http://geoasset-server-coelbabdgd:8080/healthz
+      - endpoint: http://geoasset-server-coelba:8080/healthz
       - endpoint: http://geoasset-server-cemar:8080/healthz
       - endpoint: http://geoasset-server-cepisa:8080/healthz
   postgresql/shared:
@@ -24,7 +25,7 @@ receivers:
     tls:
       insecure: true
   postgresql/silo-coelba:
-    endpoint: geoasset-postgres-coelbabdgd:5432
+    endpoint: geoasset-postgres-coelba:5432
     transport: tcp
     username: ${env:POSTGRES_SILO_COELBA_MONITOR_USER}
     password: ${env:POSTGRES_SILO_COELBA_MONITOR_PASSWORD}
@@ -36,6 +37,14 @@ receivers:
     transport: tcp
     username: ${env:POSTGRES_SILO_CEPISA_MONITOR_USER}
     password: ${env:POSTGRES_SILO_CEPISA_MONITOR_PASSWORD}
+    collection_interval: 60s
+    tls:
+      insecure: true
+  postgresql/silo-cemar:
+    endpoint: geoasset-postgres-cemar:5432
+    transport: tcp
+    username: ${env:POSTGRES_SILO_CEMAR_MONITOR_USER}
+    password: ${env:POSTGRES_SILO_CEMAR_MONITOR_PASSWORD}
     collection_interval: 60s
     tls:
       insecure: true
@@ -57,6 +66,11 @@ processors:
       - key: postgresql.server
         value: silo-cepisa
         action: upsert
+  resource/postgres-silo-cemar:
+    attributes:
+      - key: postgresql.server
+        value: silo-cemar
+        action: upsert
 
 service:
   pipelines:
@@ -75,4 +89,8 @@ service:
     metrics/postgres-silo-cepisa:
       receivers: [postgresql/silo-cepisa]
       processors: [memory_limiter, resource/postgres-silo-cepisa, batch]
+      exporters: [otlp_http/prometheus]
+    metrics/postgres-silo-cemar:
+      receivers: [postgresql/silo-cemar]
+      processors: [memory_limiter, resource/postgres-silo-cemar, batch]
       exporters: [otlp_http/prometheus]

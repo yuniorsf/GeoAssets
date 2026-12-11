@@ -9,9 +9,9 @@ to the local `deploy/server` stack, and to load the company's network into it wi
 | Env file (git-ignored) | `deploy/distributor-silo/coelba.env` |
 | Compose project | `geoassets-silo-coelba` |
 | Container | `geoasset-server-coelba` (on `geoassets_default`, port 8080) |
-| Database | `geoassets_coelba` in its own Postgres container, `geoasset-postgres-coelba` (host port 5440), since XD01-552; other companies in the deploy/server Postgres (`PostgresL`) unless they ask for their own — [Own Postgres](#own-postgres-xd01-552) |
-| Host port | `127.0.0.1:8180` |
-| Tenant domain (gateway `X-Tenant-Domain`) | `coelba.local` |
+| Database | `geoassets_coelba` in its own Postgres container, `geoasset-postgres-coelba` (host port 5441), since XD01-552; other companies in the deploy/server Postgres (`PostgresL`) unless they ask for their own — [Own Postgres](#own-postgres-xd01-552) |
+| Host port | `127.0.0.1:8183` (the ANEEL BDGD silo, XD01-649; the first COELBA silo, removed on 2026-12-09, was 8180) |
+| Tenant domain (gateway `X-Tenant-Domain`) | `coelba-bdgd.local` (the first silo's was `coelba.local`) |
 | Modules | `postgres-spatial` only (no `neutral-operator`) |
 
 A silo is the same image as the shared kernel with its own database. It joins deploy/server's network,
@@ -148,12 +148,12 @@ service in this Compose file, `silo-postgres`, started only when the env file as
 # In deploy/distributor-silo/coelba.env (POSTGRES_PASSWORD becomes this container's own, set when its volume is created):
 COMPOSE_PROFILES=own-postgres
 POSTGRES_HOST=geoasset-postgres-coelba
-SILO_POSTGRES_PORT=5440
+SILO_POSTGRES_PORT=5441
 ```
 
 | | Value (COELBA) |
 |---|---|
-| Container | `geoasset-postgres-coelba` (on `geoassets_default`, port 5432; host `127.0.0.1:5440` for `dotnet ef`) |
+| Container | `geoasset-postgres-coelba` (on `geoassets_default`, port 5432; host `127.0.0.1:5441` for `dotnet ef`) |
 | Image | The deploy/server one, `postgis/postgis:16-3.5` (same digest) |
 | Volumes | `geoassets-silo-coelba_postgres-data`, `…_wal-archive` (every WAL segment, `archive_timeout` 60 s), `…_backups` (base backups and dumps) |
 | Settings | `wal_level=replica`, `archive_mode=on`, `archive_command` = copy into the WAL archive, `max_wal_size=4GB` |
@@ -198,8 +198,8 @@ starts again within seconds; the silo's open transactions fail and its pool reco
 `GeoAssetsPostgresCrashRecovery` (deploy/otel) fires for it. To find the cause, read the log around it:
 
 ```bash
-docker logs --since 30m geoasset-postgres-coelbabdgd 2>&1 | grep -E 'exited with|terminated by signal|Failed process'
-docker logs --since 2h geoasset-postgres-coelbabdgd 2>&1 | grep '\[<pid>\]'   # the PID above: its connection line names the client
+docker logs --since 30m geoasset-postgres-coelba 2>&1 | grep -E 'exited with|terminated by signal|Failed process'
+docker logs --since 2h geoasset-postgres-coelba 2>&1 | grep '\[<pid>\]'   # the PID above: its connection line names the client
 ```
 
 `exited with exit code 2` with no "Failed process was running" line is an idle backend that received `SIGQUIT`;
@@ -740,6 +740,7 @@ line:
 ```bash
 cp deploy/distributor-silo/.env.example deploy/distributor-silo/cemar.env
 #   COMPANY=cemar  TENANT_DOMAIN=cemar.local  SILO_PORT=8181  (+ POSTGRES_PASSWORD, AzureAdCiam__* as for coelba)
+#   and its own Postgres: COMPOSE_PROFILES=own-postgres  POSTGRES_HOST=geoasset-postgres-cemar  SILO_POSTGRES_PORT=5443
 deploy/distributor-silo/provision-database.sh cemar
 docker compose -f deploy/distributor-silo/docker-compose.yaml --env-file deploy/distributor-silo/cemar.env up -d
 echo 'Destinations__GeoAssets__Silos__cemar.local=http://geoasset-server-cemar:8080' >> deploy/distributor-silo/gateway-silos.env
@@ -748,11 +749,11 @@ docker compose -f deploy/server/docker-compose.yaml up -d --no-deps gateway
 # last, after the import: calibrate (see "Apply a calibration") into deploy/distributor-silo/cemar.tiles.env
 ```
 
-| Company | `COMPANY` | `SILO_PORT` | Tenant domain | Profile (`--profile`) |
-|---|---|---|---|---|
-| COELBA (Neoenergia) | `coelba` | 8180 | `coelba.local` | `neoenergia-gse` |
-| CEMAR (Equatorial Maranhão) | `cemar` | 8181 | `cemar.local` | `equatorial-qgis-municipal` (XD01-450; one region per municipality, e.g. `--regions shapes-Paco-do-Lumiar`) |
-| CEPISA (Equatorial Piauí) | `cepisa` | 8182 | `cepisa.local` | `bdgd` (XD01-455; ANEEL's BDGD `.gdb`, see [ANEEL's BDGD](#aneels-bdgd---profile-bdgd-xd01-455)). A company delivery no profile fits needs a new profile in `plugins/ingestion/GeoAssets.Ingestion.Profiles` (a code change; the silo stays as is). |
+| Company | `COMPANY` | `SILO_PORT` | Own Postgres (host port) | Tenant domain | Profile (`--profile`) |
+|---|---|---|---|---|---|
+| COELBA (Neoenergia) | `coelba` | 8183 | 5441 | `coelba-bdgd.local` | `bdgd` (ANEEL's BDGD 2025; the first silo, `coelba.local` on 8180, took `neoenergia-gse`) |
+| CEMAR (Equatorial Maranhão) | `cemar` | 8181 | 5443 | `cemar.local` | `bdgd` (ANEEL's BDGD 2025, since 2026-12-11; the delivery before it took `equatorial-qgis-municipal`, XD01-450, one region per municipality, e.g. `--regions shapes-Paco-do-Lumiar`) |
+| CEPISA (Equatorial Piauí) | `cepisa` | 8182 | 5442 | `cepisa.local` | `bdgd` (XD01-455; ANEEL's BDGD `.gdb`, see [ANEEL's BDGD](#aneels-bdgd---profile-bdgd-xd01-455)). A company delivery no profile fits needs a new profile in `plugins/ingestion/GeoAssets.Ingestion.Profiles` (a code change; the silo stays as is). |
 
 `up` without `--build` reuses the image the first silo built (`geoassets-server-silo:local`). Rebuild with `--build`
 after pulling kernel changes, then re-run `provision-database.sh` for every company before restarting the silos.
