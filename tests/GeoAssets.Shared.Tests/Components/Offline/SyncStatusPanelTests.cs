@@ -81,4 +81,22 @@ public sealed class SyncStatusPanelTests : BunitContext
 
         cut.WaitForAssertion(() => cut.Find("[data-test=last-error]").TextContent.Should().Contain("No route to host"));
     }
+
+    [Fact]
+    public async Task QueuedFieldWorkActions_CountAsWaiting_AndARefusedOneIsListedWithItsTransitionAndReason()
+    {
+        var actions = new InMemoryFieldWorkActionQueue();
+        Services.AddSingleton<ILocalFieldWorkActionQueue>(actions);
+        var at = new DateTime(2026, 12, 11, 10, 0, 0, DateTimeKind.Utc);
+        var arrive = new LocalFieldWorkAction(Guid.NewGuid(), 1, "fw-1", "EnRoute", "OnSite", new Dictionary<string, string>(StringComparer.Ordinal), null, null, at);
+        await actions.EnqueueAsync(arrive);
+        await actions.EnqueueAsync(arrive with { Id = Guid.NewGuid(), SequenceNumber = 2, FromStatus = "OnSite", ToStatus = "InProgress" });
+        await actions.MarkFailedAsync(arrive.Id, "Outside the geofence.");
+
+        var cut = Render<SyncStatusPanel>();
+
+        cut.Find("[data-test=pending-count]").TextContent.Should().Be("2");
+        var failed = cut.Find("[data-test=failed-action]");
+        failed.TextContent.Should().Contain("fw-1").And.Contain("EnRoute → OnSite").And.Contain("Outside the geofence.");
+    }
 }

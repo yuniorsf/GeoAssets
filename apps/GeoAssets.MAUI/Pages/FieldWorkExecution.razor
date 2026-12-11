@@ -8,15 +8,11 @@
    already-implemented guarded state machine (XD01-220/221/222/246), which had zero UI anywhere in
    the repo before this ticket. The one safety-checklist electrical-APR form here is this page's
    own concern — everything else (geofence check, photo-evidence gate, the transition itself) is
-   enforced server-side by the guarded endpoint this page calls through IFieldWorkTransitionClient.
+   enforced server-side by the guarded endpoint.
 
-   Deliberately online-only, unlike FieldWorkChecklist's fully offline-first SQLCipher+outbox
-   flow: the EnRoute -> OnSite geofence check needs a live IAssetProvider lookup, which only
-   exists server-side (GeoAssets.Provider.PostgreSQL is explicitly server-only per this repo's
-   architecture) — there is no offline equivalent to defer to an outbox. A future ticket could
-   still queue the OTHER two guarded edges (safety checklist, photo evidence) for offline retry;
-   this one keeps the whole flow online for simplicity and because EnRoute -> OnSite is the first
-   edge a crew hits anyway. *@
+   XD01-651: offline-first. Each tap is recorded on the device (FieldWorkActionRecorder) and replayed through that
+   guarded endpoint by the next sync (FieldWorkActionReplayer), with the GPS point taken at the time; the page asks for
+   that sync at once and shows whether it was sent, refused or is waiting for the network. *@
 
 <h3>Field Work</h3>
 
@@ -34,6 +30,10 @@ else
     }
     <p><strong>Status:</strong> @_order.Status</p>
 
+    @if (!string.IsNullOrEmpty(_syncNote))
+    {
+        <p class="small text-secondary" data-test="sync-note">@_syncNote</p>
+    }
     @if (!string.IsNullOrEmpty(_lastExplanation))
     {
         <p class="field-work-error" style="color: var(--danger, #d20f39);">@_lastExplanation</p>
@@ -75,6 +75,17 @@ else
         case FieldWorkStatus.InProgress:
             <button disabled="@_busy" @onclick="SuspendAsync">Suspend</button>
             <button disabled="@_busy" @onclick="CompleteAsync">Complete</button>
+            <h4>Measurements</h4>
+            @foreach (var measurement in FieldWorkMeasurements.Read(_order.Attributes))
+            {
+                <div class="small">@measurement.Key: @measurement.Value @measurement.Unit</div>
+            }
+            <div class="d-flex flex-wrap gap-2 mt-2">
+                <input class="form-control form-control-sm" style="max-width: 12rem" placeholder="Measurement" @bind="_measurementKey" />
+                <input class="form-control form-control-sm" style="max-width: 8rem" type="number" step="any" @bind="_measurementValue" />
+                <input class="form-control form-control-sm" style="max-width: 6rem" placeholder="Unit" @bind="_measurementUnit" />
+                <button class="btn btn-sm btn-outline-primary" disabled="@_busy" @onclick="RecordMeasurementAsync">Record measurement</button>
+            </div>
             break;
 
         case FieldWorkStatus.Suspended:

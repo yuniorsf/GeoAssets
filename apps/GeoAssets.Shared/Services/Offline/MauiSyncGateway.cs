@@ -21,13 +21,19 @@ namespace GeoAssets.Shared.Services.Offline;
 /// failure never prevents the rest of the batch's own entries from being applied or blocks a
 /// subsequent retry from re-sending it alone — the local outbox table only ever marks the
 /// entries that actually succeeded or failed, never the whole batch at once.
+///
+/// XD01-651: first of all, the device's queued field-work actions are replayed through the guarded transition route
+/// (<see cref="FieldWorkActionReplayer"/>), when the host registers it; and the pull then leaves the device's copy of an
+/// order that still has actions queued as it is (it only refreshes its base snapshot), so a refused action's work stays
+/// on the device for the technician.
 /// </summary>
 public sealed class MauiSyncGateway(
     ILocalServiceOrderStore localStore,
     ILocalActionOutbox outbox,
     ILocalSyncCursorStore cursorStore,
     IFieldServiceSyncClient syncClient,
-    TimeProvider timeProvider)
+    TimeProvider timeProvider,
+    FieldWorkActionReplayer? actionReplayer = null)
 {
     private static readonly JsonSerializerOptions _opts = GeoJsonSerializer.Options;
 
@@ -37,6 +43,9 @@ public sealed class MauiSyncGateway(
         var reconciled = 0;
         var failed = 0;
         var errors = new List<string>();
+
+        var replay = actionReplayer is null ? FieldWorkActionReplay.None : await actionReplayer.ReplayAsync(ct).ConfigureAwait(false);
+        errors.AddRange(replay.Errors);
 
         var pending = await outbox.GetPendingInOrderAsync(ct).ConfigureAwait(false);
         if (pending.Count > 0)
@@ -66,15 +75,19 @@ public sealed class MauiSyncGateway(
 
         var sinceUtc = await cursorStore.GetLastSyncedUtcAsync(ct).ConfigureAwait(false);
         var pulled = await syncClient.PullSinceAsync(sinceUtc, ct).ConfigureAwait(false);
+        var keptLocal = actionReplayer is null
+            ? new HashSet<string>(StringComparer.Ordinal)
+            : await actionReplayer.OrdersWithPendingActionsAsync(ct).ConfigureAwait(false);
         foreach (var remote in pulled)
         {
-            await localStore.UpsertAsync(remote, ct).ConfigureAwait(false);
+            if (!keptLocal.Contains(remote.Id))
+                await localStore.UpsertAsync(remote, ct).ConfigureAwait(false);
             await localStore.SaveBaseSnapshotAsync(remote, ct).ConfigureAwait(false);
         }
 
         await cursorStore.SetLastSyncedUtcAsync(timeProvider.GetUtcNow().UtcDateTime, ct).ConfigureAwait(false);
 
-        return new SyncResult(pushed, pulled.Count, reconciled, failed, errors);
+        return new SyncResult(pushed, pulled.Count, reconciled, failed, errors, replay.Applied, replay.Failed);
     }
 
     private static ServiceOrder DeserializeOrder(LocalOutboxEntry entry) =>

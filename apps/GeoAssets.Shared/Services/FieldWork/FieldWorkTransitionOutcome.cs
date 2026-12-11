@@ -9,6 +9,12 @@ namespace GeoAssets.Shared.Services.FieldWork;
 /// </summary>
 public sealed record FieldWorkTransitionOutcome(bool Succeeded, string? NewStatus, byte[]? NewRowVersion, string? RejectionReason)
 {
+    /// <summary>XD01-651: the server answered the request as a replay of the action it last applied.</summary>
+    public bool Duplicate { get; init; }
+
+    /// <summary>XD01-651: refused because the order changed since the RowVersion sent (409).</summary>
+    public bool Conflict { get; init; }
+
     public static FieldWorkTransitionOutcome Success(string newStatus, byte[] newRowVersion) =>
         new(true, newStatus, newRowVersion, null);
 

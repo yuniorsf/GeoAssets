@@ -352,10 +352,14 @@ internal static class MauiProgram
             ?? throw new InvalidOperationException("FieldServiceServer:BaseUrl is not configured.");
         builder.Services.AddFieldServiceOfflineSync(fieldServiceServerBaseUrl.TrimEnd('/') + "/api/field-service/sync");
 
-        // Guarded field-work transitions (XD01-295) — same base host, different endpoint; see
-        // FieldWorkTransitionServiceExtensions' own doc comment for why this one stays online-only
-        // rather than going through the offline sync/outbox pair above.
+        // Guarded field-work transitions (XD01-295) — same base host, different endpoint.
         builder.Services.AddFieldWorkTransitionClient(fieldServiceServerBaseUrl.TrimEnd('/') + "/api/field-service/orders");
+
+        // XD01-651: field-work transitions are recorded on the device and queued as actions, which sync replays through
+        // the guarded route above (MauiSyncGateway picks the replayer up).
+        builder.Services.AddSingleton<ILocalFieldWorkActionQueue, SqliteLocalFieldWorkActionQueue>();
+        builder.Services.AddScoped<FieldWorkActionRecorder>();
+        builder.Services.AddScoped<FieldWorkActionReplayer>();
 
         // XD01-276: connectivity-aware outbox flush on reconnect, started once from App's constructor.
         builder.Services.AddSingleton<ConnectivitySyncTrigger>();

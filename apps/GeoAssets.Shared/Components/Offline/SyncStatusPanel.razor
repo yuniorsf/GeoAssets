@@ -21,7 +21,7 @@
         <dt class="col-6">@L["sync.lastSucceeded"]</dt>
         <dd class="col-6" data-test="last-succeeded">@(Coordinator.LastSucceededAt is { } at ? at.ToLocalTime().ToString("g", CultureInfo.CurrentCulture) : L["sync.never"])</dd>
         <dt class="col-6">@L["sync.pending"]</dt>
-        <dd class="col-6" data-test="pending-count">@_pending.Count</dd>
+        <dd class="col-6" data-test="pending-count">@PendingCount</dd>
     </dl>
 
     @if (Coordinator.LastRun is { Succeeded: false } failedRun)
@@ -29,7 +29,7 @@
         <div class="alert alert-warning small py-2" role="alert" data-test="last-error">@L["sync.lastFailed"]: @failedRun.Error</div>
     }
 
-    @if (_failed.Count > 0)
+    @if (_failed.Count > 0 || _failedActions.Count > 0)
     {
         <h6 class="small text-secondary mt-3">@L["sync.failedEntries"]</h6>
         <ul class="list-group small">
@@ -39,6 +39,14 @@
                     <div class="fw-semibold">@entry.ServiceOrderId</div>
                     <div class="text-secondary">@L["sync.attempts"]: @entry.AttemptCount</div>
                     <div class="text-danger">@entry.LastError</div>
+                </li>
+            }
+            @foreach (var action in _failedActions)
+            {
+                <li class="list-group-item" data-test="failed-action" data-order-id="@action.ServiceOrderId">
+                    <div class="fw-semibold">@action.ServiceOrderId · @action.FromStatus → @action.ToStatus</div>
+                    <div class="text-secondary">@L["sync.attempts"]: @action.AttemptCount</div>
+                    <div class="text-danger">@action.LastError</div>
                 </li>
             }
         </ul>

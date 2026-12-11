@@ -21,5 +21,6 @@ public interface IFieldWorkTransitionClient
         IReadOnlyDictionary<string, string>? attributes = null,
         double? deviceLongitude = null,
         double? deviceLatitude = null,
+        string? idempotencyKey = null,
         CancellationToken ct = default);
 }

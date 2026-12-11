@@ -16,9 +16,11 @@ public sealed class RestFieldWorkTransitionClient(HttpClient http) : IFieldWorkT
     private static readonly JsonSerializerOptions _opts = GeoJsonSerializer.Options;
 
     /// <summary>Property names match the server's internal <c>FieldWorkTransitionRequest</c> record exactly, same camelCase round-trip reason as <c>PushServiceOrderItem</c>.</summary>
-    private sealed record Request(string NewStatus, byte[] RowVersion, Dictionary<string, string>? Attributes, double? DeviceLongitude, double? DeviceLatitude);
+    private sealed record Request(
+        string NewStatus, byte[] RowVersion, Dictionary<string, string>? Attributes, double? DeviceLongitude, double? DeviceLatitude,
+        string? IdempotencyKey);
 
-    private sealed record Response(string ServiceOrderId, string Status, byte[] RowVersion);
+    private sealed record Response(string ServiceOrderId, string Status, byte[] RowVersion, bool Duplicate = false);
 
     public async Task<FieldWorkTransitionOutcome> AttemptTransitionAsync(
         string serviceOrderId,
@@ -27,6 +29,7 @@ public sealed class RestFieldWorkTransitionClient(HttpClient http) : IFieldWorkT
         IReadOnlyDictionary<string, string>? attributes = null,
         double? deviceLongitude = null,
         double? deviceLatitude = null,
+        string? idempotencyKey = null,
         CancellationToken ct = default)
     {
         var request = new Request(
@@ -34,16 +37,22 @@ public sealed class RestFieldWorkTransitionClient(HttpClient http) : IFieldWorkT
             rowVersion,
             attributes is null ? null : new Dictionary<string, string>(attributes, StringComparer.Ordinal),
             deviceLongitude,
-            deviceLatitude);
+            deviceLatitude,
+            idempotencyKey);
 
         var httpResponse = await http.PostAsJsonAsync($"{serviceOrderId}/field-work-transition", request, _opts, ct).ConfigureAwait(false);
         if (!httpResponse.IsSuccessStatusCode)
-            return FieldWorkTransitionOutcome.Rejected(await ExtractReasonAsync(httpResponse, ct).ConfigureAwait(false));
+        {
+            return FieldWorkTransitionOutcome.Rejected(await ExtractReasonAsync(httpResponse, ct).ConfigureAwait(false)) with
+            {
+                Conflict = httpResponse.StatusCode == System.Net.HttpStatusCode.Conflict,
+            };
+        }
 
         var body = await httpResponse.Content.ReadFromJsonAsync<Response>(_opts, ct).ConfigureAwait(false)
             ?? throw new InvalidOperationException("Server returned a success status with no response body.");
 
-        return FieldWorkTransitionOutcome.Success(body.Status, body.RowVersion);
+        return FieldWorkTransitionOutcome.Success(body.Status, body.RowVersion) with { Duplicate = body.Duplicate };
     }
 
     private static async Task<string> ExtractReasonAsync(HttpResponseMessage response, CancellationToken ct)
