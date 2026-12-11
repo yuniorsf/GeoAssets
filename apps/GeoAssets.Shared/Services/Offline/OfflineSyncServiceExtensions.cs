@@ -30,6 +30,8 @@ public static class OfflineSyncServiceExtensions
         });
 
         services.AddScoped<MauiSyncGateway>();
+        // XD01-644: start-up, reconnect and "Sync now" all go through it, one run at a time.
+        services.AddSingleton<OfflineSyncCoordinator>();
 
         return services;
     }

@@ -1,0 +1,46 @@
+@inherits GeoAssets.Shared.Components.Localization.LocalizedComponentBase
+@using System.Globalization
+
+<div class="sync-status p-3">
+    <div class="d-flex justify-content-between align-items-center mb-3">
+        <h6 class="mb-0">@L["sync.title"]</h6>
+        <button class="btn btn-sm btn-primary" data-test="sync-now" disabled="@Coordinator.IsRunning" @onclick="SyncNowAsync">
+            @if (Coordinator.IsRunning)
+            {
+                <span class="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true"></span>
+                @L["sync.running"]
+            }
+            else
+            {
+                @L["sync.now"]
+            }
+        </button>
+    </div>
+
+    <dl class="row small mb-2">
+        <dt class="col-6">@L["sync.lastSucceeded"]</dt>
+        <dd class="col-6" data-test="last-succeeded">@(Coordinator.LastSucceededAt is { } at ? at.ToLocalTime().ToString("g", CultureInfo.CurrentCulture) : L["sync.never"])</dd>
+        <dt class="col-6">@L["sync.pending"]</dt>
+        <dd class="col-6" data-test="pending-count">@_pending.Count</dd>
+    </dl>
+
+    @if (Coordinator.LastRun is { Succeeded: false } failedRun)
+    {
+        <div class="alert alert-warning small py-2" role="alert" data-test="last-error">@L["sync.lastFailed"]: @failedRun.Error</div>
+    }
+
+    @if (_failed.Count > 0)
+    {
+        <h6 class="small text-secondary mt-3">@L["sync.failedEntries"]</h6>
+        <ul class="list-group small">
+            @foreach (var entry in _failed)
+            {
+                <li class="list-group-item" data-test="failed-entry" data-order-id="@entry.ServiceOrderId">
+                    <div class="fw-semibold">@entry.ServiceOrderId</div>
+                    <div class="text-secondary">@L["sync.attempts"]: @entry.AttemptCount</div>
+                    <div class="text-danger">@entry.LastError</div>
+                </li>
+            }
+        </ul>
+    }
+</div>

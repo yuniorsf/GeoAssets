@@ -1,6 +1,4 @@
 using GeoAssets.Shared.Services.Offline;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging;
 using Microsoft.Maui.Networking;
 
 namespace GeoAssets.MAUI.Services.Offline;
@@ -13,14 +11,12 @@ namespace GeoAssets.MAUI.Services.Offline;
 /// (e.g. a Wi-Fi/cellular handoff that never drops internet access), so a flush isn't attempted
 /// redundantly.
 ///
-/// <see cref="MauiSyncGateway"/> is scoped (DI-registered by <see cref="OfflineSyncServiceExtensions.AddFieldServiceOfflineSync"/>);
-/// this trigger is a singleton for the app's lifetime, so it resolves the gateway through a
-/// fresh <see cref="IServiceScope"/> per reconnect rather than holding a captive scoped instance.
-/// A flush failure is logged and swallowed — the outbox entries stay pending for the next
-/// reconnect or manual sync, same "no partial, no silent retry storm" posture
+/// It syncs through <see cref="OfflineSyncCoordinator"/> (XD01-644), like start-up and "Sync now", so a reconnect
+/// during another sync joins it instead of running a second one. A failure is recorded and logged by the coordinator —
+/// the outbox entries stay pending for the next sync, same "no partial, no silent retry storm" posture
 /// <see cref="MauiSyncGateway"/> itself already documents.
 /// </summary>
-internal sealed partial class ConnectivitySyncTrigger(IServiceScopeFactory scopeFactory, ILogger<ConnectivitySyncTrigger> logger) : IDisposable
+internal sealed class ConnectivitySyncTrigger(OfflineSyncCoordinator coordinator) : IDisposable
 {
     private NetworkAccess _lastAccess = Connectivity.Current.NetworkAccess;
 
@@ -37,23 +33,6 @@ internal sealed partial class ConnectivitySyncTrigger(IServiceScopeFactory scope
         if (previousAccess == NetworkAccess.Internet || e.NetworkAccess != NetworkAccess.Internet)
             return;
 
-        _ = FlushAsync();
+        _ = coordinator.SyncAsync(OfflineSyncReason.Reconnected);
     }
-
-    private async Task FlushAsync()
-    {
-        try
-        {
-            using var scope = scopeFactory.CreateScope();
-            var gateway = scope.ServiceProvider.GetRequiredService<MauiSyncGateway>();
-            await gateway.SyncAsync().ConfigureAwait(false);
-        }
-        catch (Exception ex)
-        {
-            LogFlushFailed(logger, ex);
-        }
-    }
-
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Connectivity-triggered offline sync flush failed.")]
-    private static partial void LogFlushFailed(ILogger logger, Exception ex);
 }
