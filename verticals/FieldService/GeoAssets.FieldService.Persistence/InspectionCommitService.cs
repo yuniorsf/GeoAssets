@@ -80,7 +80,7 @@ public sealed class InspectionCommitService(
                     : null;
 
                 if (spawnedChildOrderId is null)
-                    concreteOrder.Transition(FieldWorkStatus.Inspected, timeProvider, fieldWorkOrderType);
+                    FieldWorkOrderTransitioner.Apply(concreteOrder, FieldWorkStatus.Inspected, timeProvider, fieldWorkOrderType);
 
                 await serviceOrders.UpdateAsync(CopyWithRowVersion(concreteOrder, expectedRowVersion), ct).ConfigureAwait(false);
 

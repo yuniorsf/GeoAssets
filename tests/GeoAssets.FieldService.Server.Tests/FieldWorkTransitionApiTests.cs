@@ -378,6 +378,86 @@ public sealed class FieldWorkTransitionApiTests : IAsyncLifetime, IDisposable
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
     }
 
+    private sealed record Response(string ServiceOrderId, string Status, byte[] RowVersion);
+
+    private async Task<ServiceOrder> ReloadAsync(string id)
+    {
+        using var scope = _server.Services.CreateScope();
+        var repo = scope.ServiceProvider.GetRequiredService<IServiceOrderRepository>();
+        return (ServiceOrder)(await repo.GetByIdAsync(id))!;
+    }
+
+    /// <summary>XD01-640: Dispatched → EnRoute → OnSite → InProgress → Completed, each with the RowVersion the last answered.</summary>
+    private static async Task WorkThroughToCompletedAsync(HttpClient client, ServiceOrder order)
+    {
+        var rowVersion = order.RowVersion;
+        foreach (var status in new[] { FieldWorkStatus.EnRoute, FieldWorkStatus.OnSite, FieldWorkStatus.InProgress, FieldWorkStatus.Completed })
+        {
+            var request = string.Equals(status, FieldWorkStatus.OnSite, StringComparison.Ordinal)
+                ? new Request(status, rowVersion, DeviceLongitude: AssetLocation.Longitude, DeviceLatitude: AssetLocation.Latitude)
+                : new Request(status, rowVersion);
+            var response = await client.PostAsJsonAsync(TransitionUri(order.Id), request);
+            response.StatusCode.Should().Be(HttpStatusCode.OK, "{0} must be applied", status);
+            rowVersion = (await response.Content.ReadFromJsonAsync<Response>())!.RowVersion;
+        }
+    }
+
+    [Fact]
+    public async Task ATransitionToCompleted_StampsCompletedAt_AtTheCompletionsTime()
+    {
+        _assetProvider.Add(new GeoFeature { Id = "asset-1", Geometry = AssetLocation });
+        var order = await SeedOrderAsync(TenantA, "order-1", FieldWorkStatus.Dispatched, targetFeatureId: "asset-1");
+        using var client = CreateClient(TenantA);
+
+        await WorkThroughToCompletedAsync(client, order);
+
+        var completed = await ReloadAsync("order-1");
+        completed.Status.Should().Be(FieldWorkStatus.Completed);
+        completed.CompletedAt.Should().NotBeNull();
+        completed.CompletedAt.Should().Be(completed.ActionLog.Single(e => string.Equals(e.ResultingStatus, FieldWorkStatus.Completed, StringComparison.Ordinal)).PerformedAt);
+    }
+
+    [Fact]
+    public async Task EachAppliedTransition_AddsOneActionLogEntry_WithWhoFromToAndWhen()
+    {
+        _assetProvider.Add(new GeoFeature { Id = "asset-1", Geometry = AssetLocation });
+        var order = await SeedOrderAsync(TenantA, "order-1", FieldWorkStatus.Dispatched, targetFeatureId: "asset-1");
+        using var client = CreateClient(TenantA);
+
+        await WorkThroughToCompletedAsync(client, order);
+
+        var log = (await ReloadAsync("order-1")).ActionLog.OrderBy(e => e.PerformedAt).ToList();
+        log.Should().HaveCount(4);
+        log.Select(e => e.ResultingStatus).Should().Equal(
+            FieldWorkStatus.EnRoute, FieldWorkStatus.OnSite, FieldWorkStatus.InProgress, FieldWorkStatus.Completed);
+        log.Select(e => e.Comment).Should().Equal(
+            "Dispatched → EnRoute", "EnRoute → OnSite", "OnSite → InProgress", "InProgress → Completed");
+        log.Select(e => e.Action).Should().Equal(OrderAction.Accept, OrderAction.Execute, OrderAction.Execute, OrderAction.Complete);
+        log.Should().OnlyContain(e => string.Equals(e.PerformedBy, "crew-1", StringComparison.Ordinal) && e.PerformedAt != default);
+    }
+
+    [Fact]
+    public async Task ARefusedTransition_AddsNoActionLogEntry_AndChangesNothing()
+    {
+        _assetProvider.Add(new GeoFeature { Id = "asset-1", Geometry = AssetLocation });
+        var order = await SeedOrderAsync(TenantA, "order-1", FieldWorkStatus.EnRoute, targetFeatureId: "asset-1");
+        using var client = CreateClient(TenantA);
+
+        var farAway = await client.PostAsJsonAsync(TransitionUri("order-1"),
+            new Request(FieldWorkStatus.OnSite, order.RowVersion, DeviceLongitude: AssetLocation.Longitude, DeviceLatitude: AssetLocation.Latitude + 1));
+        var stale = await client.PostAsJsonAsync(TransitionUri("order-1"),
+            new Request(FieldWorkStatus.Cancelled, [1, 2, 3, 4, 5, 6, 7, 8]));
+        var supervisorOnly = await client.PostAsJsonAsync(TransitionUri("order-1"), new Request(FieldWorkStatus.Inspected, order.RowVersion));
+
+        farAway.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        stale.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        supervisorOnly.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        var reloaded = await ReloadAsync("order-1");
+        reloaded.Status.Should().Be(FieldWorkStatus.EnRoute);
+        reloaded.ActionLog.Should().BeEmpty();
+        reloaded.CompletedAt.Should().BeNull();
+    }
+
     [Fact]
     public async Task NoAuthenticatedPrincipal_Returns401()
     {
