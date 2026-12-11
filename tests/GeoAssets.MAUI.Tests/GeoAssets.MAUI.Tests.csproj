@@ -74,6 +74,9 @@
     <Compile Include="..\..\apps\GeoAssets.MAUI\Services\Identity\MauiMsalAuthenticationStateProvider.cs" Link="Linked\MauiMsalAuthenticationStateProvider.cs" />
     <Compile Include="..\..\apps\GeoAssets.MAUI\Services\Identity\MsalAuthorizationHandler.cs" Link="Linked\MsalAuthorizationHandler.cs" />
     <Compile Include="..\..\apps\GeoAssets.MAUI\Services\Identity\MsalMapTileAccessProvider.cs" Link="Linked\MsalMapTileAccessProvider.cs" />
+    <Compile Include="..\..\apps\GeoAssets.MAUI\Services\Identity\MauiCurrentUserAccessor.cs" Link="Linked\MauiCurrentUserAccessor.cs" />
+    <Compile Include="..\..\apps\GeoAssets.MAUI\Services\Identity\CallerOrganizationStore.cs" Link="Linked\CallerOrganizationStore.cs" />
+    <Compile Include="..\..\apps\GeoAssets.MAUI\Services\Identity\RestGeoAuthorizationService.cs" Link="Linked\RestGeoAuthorizationService.cs" />
     <Compile Include="..\GeoAssets.Provider.PMTiles.Tests\PMTilesTestArchive.cs" Link="Linked\PMTilesTestArchive.cs" />
     <Compile Include="..\GeoAssets.Provider.PMTiles.Tests\TestMvt.cs" Link="Linked\TestMvt.cs" />
     <Compile Include="..\GeoAssets.Provider.PMTiles.Tests\TestPacks.cs" Link="Linked\TestPacks.cs" />
