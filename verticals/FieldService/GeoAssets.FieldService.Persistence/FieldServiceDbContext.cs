@@ -10,7 +10,7 @@ namespace GeoAssets.FieldService.Persistence;
 
 /// <summary>
 /// The FieldService vertical's own EF Core context (XD01-381, ADR-001 Phase 6): the contractor US ledger, the US catalog,
-/// the contractor US postings, the ICERP paving measurements and the manhole audits, in schema <see cref="Schema"/> with
+/// the contractor US postings, the ICERP paving measurements, the manhole audits and (XD01-652) the field-work photos, in schema <see cref="Schema"/> with
 /// their own migrations (this assembly) and history table (<see cref="MigrationsHistoryTableName"/>) — moved out of the
 /// kernel's <c>ServiceOrderDbContext</c>, whose chains no longer map them.
 ///
@@ -50,6 +50,7 @@ public class FieldServiceDbContext(
     internal DbSet<ContractorUsPostingRecord> ContractorUsPostings => Set<ContractorUsPostingRecord>();
     internal DbSet<PavingMeasurementRecord> PavingMeasurements => Set<PavingMeasurementRecord>();
     internal DbSet<ManholeAuditRecord> ManholeAudits => Set<ManholeAuditRecord>();
+    internal DbSet<FieldWorkPhotoRecord> FieldWorkPhotos => Set<FieldWorkPhotoRecord>();
 
     /// <summary>The organization this context is scoped to — the one its tenant query filters compare against.</summary>
     internal Guid CurrentOrganizationId => _tenantContext.CurrentOrganizationId;
@@ -132,5 +133,11 @@ public class FieldServiceDbContext(
         // never calls IgnoreQueryFilters() either.
         modelBuilder.Entity<ManholeAuditRecord>()
             .HasQueryFilter(e => e.OrganizationId == _tenantContext.CurrentOrganizationId);
+
+        // FieldWorkPhotoRecord (XD01-652): the uploader's organization (a contractor's, on an order its distributor
+        // dispatched to it) and the order's both read a photo — as the table's two row-level-security policies admit.
+        modelBuilder.Entity<FieldWorkPhotoRecord>()
+            .HasQueryFilter(e => e.OrganizationId == _tenantContext.CurrentOrganizationId
+                || e.OrderOrganizationId == _tenantContext.CurrentOrganizationId);
     }
 }

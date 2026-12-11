@@ -196,6 +196,14 @@ builder.Services.AddNeutralOperatorPersistence();
 // postings, the order transition, the paving child order and its measurement, and the outbox message in one transaction.
 builder.Services.AddFieldServicePersistence();
 
+// XD01-652: field-work evidence photos — the signing key every order's evidence key is derived from, and the upload limit.
+builder.Services.AddOptions<FieldWorkEvidenceOptions>()
+    .Bind(builder.Configuration.GetSection(FieldWorkEvidenceOptions.SectionName))
+    .Validate(o => string.IsNullOrEmpty(o.SigningKey) || o.SigningKey.Length >= FieldWorkEvidenceKeys.MinimumSigningKeyLength,
+        $"{FieldWorkEvidenceOptions.SectionName}:SigningKey must be at least {FieldWorkEvidenceKeys.MinimumSigningKeyLength} characters.")
+    .Validate(o => o.MaxPhotoBytes > 0, $"{FieldWorkEvidenceOptions.SectionName}:MaxPhotoBytes must be positive.")
+    .ValidateOnStart();
+
 // ── Transactional outbox + relay dispatcher (XD01-228/XD01-229) — AddWorkflowOutbox wires
 // IOutboxWriter, IOutboxDispatcherStore, IIdempotentInbox, and the background
 // OutboxRelayProcessor hosted service (claim → publish → mark dispatched/failed with
@@ -393,6 +401,9 @@ app.MapFieldWorkInspectionApi();
 // Crew-facing guarded field-work transition endpoint under /api/field-service/orders (XD01-295)
 // — see FieldWorkTransitionRestApiExtensions for the full endpoint list.
 app.MapFieldWorkTransitionApi();
+
+// XD01-652: a field-work order's evidence photos (upload) and the key the device signs them with.
+app.MapFieldWorkPhotoApi();
 
 // XD01-641: the distributor dispatches a field-work order to a contractor's technician under the contractor's mirrored
 // grant; the technician then reaches that order through the sync and transition routes above.

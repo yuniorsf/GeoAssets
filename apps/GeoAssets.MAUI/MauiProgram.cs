@@ -361,6 +361,15 @@ internal static class MauiProgram
         builder.Services.AddScoped<FieldWorkActionRecorder>();
         builder.Services.AddScoped<FieldWorkActionReplayer>();
 
+        // XD01-652: field-work photos are kept on the device (app data + the staging table) and uploaded by sync before the
+        // actions are replayed; each open order's evidence key is fetched while online so its photos can be signed offline.
+        builder.Services.AddFieldWorkPhotoClient(fieldServiceServerBaseUrl.TrimEnd('/') + "/api/field-service/orders");
+        builder.Services.AddSingleton<IFieldWorkPhotoFiles, MauiFieldWorkPhotoFiles>();
+        builder.Services.AddSingleton<ILocalEvidenceKeyStore, SqliteLocalEvidenceKeyStore>();
+        builder.Services.AddScoped<FieldWorkEvidenceKeyCache>();
+        builder.Services.AddScoped<FieldWorkPhotoStager>();
+        builder.Services.AddScoped<FieldWorkPhotoUploader>();
+
         // XD01-276: connectivity-aware outbox flush on reconnect, started once from App's constructor.
         builder.Services.AddSingleton<ConnectivitySyncTrigger>();
     }
@@ -370,12 +379,10 @@ internal static class MauiProgram
     /// (<see cref="EvidenceCaptureService"/>, <c>GeoAssets.Shared</c>) layered under the
     /// SkiaSharp watermark composer and GPS/compass/camera orchestration, both MAUI-only.
     ///
-    /// Deliberately not wired here: a per-tenant HMAC secret. <see cref="MauiEvidenceCaptureGateway.CaptureAsync"/>
-    /// takes it as a caller-supplied parameter rather than reading a config key, because no real
-    /// secret-provisioning mechanism exists yet (it must be issued per tenant by a trusted
-    /// server, not committed to source or generated locally like the offline DB's encryption key
-    /// in <see cref="LocalOfflineDatabase"/>) — and no caller exists yet either: see
-    /// XD01-295, which also covers the UI/API gap this gateway has no host to be invoked from.
+    /// The signing key is per order (XD01-652): the server derives it from its own signing key, and the device fetches each
+    /// open field-work order's while online (<see cref="FieldWorkEvidenceKeyCache"/>, refreshed by sync) and passes it to
+    /// <see cref="MauiEvidenceCaptureGateway.CaptureAsync"/> — never a key committed to source or generated on the device.
+    /// The captured photo is then kept for upload by <see cref="FieldWorkPhotoStager"/>.
     /// </summary>
     private static void AddEvidenceCapture(MauiAppBuilder builder)
     {

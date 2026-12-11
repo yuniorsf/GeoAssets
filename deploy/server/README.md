@@ -260,6 +260,8 @@ the kernel's included.
 | `FIELDSERVICE_API_CLIENT_ID` | `AzureAdCiam__ClientId` — the audience its bearer tokens must carry: this host's own API registration (model (b)) | `.env`'s `AzureAdCiam__ClientId`, the kernel's (model (a)): what the Web and MAUI clients' tokens for `/api/field-service/**` carry unless `GeoAssetsServer:RouteScopes` names another scope; with neither, a placeholder (every token 401) |
 | `FIELDSERVICE_SERVICE_AUTH_ENABLED`, `FIELDSERVICE_SERVICE_AUTH_INSTANCE`, `_TENANT_ID`, `_CLIENT_ID`, `_CLIENT_SECRET`, `_SCOPE` | `ServiceAuth__*` — its `GeoAssets.ServiceCaller` credentials, for the kernel identity sync, a census's or an inspection's mutation batch and the outbox relay | `false`: those kernel calls answer 401 and `/readyz` stays 503 (`/healthz` 200) |
 | `FIELDSERVICE_DB_MAX_POOL_SIZE` | `Maximum Pool Size` of its connection string | 10 ([Database connections](#database-connections-xd01-605)) |
+| `FIELDSERVICE_EVIDENCE_SIGNING_KEY` | `FieldService__Evidence__SigningKey` — the secret every field-work order's evidence key is derived from (XD01-652; at least 32 characters, e.g. `openssl rand -base64 48`). Changing it invalidates the keys devices hold: photos signed before the change are refused | empty: `POST /api/field-service/orders/{id}/photos` and `GET …/evidence-key` answer `503 field-work.evidence-unconfigured` |
+| `FIELDSERVICE_EVIDENCE_MAX_PHOTO_BYTES` | `FieldService__Evidence__MaxPhotoBytes` — the largest photo accepted (`413` above it) | 5242880 (5 MiB) |
 | `FIELDSERVICE_DESTINATION` | the gateway's `Destinations__FieldService__Shared` | `http://fieldservice-server:8080` |
 
 Like the other vertical hosts it mirrors the kernel's organization grants and scoped roles (`OrganizationGrantSync`, the

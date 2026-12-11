@@ -18,15 +18,27 @@ internal static class FieldWorkOrderWrites
     /// untracked: after two writes of one row, the RowVersion answered is the database's, not one a tracked entity last
     /// read back.
     /// </summary>
+    public static Task<ServiceOrder> SaveWithActionAsync(
+        IServiceOrderRepository serviceOrders, ServiceOrderDbContext db, ServiceOrder changed, byte[] rowVersion,
+        OrderActionLog entry, CancellationToken ct) =>
+        SaveWithActionAsync(serviceOrders, db, changed, rowVersion, entry, alsoWrite: null, ct);
+
+    /// <summary>
+    /// As <see cref="SaveWithActionAsync(IServiceOrderRepository, ServiceOrderDbContext, ServiceOrder, byte[], OrderActionLog, CancellationToken)"/>,
+    /// with <paramref name="alsoWrite"/>, when given, writing in the same transaction (XD01-652: the photo the change
+    /// records).
+    /// </summary>
     public static async Task<ServiceOrder> SaveWithActionAsync(
         IServiceOrderRepository serviceOrders, ServiceOrderDbContext db, ServiceOrder changed, byte[] rowVersion,
-        OrderActionLog entry, CancellationToken ct)
+        OrderActionLog entry, Func<CancellationToken, Task>? alsoWrite, CancellationToken ct)
     {
         var transaction = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
         await using (transaction.ConfigureAwait(false))
         {
             await serviceOrders.UpdateAsync(CopyWithRowVersion(changed, rowVersion), ct).ConfigureAwait(false);
             await serviceOrders.AppendActionAsync(changed.Id, entry, ct).ConfigureAwait(false);
+            if (alsoWrite is not null)
+                await alsoWrite(ct).ConfigureAwait(false);
             await transaction.CommitAsync(ct).ConfigureAwait(false);
         }
 

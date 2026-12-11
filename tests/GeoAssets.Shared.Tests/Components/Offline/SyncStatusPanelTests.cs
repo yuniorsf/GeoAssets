@@ -99,4 +99,24 @@ public sealed class SyncStatusPanelTests : BunitContext
         var failed = cut.Find("[data-test=failed-action]");
         failed.TextContent.Should().Contain("fw-1").And.Contain("EnRoute → OnSite").And.Contain("Outside the geofence.");
     }
+
+    [Fact]
+    public async Task PhotosWaitingForUpload_CountAsWaiting_AndARefusedOneIsListedWithItsStageItemAndReason()
+    {
+        var staging = new InMemoryMediaStagingStore();
+        Services.AddSingleton<ILocalMediaStagingStore>(staging);
+        var at = new DateTime(2026, 12, 11, 10, 0, 0, DateTimeKind.Utc);
+        var waiting = new LocalMediaStagingEntry(Guid.NewGuid(), "fw-1", "photos/a.jpg", at, 0, false, "Before", "US-EL-014");
+        var refused = waiting with { Id = Guid.NewGuid(), LocalFilePath = "photos/b.jpg", Stage = "After" };
+        await staging.StageAsync(waiting);
+        await staging.StageAsync(refused);
+        await staging.MarkUploadFailedAsync(refused.Id, "The photo's signature does not verify.", refused: true);
+
+        var cut = Render<SyncStatusPanel>();
+
+        cut.Find("[data-test=pending-count]").TextContent.Should().Be("1", "a refused photo is no longer waiting");
+        var failed = cut.Find("[data-test=failed-photo]");
+        failed.TextContent.Should().Contain("fw-1").And.Contain("After").And.Contain("US-EL-014")
+            .And.Contain("sync.photoRefused").And.Contain("The photo's signature does not verify.");
+    }
 }

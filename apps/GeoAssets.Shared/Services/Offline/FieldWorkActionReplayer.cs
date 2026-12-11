@@ -15,6 +15,9 @@ namespace GeoAssets.Shared.Services.Offline;
 /// it — until the next sync; other orders' actions go on.</item>
 /// </list>
 /// A network failure throws out of the replay: every action not yet answered stays queued for the next sync.
+///
+/// XD01-652: an order whose photos were just uploaded starts from the RowVersion the last upload answered
+/// (<c>startingRowVersions</c>) — the upload changed the order on the server since it was pulled.
 /// </summary>
 public sealed class FieldWorkActionReplayer(
     ILocalFieldWorkActionQueue actions,
@@ -22,7 +25,8 @@ public sealed class FieldWorkActionReplayer(
     ILocalServiceOrderStore orders,
     IFieldServiceSyncClient syncClient)
 {
-    public async Task<FieldWorkActionReplay> ReplayAsync(CancellationToken ct = default)
+    public async Task<FieldWorkActionReplay> ReplayAsync(
+        IReadOnlyDictionary<string, byte[]>? startingRowVersions = null, CancellationToken ct = default)
     {
         var pending = await actions.GetPendingInOrderAsync(ct).ConfigureAwait(false);
         var applied = 0;
@@ -31,7 +35,8 @@ public sealed class FieldWorkActionReplayer(
 
         foreach (var orderActions in pending.GroupBy(a => a.ServiceOrderId, StringComparer.Ordinal))
         {
-            var rowVersion = await LastPulledRowVersionAsync(orderActions.Key, ct).ConfigureAwait(false);
+            var rowVersion = startingRowVersions?.GetValueOrDefault(orderActions.Key)
+                ?? await LastPulledRowVersionAsync(orderActions.Key, ct).ConfigureAwait(false);
             foreach (var action in orderActions)
             {
                 ct.ThrowIfCancellationRequested();
