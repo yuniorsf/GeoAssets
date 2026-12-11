@@ -31,10 +31,16 @@ public partial class MapContextMenu
     [Parameter] public EventCallback<FeatureActionDescriptor> OnFeatureAction { get; set; }
 
     [Inject] private IFeatureActionsClient FeatureActions { get; set; } = null!;
+
+    /// <summary>The host's links on a feature (XD01-642, e.g. MAUI's pole census); none on a host that registers none.</summary>
+    [Inject] private IEnumerable<IFeatureLinkProvider> LinkProviders { get; set; } = [];
+
+    [Inject] private NavigationManager Navigation { get; set; } = null!;
     [Inject] private ILogger<MapContextMenu> Logger { get; set; } = null!;
 
     private FeatureActionsState _actionsState = FeatureActionsState.Idle;
     private IReadOnlyList<FeatureActionDescriptor> _actions = [];
+    private List<FeatureLink> _links = [];
     private string? _loadedFor;
     private CancellationTokenSource? _loading;
 
@@ -50,6 +56,7 @@ public partial class MapContextMenu
             _loadedFor = null;
             _actionsState = FeatureActionsState.Idle;
             _actions = [];
+            _links = [];
             return;
         }
 
@@ -57,9 +64,12 @@ public partial class MapContextMenu
 
         _loadedFor = FeatureId;
         _actions = [];
+        _links = [];
         _actionsState = FeatureActionsState.Loading;
         CancelLoading();
         var loading = _loading = new CancellationTokenSource();
+
+        await LoadLinksAsync(FeatureId, loading.Token);
 
         try
         {
@@ -74,6 +84,26 @@ public partial class MapContextMenu
         {
             LogActionsUnavailable(Logger, FeatureId, ex);
             _actionsState = FeatureActionsState.Failed;
+        }
+    }
+
+    /// <summary>Each provider's links; one that fails is left out (and logged), never the menu.</summary>
+    private async Task LoadLinksAsync(string featureId, CancellationToken ct)
+    {
+        foreach (var provider in LinkProviders)
+        {
+            try
+            {
+                _links.AddRange(await provider.GetLinksAsync(featureId, ct));
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                return;
+            }
+            catch (Exception ex) when (ex is HttpRequestException or JsonException or InvalidOperationException or OperationCanceledException)
+            {
+                LogLinksUnavailable(Logger, featureId, ex);
+            }
         }
     }
 
@@ -100,6 +130,15 @@ public partial class MapContextMenu
         await OnFeatureAction.InvokeAsync(action);
         await OnClose.InvokeAsync();
     }
+
+    private async Task HandleLink(FeatureLink link)
+    {
+        await OnClose.InvokeAsync();
+        Navigation.NavigateTo(link.Href);
+    }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "A host's links on {FeatureId} could not be loaded; the context menu leaves them out")]
+    private static partial void LogLinksUnavailable(ILogger logger, string featureId, Exception ex);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The feature actions of {FeatureId} could not be loaded; the context menu shows its base items only")]
     private static partial void LogActionsUnavailable(ILogger logger, string featureId, Exception ex);

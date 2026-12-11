@@ -315,6 +315,9 @@ internal static class MauiProgram
         builder.Services.AddScoped<IMapLocalTileLayerInterop>(sp => sp.GetRequiredService<MapInteropService>());
         // XD01-460: MapInterop:RenderMode = MapLibre (Leaflet stays the default, unchanged).
         builder.Services.AddMauiMapLibreMode(builder.Configuration);
+
+        // XD01-642: "Pole census" in the map's context menu on a pole.
+        builder.Services.AddScoped<IFeatureLinkProvider, PoleCensusFeatureLinkProvider>();
         builder.Services.AddScoped<AssetService>();
         builder.Services.AddScoped<IAssetService>(sp => new ObservableAssetService(
             sp.GetRequiredService<AssetService>(),
