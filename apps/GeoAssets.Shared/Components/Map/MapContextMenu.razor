@@ -33,6 +33,16 @@
                 <div class="ctx-item ctx-status" role="status">@L["featureActions.unavailable"]</div>
                 break;
         }
+        @if (_links.Count > 0)
+        {
+            <div class="ctx-separator"></div>
+            @foreach (var link in _links)
+            {
+                <button class="ctx-item ctx-feature-link" @onclick="() => HandleLink(link)">
+                    <span class="ctx-icon">@link.Icon</span> @L[link.LabelKey]
+                </button>
+            }
+        }
         @if (CanDelete)
         {
             <div class="ctx-separator"></div>

@@ -1,0 +1,16 @@
+@page "/field-work"
+@layout GeoAssets.Shared.Components.Layout.MainLayout
+@attribute [Authorize]
+@using GeoAssets.Shared.Components.FieldWork
+
+@* XD01-642: the Field work entry of the left nav — the orders synced to the device, each opening its execution page,
+   with a census link for its poles, and the FTTH drop checklist. *@
+
+@if (_orders is null)
+{
+    <p class="p-3 text-secondary">…</p>
+}
+else
+{
+    <FieldWorkOrderList Orders="_orders" IsPole="IsPole" />
+}

@@ -59,6 +59,9 @@
     <Compile Include="..\..\apps\GeoAssets.MAUI\Services\Offline\LocalVectorTileRow.cs" Link="Linked\LocalVectorTileRow.cs" />
     <Compile Include="..\..\apps\GeoAssets.MAUI\Services\Offline\SqlCipherDatabase.cs" Link="Linked\SqlCipherDatabase.cs" />
     <Compile Include="..\..\apps\GeoAssets.MAUI\Navigation\OfflinePacksMenuItem.cs" Link="Linked\OfflinePacksMenuItem.cs" />
+    <Compile Include="..\..\apps\GeoAssets.MAUI\Navigation\FieldWorkMenuItem.cs" Link="Linked\FieldWorkMenuItem.cs" />
+    <Compile Include="..\..\apps\GeoAssets.MAUI\Services\FieldWork\FieldWorkPoles.cs" Link="Linked\FieldWorkPoles.cs" />
+    <Compile Include="..\..\apps\GeoAssets.MAUI\Services\FieldWork\PoleCensusFeatureLinkProvider.cs" Link="Linked\PoleCensusFeatureLinkProvider.cs" />
     <Compile Include="..\..\apps\GeoAssets.MAUI\Extensions\MauiMainLayoutServiceExtensions.cs" Link="Linked\MauiMainLayoutServiceExtensions.cs" />
     <Compile Include="..\..\apps\GeoAssets.MAUI\Services\Projects\NoProjectClient.cs" Link="Linked\NoProjectClient.cs" />
     <Compile Include="..\..\apps\GeoAssets.MAUI\Services\Projects\NoProjectSessionService.cs" Link="Linked\NoProjectSessionService.cs" />
@@ -81,6 +84,7 @@
     <Compile Include="..\GeoAssets.Provider.PMTiles.Tests\TestMvt.cs" Link="Linked\TestMvt.cs" />
     <Compile Include="..\GeoAssets.Provider.PMTiles.Tests\TestPacks.cs" Link="Linked\TestPacks.cs" />
     <Compile Include="..\GeoAssets.Provider.PMTiles.Tests\TestRasterTiles.cs" Link="Linked\TestRasterTiles.cs" />
+    <Compile Include="..\GeoAssets.Shared.Tests\TestAssetProvider.cs" Link="Linked\TestAssetProvider.cs" />
   </ItemGroup>
 
   <ItemGroup>

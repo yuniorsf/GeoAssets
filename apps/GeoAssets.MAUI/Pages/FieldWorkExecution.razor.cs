@@ -19,6 +19,9 @@ public sealed partial class FieldWorkExecution
 
     [CascadingParameter] private Task<AuthenticationState>? AuthStateTask { get; set; }
 
+    /// <summary>The order to work (XD01-642: opened from the Field work list); none = the first one still to be worked.</summary>
+    [Parameter] public string? OrderId { get; set; }
+
     private ServiceOrder? _order;
     private Guid? _otherOwner;
     private string? _lastExplanation;
@@ -41,9 +44,11 @@ public sealed partial class FieldWorkExecution
         if (AuthStateTask is not null) await AuthStateTask;
 
         var orders = await LocalServiceOrderStore.GetAllAsync();
-        _order = orders.FirstOrDefault(o =>
-            o.OrderTypeId.StartsWith("field-work", StringComparison.Ordinal)
-            && o.Status is not (FieldWorkStatus.Inspected or FieldWorkStatus.ConflictReview or FieldWorkStatus.Cancelled));
+        _order = string.IsNullOrEmpty(OrderId)
+            ? orders.FirstOrDefault(o =>
+                FieldWorkRoutes.IsFieldWorkOrderType(o.OrderTypeId)
+                && o.Status is not (FieldWorkStatus.Inspected or FieldWorkStatus.ConflictReview or FieldWorkStatus.Cancelled))
+            : orders.FirstOrDefault(o => string.Equals(o.Id, OrderId, StringComparison.Ordinal) && FieldWorkRoutes.IsFieldWorkOrderType(o.OrderTypeId));
 
         if (_order is not null)
         {

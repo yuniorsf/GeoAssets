@@ -368,4 +368,57 @@ public sealed class MapContextMenuTests : BunitContext
 
         HasItem(cut, "assets.save").Should().BeFalse();
     }
+
+    // ── XD01-642: a host's links on a feature ────────────────────────────────
+
+    private sealed class StubLinks(Func<string, IReadOnlyList<FeatureLink>> links) : IFeatureLinkProvider
+    {
+        public Task<IReadOnlyList<FeatureLink>> GetLinksAsync(string featureId, CancellationToken ct) => Task.FromResult(links(featureId));
+    }
+
+    private sealed class FailingLinks : IFeatureLinkProvider
+    {
+        public Task<IReadOnlyList<FeatureLink>> GetLinksAsync(string featureId, CancellationToken ct) =>
+            Task.FromException<IReadOnlyList<FeatureLink>>(new HttpRequestException("offline"));
+    }
+
+    [Fact]
+    public void ContextMenu_WithoutLinkProviders_HasNoLinks()
+    {
+        UseClient(SharedUse);
+
+        var cut = Render();
+
+        cut.WaitForAssertion(() => cut.FindAll("button.ctx-feature-action").Should().HaveCount(1));
+        cut.FindAll("button.ctx-feature-link").Should().BeEmpty("a host that registers no provider (the Web) keeps the menu as it was");
+    }
+
+    [Fact]
+    public void ContextMenu_ListsAHostsLinks_AndNavigatesToOne_ClosingTheMenu()
+    {
+        UseClient();
+        Services.AddSingleton<IFeatureLinkProvider>(new StubLinks(id => [new FeatureLink("fieldWork.poleCensus", $"/field-work/pole-census/{id}", "📋")]));
+        var callbacks = new Callbacks();
+
+        var cut = Render(callbacks);
+        cut.WaitForAssertion(() => cut.FindAll("button.ctx-feature-link").Should().ContainSingle());
+        cut.Find("button.ctx-feature-link").TextContent.Should().Contain("fieldWork.poleCensus");
+        cut.Find("button.ctx-feature-link").Click();
+
+        Services.GetRequiredService<NavigationManager>().Uri.Should().EndWith("/field-work/pole-census/pole-1");
+        callbacks.Log.Should().Equal("close");
+    }
+
+    [Fact]
+    public void ContextMenu_AFailingLinkProvider_IsLeftOut_AndTheOthersStay()
+    {
+        UseClient(SharedUse);
+        Services.AddSingleton<IFeatureLinkProvider>(new FailingLinks());
+        Services.AddSingleton<IFeatureLinkProvider>(new StubLinks(_ => [new FeatureLink("other.link", "/other", "🔗")]));
+
+        var cut = Render();
+
+        cut.WaitForAssertion(() => cut.FindAll("button.ctx-feature-action").Should().HaveCount(1));
+        cut.FindAll("button.ctx-feature-link").Should().ContainSingle().Which.TextContent.Should().Contain("other.link");
+    }
 }
