@@ -273,6 +273,8 @@ public sealed class OrganizationScopedRolesEndpointTests : IAsyncLifetime, IAsyn
         users.Select(u => u.Id).Should().BeEquivalentTo([BimboAdmin, BimboTech, BimboTech2],
             "THIRD's grant expired, Inês is inactive, and COELBA's own members are not contractors");
         users.Should().OnlyContain(u => u.OrganizationId == Bimbo && u.OrganizationName == "BIMBO");
+        users.Should().OnlyContain(u => u.ExternalObjectId == ScopedRolesHarness.ExternalId(u.Id),
+            "XD01-650: a field-work dispatch assigns the order to the technician's object id");
 
         var asPlatform = await ReadAsync<List<ContractedUserDto>>(
             await _harness.SendAsync(HttpMethod.Get, $"/api/identity/organizations/{Bimbo}/contracted-users", PlatformAdmin));

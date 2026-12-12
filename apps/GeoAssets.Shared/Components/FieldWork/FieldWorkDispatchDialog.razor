@@ -1,0 +1,79 @@
+@inherits GeoAssets.Shared.Components.Localization.LocalizedComponentBase
+@using GeoAssets.Shared.Services.FieldWork
+
+@if (Visible && Order is not null)
+{
+    <div class="dialog-backdrop" @onclick="CancelAsync">
+        <div class="dialog-box field-work-dispatch-dialog" @onclick:stopPropagation="true">
+            <h6>@L["fieldWorkDispatch.dialogTitle"]</h6>
+            <p class="small text-secondary">@Order.Title — @Order.Status</p>
+
+            @if (_loading)
+            {
+                <p>@L["app.loading"]</p>
+            }
+            else if (_forbidden)
+            {
+                <p class="attribute-errors" role="alert" data-test="dispatch-forbidden">@L["fieldWorkDispatch.forbidden"]</p>
+            }
+            else if (_contractors.Count == 0)
+            {
+                <p class="contractor-no-users" data-test="no-contractors">
+                    @L["fieldWorkDispatch.noContractors"]
+                    <a href="@ContractorAccessHref">@L["admin.contractorAccess.title"]</a>
+                </p>
+            }
+            else
+            {
+                <div class="form-group">
+                    <label for="dispatch-contractor">@L["fieldWorkDispatch.contractor"]</label>
+                    <select id="dispatch-contractor" class="form-select form-select-sm" @onchange="OnContractorChanged" disabled="@_dispatching">
+                        <option value="" selected="@(_contractorId is null)">@L["fieldWorkDispatch.chooseContractor"]</option>
+                        @foreach (var contractor in _contractors)
+                        {
+                            <option value="@contractor.OrganizationId" selected="@(_contractorId == contractor.OrganizationId)">@contractor.Name</option>
+                        }
+                    </select>
+                </div>
+
+                <div class="form-group">
+                    <label for="dispatch-technician">@L["fieldWorkDispatch.technician"]</label>
+                    <select id="dispatch-technician" class="form-select form-select-sm" @onchange="OnTechnicianChanged" disabled="@(_dispatching || SelectedContractor is null)">
+                        <option value="" selected="@(_technicianId is null)">@L["fieldWorkDispatch.chooseTechnician"]</option>
+                        @foreach (var technician in SelectedContractor?.Technicians ?? [])
+                        {
+                            <option value="@technician.ObjectId" selected="@(_technicianId == technician.ObjectId)">@technician.DisplayName (@technician.Email)</option>
+                        }
+                    </select>
+                    @if (SelectedContractor is { Technicians.Count: 0 })
+                    {
+                        <p class="small text-secondary" data-test="no-technicians">@L["fieldWorkDispatch.noTechnicians"]</p>
+                    }
+                </div>
+            }
+
+            @if (_refusal is not null)
+            {
+                <div class="alert alert-warning small" role="alert" data-test="dispatch-refusal" data-refusal="@_refusal">
+                    @RefusalText
+                    @if (_refusal is FieldWorkDispatchResult.ContractorNotGranted or FieldWorkDispatchResult.ContractorGrantAmbiguous)
+                    {
+                        <a href="@ContractorAccessHref" data-test="contractor-access-link">@L["fieldWorkDispatch.openContractorAccess"]</a>
+                    }
+                </div>
+            }
+            @if (!string.IsNullOrEmpty(_error))
+            {
+                <p class="attribute-errors" role="alert">@_error</p>
+            }
+
+            <div class="dialog-actions">
+                <button class="btn btn-secondary btn-sm" type="button" @onclick="CancelAsync" disabled="@_dispatching">@L["assets.cancel"]</button>
+                <button class="btn btn-primary btn-sm field-work-dispatch-submit" type="button" @onclick="DispatchAsync"
+                        disabled="@(_dispatching || _contractorId is null || _technicianId is null)">
+                    @(_dispatching ? L["fieldWorkDispatch.dispatching"] : L["fieldWorkDispatch.dispatch"])
+                </button>
+            </div>
+        </div>
+    </div>
+}

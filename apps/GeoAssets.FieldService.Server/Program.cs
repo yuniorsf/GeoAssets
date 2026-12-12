@@ -180,6 +180,8 @@ builder.Services.AddScoped<IServiceOrderRepository>(sp =>
         sp.GetRequiredService<OrderTypeRegistry>(),
         sp.GetServices<ITransitionGuard>(),
         sp.GetRequiredService<TimeProvider>()));
+// XD01-650: the dispatcher's paged field-work order list (FieldWorkOrderListRestApiExtensions), read in the store.
+builder.Services.AddScoped<IServiceOrderPageReader, EFServiceOrderPageReader>();
 
 // Service order targets (XD01-306): same scoped ServiceOrderDbContext as the repository above,
 // which is what lets an order's closing transition release its targets in one SaveChanges.
@@ -410,6 +412,7 @@ app.MapFieldWorkPhotoApi();
 // XD01-641: the distributor dispatches a field-work order to a contractor's technician under the contractor's mirrored
 // grant; the technician then reaches that order through the sync and transition routes above.
 app.MapFieldWorkContractorDispatchApi();
+app.MapFieldWorkOrderListApi();
 
 // Contractor governance portal endpoints under /api/field-service/contractor-governance-portal
 // (XD01-238) — see ContractorGovernancePortalRestApiExtensions for the full endpoint list.

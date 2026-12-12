@@ -160,7 +160,10 @@ public static class OrganizationScopedRolesRestApiExtensions
                 var members = await s.Users.GetByOrganizationAsync(granteeId, ct).ConfigureAwait(false);
                 eligible.AddRange(members
                     .Where(u => u.IsActive && u.Id != ctx.User.Id)
-                    .Select(u => new ContractedUserDto(u.Id, u.DisplayName, u.Email, granteeId, names.GetValueOrDefault(granteeId))));
+                    .Select(u => new ContractedUserDto(u.Id, u.DisplayName, u.Email, granteeId, names.GetValueOrDefault(granteeId))
+                    {
+                        ExternalObjectId = u.ExternalObjectId,
+                    }));
             }
 
             return Results.Json(eligible

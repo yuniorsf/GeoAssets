@@ -10,4 +10,11 @@ public sealed record ContractedUserDto(
     string  DisplayName,
     string  Email,
     Guid    OrganizationId,
-    string? OrganizationName);
+    string? OrganizationName)
+{
+    /// <summary>
+    /// XD01-650: the user's object id at the identity provider (<c>AppUser.ExternalObjectId</c>, the <c>oid</c> claim) — what
+    /// a field-work dispatch assigns the order to; null when the server sends none, blank before the user's first sign-in.
+    /// </summary>
+    public string? ExternalObjectId { get; init; }
+}
