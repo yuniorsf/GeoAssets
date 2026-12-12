@@ -34,6 +34,9 @@ These are already done in the GeoAssets CIAM tenant, unless marked otherwise:
    (XD01-573); the platform files already declare its scheme, so no client id goes in any of them. Created
    2026-12-03 (XD01-403): "GeoAssets MAUI (native)", delegated `openid`, `offline_access`, `profile` (MSAL always asks
    for it) and both APIs' `access_as_user`, admin-consented, in the `main-auth` user flow.
+   **Also grant it the IpBilling API's `access_as_user`, with admin consent** (XD01-597), where IpBilling.Server validates
+   its own audience (XD01-390): MAUI then asks for that scope on `/api/ip-billing/**`, whose IP-billing service orders
+   otherwise answer 401.
 
 ## Settings per host
 
@@ -46,6 +49,7 @@ These are already done in the GeoAssets CIAM tenant, unless marked otherwise:
 | NeutralOperator.Server | `AzureAdCiam__ClientId` | `<NeutralOperator API client id>`. Instance and tenant are unchanged. |
 | Web container (`deploy/web`) | `GEOASSETS_NEUTRAL_OPERATOR_API_SCOPE` | `api://<NeutralOperator API client id>/access_as_user`. Rendered when the container starts: restart it, no rebuild. |
 | MAUI build | `GeoAssetsServer:RouteScopes` entry for `/api/v/neutral-operator/` | The same scope. It is embedded at build time from `appsettings.json` or a git-ignored `appsettings.Local.json`, so it ships with a new app build, not a configuration change. |
+| MAUI build | `GeoAssetsServer:RouteScopes` entry for `/api/ip-billing/` (XD01-597) | `api://<IpBilling API client id>/access_as_user`, the IpBilling API's scope (the Web's `GEOASSETS_IPBILLING_API_SCOPE`). Embedded at build time the same way; set it in `appsettings.Local.json` at the entry's index (1). Blank, the shipped default, changes nothing. |
 
 ## Order
 
