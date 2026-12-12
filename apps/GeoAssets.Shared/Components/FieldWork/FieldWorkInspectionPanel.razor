@@ -1,0 +1,42 @@
+@inherits GeoAssets.Shared.Components.Localization.LocalizedComponentBase
+@using GeoAssets.Shared.Services.FieldWork
+
+<div class="field-work-inspection" data-test="inspection-panel">
+    <h6>@L["fieldWorkInspection.boqLines"]</h6>
+    @if (Order.BoqLines.Count == 0)
+    {
+        <p class="small text-secondary" data-test="no-boq-lines">@L["fieldWorkInspection.noBoqLines"]</p>
+    }
+    else
+    {
+        <table class="table table-sm small" data-test="boq-lines">
+            <thead><tr><th>@L["fieldWorkInspection.itemCode"]</th><th class="text-end">@L["fieldWorkInspection.quantity"]</th></tr></thead>
+            <tbody>
+                @foreach (var line in Order.BoqLines)
+                {
+                    <tr><td>@line.ItemCode</td><td class="text-end">@line.Quantity.ToString("0.###", System.Globalization.CultureInfo.CurrentCulture)</td></tr>
+                }
+            </tbody>
+        </table>
+    }
+
+    @if (_refusal is not null)
+    {
+        <div class="alert alert-warning small" role="alert" data-test="inspection-refusal" data-refusal="@_refusal">@RefusalText</div>
+    }
+    @if (!string.IsNullOrEmpty(_error))
+    {
+        <p class="attribute-errors" role="alert">@_error</p>
+    }
+
+    @if (_mayInspect)
+    {
+        <button class="btn btn-primary btn-sm" type="button" data-test="inspect" @onclick="InspectAsync" disabled="@_inspecting">
+            @(_inspecting ? L["fieldWorkInspection.inspecting"] : L["fieldWorkInspection.inspect"])
+        </button>
+    }
+    else
+    {
+        <p class="small text-secondary" data-test="inspect-not-allowed">@L["fieldWorkInspection.notAllowed"]</p>
+    }
+</div>

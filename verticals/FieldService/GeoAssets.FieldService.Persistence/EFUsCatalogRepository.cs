@@ -1,3 +1,4 @@
+using GeoAssets.Core.Models;
 using GeoAssets.FieldService.Contractors;
 using Microsoft.EntityFrameworkCore;
 
@@ -36,6 +37,26 @@ public sealed class EFUsCatalogRepository(FieldServiceDbContext db) : IUsCatalog
             .ToListAsync(ct).ConfigureAwait(false);
 
         return records.Select(UsCatalogItemMapper.ToDomain).ToList();
+    }
+
+    public async Task<PagedResult<UsCatalogItem>> GetPageAsync(
+        Guid organizationId, string? itemCodePrefix, int page, int pageSize, CancellationToken ct = default)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(page, 1);
+        ArgumentOutOfRangeException.ThrowIfLessThan(pageSize, 1);
+        db.JoinAmbientTransaction();
+
+        var items = db.UsCatalogItems.Where(e => e.OrganizationId == organizationId);
+        if (!string.IsNullOrEmpty(itemCodePrefix))
+            items = items.Where(e => e.ItemCode.StartsWith(itemCodePrefix));
+
+        var total = await items.CountAsync(ct).ConfigureAwait(false);
+        var records = await items
+            .OrderBy(e => e.ItemCode).ThenBy(e => e.EffectiveFrom).ThenBy(e => e.Id)
+            .Skip((page - 1) * pageSize).Take(pageSize)
+            .ToListAsync(ct).ConfigureAwait(false);
+
+        return new PagedResult<UsCatalogItem> { Items = [.. records.Select(UsCatalogItemMapper.ToDomain)], TotalCount = total };
     }
 
     public async Task AddAsync(UsCatalogItem item, CancellationToken ct = default)

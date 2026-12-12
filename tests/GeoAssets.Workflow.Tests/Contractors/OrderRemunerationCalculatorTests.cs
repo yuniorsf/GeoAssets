@@ -42,6 +42,13 @@ public class OrderRemunerationCalculatorTests
                 && i.EffectiveFrom <= asOfUtc
                 && (i.EffectiveTo is null || i.EffectiveTo > asOfUtc)));
 
+        public async Task<GeoAssets.Core.Models.PagedResult<UsCatalogItem>> GetPageAsync(
+            Guid organizationId, string? itemCodePrefix, int page, int pageSize, CancellationToken ct = default)
+        {
+            var all = (await GetByOrganizationAsync(organizationId, ct)).Where(i => itemCodePrefix is null || i.ItemCode.StartsWith(itemCodePrefix, StringComparison.Ordinal)).ToList();
+            return new GeoAssets.Core.Models.PagedResult<UsCatalogItem> { Items = [.. all.Skip((page - 1) * pageSize).Take(pageSize)], TotalCount = all.Count };
+        }
+
         public Task<IReadOnlyList<UsCatalogItem>> GetByOrganizationAsync(Guid organizationId, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<UsCatalogItem>>(_items.FindAll(i => i.OrganizationId == organizationId));
 

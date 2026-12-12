@@ -401,6 +401,8 @@ app.MapFieldServiceSyncApi();
 // Supervisor sign-off endpoint under /api/field-service/orders (XD01-248) — see
 // FieldWorkInspectionRestApiExtensions for the full endpoint list.
 app.MapFieldWorkInspectionApi();
+// XD01-645: the organization's US catalog the inspection posts against, listed and edited from the Web.
+app.MapUsCatalogApi();
 
 // Crew-facing guarded field-work transition endpoint under /api/field-service/orders (XD01-295)
 // — see FieldWorkTransitionRestApiExtensions for the full endpoint list.

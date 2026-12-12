@@ -46,7 +46,8 @@ public static class FieldWorkTransitionServiceExtensions
     }
 
     /// <summary>
-    /// XD01-650: registers <see cref="RestFieldWorkDispatchClient"/> pointed at <paramref name="fieldServiceBaseUrl"/> (FieldService's
+    /// XD01-650: registers <see cref="RestFieldWorkDispatchClient"/> (and, XD01-645, <see cref="RestFieldWorkInspectionClient"/> and
+    /// <see cref="RestUsCatalogClient"/>) pointed at <paramref name="fieldServiceBaseUrl"/> (FieldService's
     /// <c>…/api/field-service</c>, through the gateway on the Web), over the same named client.
     /// </summary>
     public static IServiceCollection AddFieldWorkDispatchClient(this IServiceCollection services, string fieldServiceBaseUrl)
@@ -61,6 +62,17 @@ public static class FieldWorkTransitionServiceExtensions
             return new RestFieldWorkDispatchClient(client);
         });
 
+        // XD01-645: the inspection of a completed order and the organization's US catalog, on the same base.
+        services.AddScoped<IFieldWorkInspectionClient>(sp => new RestFieldWorkInspectionClient(FieldServiceClient(sp, fieldServiceBaseUrl)));
+        services.AddScoped<IUsCatalogClient>(sp => new RestUsCatalogClient(FieldServiceClient(sp, fieldServiceBaseUrl)));
+
         return services;
+    }
+
+    private static HttpClient FieldServiceClient(IServiceProvider services, string fieldServiceBaseUrl)
+    {
+        var client = services.GetRequiredService<IHttpClientFactory>().CreateClient("GeoAssetsServer");
+        client.BaseAddress = new Uri(fieldServiceBaseUrl.TrimEnd('/') + "/");
+        return client;
     }
 }

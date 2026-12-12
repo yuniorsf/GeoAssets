@@ -12,14 +12,15 @@ namespace GeoAssets.Shared.Pages;
 /// XD01-650: the dispatcher's field-work orders, read from FieldService one page at a time (<see cref="IFieldWorkDispatchClient"/>,
 /// <see cref="PageSize"/> per page), by state — Scheduled first, as those are the ones to dispatch — and the
 /// <see cref="FieldWorkDispatchDialog"/> for a Scheduled or Dispatched one. Where the host registers no client (MAUI), it
-/// says the page is unavailable.
+/// says the page is unavailable. XD01-645: a Completed order shows its BoQ lines and, to a supervisor, its inspection
+/// (<see cref="FieldWorkInspectionPanel"/>).
 /// </summary>
 public sealed partial class FieldWorkDispatch
 {
     public const int PageSize = 25;
 
     /// <summary>The state filters offered, <c>""</c> meaning every state.</summary>
-    private static readonly string[] StatusFilters = [FieldWorkStatus.Scheduled, FieldWorkStatus.Dispatched, ""];
+    private static readonly string[] StatusFilters = [FieldWorkStatus.Scheduled, FieldWorkStatus.Dispatched, FieldWorkStatus.Completed, ""];
 
     private enum PageState { Loading, Loaded, Failed, Unavailable }
 
@@ -146,6 +147,14 @@ public sealed partial class FieldWorkDispatch
         await LoadAsync();
         if (_selected is null && dispatched is not null)
             _notice = L["fieldWorkDispatch.dispatchedMoved"];
+    }
+
+    /// <summary>XD01-645: an inspected order shows what was posted; it leaves the Completed list on the reload.</summary>
+    private Task OnInspectedAsync(FieldWorkInspectionOutcome outcome)
+    {
+        _notice = string.Format(
+            CultureInfo.CurrentCulture, L["fieldWorkInspection.inspected"], outcome.TotalUs, outcome.TotalBrl, outcome.PostingCount);
+        return LoadAsync();
     }
 
     private string StatusLabel(string status) => string.IsNullOrEmpty(status) ? L["fieldWorkDispatch.allStates"] : status;

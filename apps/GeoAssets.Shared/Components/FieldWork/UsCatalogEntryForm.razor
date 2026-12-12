@@ -1,0 +1,46 @@
+@inherits GeoAssets.Shared.Components.Localization.LocalizedComponentBase
+@using GeoAssets.Shared.Services.FieldWork
+
+<div class="us-catalog-form card card-body mb-3" data-test="us-catalog-form">
+    <h6>@(Editing is null ? L["usCatalog.addTitle"] : L["usCatalog.editTitle"])</h6>
+    <div class="row g-2 small">
+        <div class="col-sm-4">
+            <label class="form-label" for="us-item-code">@L["usCatalog.itemCode"]</label>
+            <input id="us-item-code" class="form-control form-control-sm" @bind="_itemCode" disabled="@(Editing is not null || _saving)" maxlength="64" />
+        </div>
+        <div class="col-sm-4">
+            <label class="form-label" for="us-unit">@L["usCatalog.unit"]</label>
+            <input id="us-unit" class="form-control form-control-sm" @bind="_unit" disabled="@_saving" maxlength="32" />
+        </div>
+        <div class="col-sm-4">
+            <label class="form-label" for="us-effective-from">@L["usCatalog.effectiveFrom"]</label>
+            <input id="us-effective-from" type="date" class="form-control form-control-sm" @bind="_effectiveFrom" disabled="@(Editing is not null || _saving)" />
+        </div>
+        <div class="col-12">
+            <label class="form-label" for="us-description">@L["usCatalog.description"]</label>
+            <input id="us-description" class="form-control form-control-sm" @bind="_description" disabled="@_saving" />
+        </div>
+        <div class="col-sm-4">
+            <label class="form-label" for="us-base-factor">@L["usCatalog.baseUsFactor"]</label>
+            <input id="us-base-factor" type="number" step="any" class="form-control form-control-sm" @bind="_baseUsFactor" disabled="@_saving" />
+        </div>
+        <div class="col-sm-4">
+            <label class="form-label" for="us-multiplier">@L["usCatalog.regionalMultiplier"]</label>
+            <input id="us-multiplier" type="number" step="any" class="form-control form-control-sm" @bind="_regionalMultiplier" disabled="@_saving" />
+        </div>
+        <div class="col-sm-4">
+            <label class="form-label" for="us-rate">@L["usCatalog.monetaryConversionRate"]</label>
+            <input id="us-rate" type="number" step="any" class="form-control form-control-sm" @bind="_rate" disabled="@_saving" />
+        </div>
+    </div>
+
+    @if (!string.IsNullOrEmpty(_error))
+    {
+        <p class="attribute-errors mt-2" role="alert" data-test="us-catalog-error">@_error</p>
+    }
+
+    <div class="dialog-actions mt-2">
+        <button class="btn btn-secondary btn-sm" type="button" @onclick="OnCancel" disabled="@_saving">@L["assets.cancel"]</button>
+        <button class="btn btn-primary btn-sm us-catalog-save" type="button" @onclick="SaveAsync" disabled="@_saving">@L["usCatalog.save"]</button>
+    </div>
+</div>
