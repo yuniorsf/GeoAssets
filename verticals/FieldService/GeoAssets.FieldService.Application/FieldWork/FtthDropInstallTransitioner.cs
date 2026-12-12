@@ -19,6 +19,10 @@ namespace GeoAssets.FieldService.FieldWork;
 /// <see cref="IFieldWorkTransitionGuard"/> abstraction) because the guard here is a pure
 /// in-memory attribute check with no I/O — introduce an async guard seam only if a future
 /// ticket actually needs one.
+///
+/// XD01-653: entering <see cref="FtthDropInstallStatus.Activated"/> also requires every evidence photo slot
+/// (<see cref="FtthEvidenceCompletenessChecker.RequiredSlots"/>) captured on the order — on the server that means
+/// uploaded, since the photo route records a slot only once it holds the photo; before, only the device's checklist checked.
 /// </summary>
 public static class FtthDropInstallTransitioner
 {
@@ -40,12 +44,19 @@ public static class FtthDropInstallTransitioner
         if (IsEnteringPtoPower(order.Status, newStatus) && !HasPassingOpmReading(order))
             throw new InvalidServiceOrderTransitionException(order.Status, newStatus);
 
+        if (IsEnteringActivated(order.Status, newStatus) && !FtthEvidenceCompletenessChecker.IsComplete(order.Attributes))
+            throw new InvalidServiceOrderTransitionException(order.Status, newStatus);
+
         return order.Transition(newStatus, timeProvider, ftthOrderType);
     }
 
     private static bool IsEnteringPtoPower(string from, string to) =>
         string.Equals(from, FtthDropInstallStatus.TagAffixed, StringComparison.Ordinal)
         && string.Equals(to, FtthDropInstallStatus.PtoPower, StringComparison.Ordinal);
+
+    private static bool IsEnteringActivated(string from, string to) =>
+        !string.Equals(from, FtthDropInstallStatus.Activated, StringComparison.Ordinal)
+        && string.Equals(to, FtthDropInstallStatus.Activated, StringComparison.Ordinal);
 
     private static bool HasPassingOpmReading(ServiceOrder order) =>
         order.Attributes.TryGetValue(OpmReadingPassedAttributeKey, out var raw)

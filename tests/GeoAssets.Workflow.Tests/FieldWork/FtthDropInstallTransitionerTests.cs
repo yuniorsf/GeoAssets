@@ -76,4 +76,31 @@ public class FtthDropInstallTransitionerTests
 
         act.Should().Throw<InvalidServiceOrderTransitionException>();
     }
+
+    // ── XD01-653: Activated needs every evidence photo slot ──────────────────
+
+    [Fact]
+    public void Transition_OntProvisionedToActivated_WithASlotMissing_Throws()
+    {
+        var order = new ServiceOrder { Status = FtthDropInstallStatus.OntProvisioned };
+        foreach (var slot in new[] { FtthEvidenceSlot.CtoConnection, FtthEvidenceSlot.DropAnchorTag, FtthEvidenceSlot.PtoAndOnt })
+            ServiceOrderFtthEvidenceAttributes.RecordCapturedSlot(order, slot);
+
+        var act = () => FtthDropInstallTransitioner.Transition(order, FtthDropInstallStatus.Activated, TimeProvider.System, FtthOrderType);
+
+        act.Should().Throw<InvalidServiceOrderTransitionException>();
+        order.Status.Should().Be(FtthDropInstallStatus.OntProvisioned);
+    }
+
+    [Fact]
+    public void Transition_OntProvisionedToActivated_WithEverySlotCaptured_Succeeds()
+    {
+        var order = new ServiceOrder { Status = FtthDropInstallStatus.OntProvisioned };
+        foreach (var slot in Enum.GetValues<FtthEvidenceSlot>())
+            ServiceOrderFtthEvidenceAttributes.RecordCapturedSlot(order, slot);
+
+        FtthDropInstallTransitioner.Transition(order, FtthDropInstallStatus.Activated, TimeProvider.System, FtthOrderType);
+
+        order.Status.Should().Be(FtthDropInstallStatus.Activated);
+    }
 }

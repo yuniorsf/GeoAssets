@@ -930,8 +930,6 @@
   "fieldWork.orders.open": "Open",
   "fieldWork.orders.finished": "Finished orders on this device",
   "fieldWork.poleCensus": "Pole census",
-  "fieldWork.tools": "Tools",
-  "fieldWork.checklist": "FTTH drop checklist",
   "sync.title": "Sync",
   "sync.now": "Sync now",
   "sync.running": "Syncing…",

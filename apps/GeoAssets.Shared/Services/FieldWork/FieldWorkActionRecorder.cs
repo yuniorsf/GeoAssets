@@ -11,6 +11,10 @@ namespace GeoAssets.Shared.Services.FieldWork;
 /// <see cref="LocalFieldWorkAction"/> that sync replays through the guarded transition route — where the geofence, safety
 /// checklist and photo gates decide. An edge the graph doesn't have is refused here, before anything is stored or queued.
 /// A same-status action records answers or measurements without moving the order.
+///
+/// XD01-653: a FTTH drop-install order is moved by <see cref="FtthDropInstallTransitioner"/> — its graph, the OPM-budget
+/// guard and the evidence-photo guard on Activated, as its server route checks them. The attributes are merged in before the
+/// move is checked (as both routes do), so the guards see the step's answers; a refused move stores nothing.
 /// </summary>
 public sealed class FieldWorkActionRecorder(
     ILocalServiceOrderStore orders,
@@ -35,21 +39,28 @@ public sealed class FieldWorkActionRecorder(
 
         var orderType = OrderTypeOf(order);
         if (orderType is null)
-            return FieldWorkActionRecording.Refused($"'{order.OrderTypeId}' is not a field-work order type.");
+            return FieldWorkActionRecording.Refused($"'{order.OrderTypeId}' is not a field-work or FTTH drop-install order type.");
 
         var from = order.Status;
+        var sent = attributes is null ? new Dictionary<string, string>(StringComparer.Ordinal) : new Dictionary<string, string>(attributes, StringComparer.Ordinal);
+        var before = new Dictionary<string, string>(order.Attributes, StringComparer.Ordinal);
+        foreach (var (key, value) in sent)
+            order.Attributes[key] = value;
+
         try
         {
-            FieldWorkOrderTransitioner.Apply(order, newStatus, timeProvider, orderType);
+            if (IsFtth(order))
+                FtthDropInstallTransitioner.Transition(order, newStatus, timeProvider, orderType);
+            else
+                FieldWorkOrderTransitioner.Apply(order, newStatus, timeProvider, orderType);
         }
         catch (InvalidServiceOrderTransitionException ex)
         {
+            order.Attributes.Clear();
+            foreach (var (key, value) in before)
+                order.Attributes[key] = value;
             return FieldWorkActionRecording.Refused($"An order in '{ex.From}' can't move to '{ex.To}'.");
         }
-
-        var sent = attributes is null ? new Dictionary<string, string>(StringComparer.Ordinal) : new Dictionary<string, string>(attributes, StringComparer.Ordinal);
-        foreach (var (key, value) in sent)
-            order.Attributes[key] = value;
 
         var action = new LocalFieldWorkAction(
             Guid.NewGuid(),
@@ -69,11 +80,15 @@ public sealed class FieldWorkActionRecorder(
 
     /// <summary>
     /// The order's registered type, else — the device's registry holds the kernel's published types, and FieldService
-    /// publishes none — the field-work graph itself for a field-work order (the graph the server enforces).
+    /// publishes none — the graph the server enforces: the field-work graph for a field-work order, the FTTH drop-install
+    /// graph for a FTTH order.
     /// </summary>
     private OrderType? OrderTypeOf(ServiceOrder order) =>
         orderTypes.Find(order.OrderTypeId)
         ?? (FieldWorkRoutes.IsFieldWorkOrderType(order.OrderTypeId)
             ? FieldWorkWorkflowGraph.BuildOrderType(order.OrderTypeId, order.OrderTypeId)
-            : null);
+            : IsFtth(order) ? FtthDropInstallOrderTypes.Create() : null);
+
+    private static bool IsFtth(ServiceOrder order) =>
+        string.Equals(order.OrderTypeId, FtthDropInstallOrderTypes.FtthDropInstallId, StringComparison.Ordinal);
 }

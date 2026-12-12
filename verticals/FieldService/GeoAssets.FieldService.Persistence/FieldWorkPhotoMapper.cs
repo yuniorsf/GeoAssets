@@ -11,14 +11,15 @@ internal static class FieldWorkPhotoMapper
         record.ServiceOrderId,
         record.OrganizationId,
         record.OrderOrganizationId,
-        Enum.Parse<PhotoGatingStage>(record.Stage),
+        record.Stage is null ? null : Enum.Parse<PhotoGatingStage>(record.Stage),
         record.ItemCode,
         record.ContentHash,
         record.EvidenceSignature,
         record.SizeBytes,
         record.CapturedAtUtc,
         record.UploadedAtUtc,
-        record.UploadedBy);
+        record.UploadedBy,
+        record.Slot is null ? null : Enum.Parse<FtthEvidenceSlot>(record.Slot));
 
     public static FieldWorkPhotoRecord ToRecord(FieldWorkPhoto photo, ReadOnlyMemory<byte> content) => new()
     {
@@ -26,7 +27,8 @@ internal static class FieldWorkPhotoMapper
         ServiceOrderId = photo.ServiceOrderId,
         OrganizationId = photo.OrganizationId,
         OrderOrganizationId = photo.OrderOrganizationId,
-        Stage = photo.Stage.ToString(),
+        Stage = photo.Stage?.ToString(),
+        Slot = photo.Slot?.ToString(),
         ItemCode = photo.ItemCode,
         ContentHash = photo.ContentHash,
         EvidenceSignature = photo.EvidenceSignature,

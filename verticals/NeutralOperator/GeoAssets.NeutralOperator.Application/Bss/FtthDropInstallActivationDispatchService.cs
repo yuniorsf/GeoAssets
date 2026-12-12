@@ -38,8 +38,16 @@ public sealed class FtthDropInstallActivationDispatchService(
         return await DispatchActivationAsync(concreteOrder, ct).ConfigureAwait(false);
     }
 
-    private async Task<FtthDropInstallTransitionResult> DispatchActivationAsync(ServiceOrder order, CancellationToken ct)
+    /// <summary>
+    /// Notifies the spawning BSS/OSS provider that <paramref name="order"/> — already saved as
+    /// <see cref="FtthDropInstallStatus.Activated"/> — was activated; nothing when it names no provider with an adapter.
+    /// Used on its own by the FieldService transition route since XD01-653, which saves the transition itself (with the
+    /// caller's attributes, RowVersion and action log) before calling this.
+    /// </summary>
+    public async Task<FtthDropInstallTransitionResult> DispatchActivationAsync(ServiceOrder order, CancellationToken ct = default)
     {
+        ArgumentNullException.ThrowIfNull(order);
+
         var providerId = order.Attributes.GetValueOrDefault(BssOrderAttributes.ProviderIdKey);
         if (string.IsNullOrEmpty(providerId) || !adapterRegistry.TryResolve(providerId, out var adapter))
             return new FtthDropInstallTransitionResult(order, ActivationWebhookDispatched: false, ActivationWebhookFailureReason: null);

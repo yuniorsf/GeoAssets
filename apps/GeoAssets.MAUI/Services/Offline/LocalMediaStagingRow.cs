@@ -19,4 +19,7 @@ internal sealed class LocalMediaStagingRow
     public string? ItemCode { get; set; }
     public string? LastError { get; set; }
     public bool Refused { get; set; }
+
+    // XD01-653: a FTTH drop-install evidence photo's slot.
+    public string? Slot { get; set; }
 }

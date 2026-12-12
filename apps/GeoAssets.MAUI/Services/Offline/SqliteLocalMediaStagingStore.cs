@@ -24,6 +24,7 @@ internal sealed class SqliteLocalMediaStagingStore : ILocalMediaStagingStore
             ItemCode = entry.ItemCode,
             LastError = entry.LastError,
             Refused = entry.Refused,
+            Slot = entry.Slot,
         };
         await db.InsertOrReplaceAsync(row).ConfigureAwait(false);
     }
@@ -73,5 +74,5 @@ internal sealed class SqliteLocalMediaStagingStore : ILocalMediaStagingStore
 
     private static LocalMediaStagingEntry ToEntry(LocalMediaStagingRow r) => new(
         Guid.Parse(r.Id), r.ServiceOrderId, r.LocalFilePath, r.CapturedAtUtc, r.UploadAttemptCount, r.Uploaded,
-        r.Stage, r.ItemCode, r.LastError, r.Refused);
+        r.Stage, r.ItemCode, r.LastError, r.Refused, r.Slot);
 }

@@ -27,6 +27,7 @@ using GeoAssets.Shared.Interfaces;
 using GeoAssets.Shared.Navigation;
 using GeoAssets.Shared.Services;
 using GeoAssets.Shared.Services.Evidence;
+using GeoAssets.NeutralOperator.UI.Services.FieldWork;
 using GeoAssets.Shared.Services.FieldWork;
 using GeoAssets.Shared.Services.Observability;
 using GeoAssets.Shared.Services.Offline;
@@ -369,6 +370,11 @@ internal static class MauiProgram
         builder.Services.AddScoped<FieldWorkEvidenceKeyCache>();
         builder.Services.AddScoped<FieldWorkPhotoStager>();
         builder.Services.AddScoped<FieldWorkPhotoUploader>();
+
+        // XD01-653: the FTTH drop-install checklist on a real order — its steps queued as actions (replayed through the FTTH
+        // route, never the field-work one) and its evidence photos kept as slot photos.
+        builder.Services.AddFtthDropInstallTransitionClient(fieldServiceServerBaseUrl.TrimEnd('/') + "/api/field-service/isp/ftth-drop-install");
+        builder.Services.AddScoped<FtthChecklistRecorder>();
 
         // XD01-276: connectivity-aware outbox flush on reconnect, started once from App's constructor.
         builder.Services.AddSingleton<ConnectivitySyncTrigger>();

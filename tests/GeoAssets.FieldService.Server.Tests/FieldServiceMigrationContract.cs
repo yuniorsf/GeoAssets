@@ -34,6 +34,7 @@ internal static class FieldServiceMigrationContract
     public const string BaselineName = "AdoptFieldServiceTables";
     public const string OrderOrganizationInsertMigrationName = "AdmitOrderOrganizationPostingsUnderRowLevelSecurity";
     public const string FieldWorkPhotosMigrationName = "AddFieldWorkPhotos";
+    public const string FieldWorkPhotoSlotMigrationName = "AddFieldWorkPhotoSlot";
     public const string FieldServiceModelMigrationName = "RemoveFieldServiceTablesFromKernelModel";
     public const string ServerDropMigrationName = "DropFieldServiceTablesFromKernel";
     public const string OccupancyMigrationName = "RemoveOccupancyFromKernelModel";
@@ -53,7 +54,7 @@ internal static class FieldServiceMigrationContract
     public const string OrderOrganizationInsertPolicyName = "order_organization_insert_policy";
 
     /// <summary>The chain's migrations in order, by name.</summary>
-    public static readonly string[] ChainNames = [BaselineName, OrderOrganizationInsertMigrationName, FieldWorkPhotosMigrationName];
+    public static readonly string[] ChainNames = [BaselineName, OrderOrganizationInsertMigrationName, FieldWorkPhotosMigrationName, FieldWorkPhotoSlotMigrationName];
 
     /// <summary>The tables in the order the baseline's loops handle them: the last one is the one a stray copy must trip over.</summary>
     public static readonly string[] Tables = [Ledger, Catalog, Postings, Paving, Manholes];
@@ -449,6 +450,39 @@ internal static class FieldServiceMigrationContract
         (await QueryAsync(db, CountSql(FieldServiceSchema, Photos))).Should().Equal("1");
     }
 
+    /// <summary>
+    /// XD01-653: a photo holds a gating stage and item, or a FTTH slot — never both, never neither; and the slot migration's
+    /// Down refuses while a slot photo exists, then goes through once none does.
+    /// </summary>
+    public static async Task AssertFieldWorkPhotosHoldAStageOrASlotAsync(Func<Task<ServiceOrderDbContext>> newEmptyDatabase)
+    {
+        ArgumentNullException.ThrowIfNull(newEmptyDatabase);
+        await using var db = await newEmptyDatabase();
+        await MigrateKernelToTheLastMigrationHoldingTheTablesAsync(db);
+        await SeedAsync(db);
+        await using var fieldService = NewFieldService(db);
+        await fieldService.Database.MigrateAsync();
+
+        var slotPhoto = Guid.NewGuid();
+        await ExecuteAsync(db, InsertSlotPhotoSql, ("id", slotPhoto), ("stage", DBNull.Value), ("item", DBNull.Value), ("slot", "PtoAndOnt"));
+        await ExecuteAsync(db, InsertSlotPhotoSql, ("id", Guid.NewGuid()), ("stage", "Before"), ("item", "US-EL-014"), ("slot", DBNull.Value));
+        var both = async () => await ExecuteAsync(db, InsertSlotPhotoSql, ("id", Guid.NewGuid()), ("stage", "Before"), ("item", "US-EL-014"), ("slot", "PtoAndOnt"));
+        var neither = async () => await ExecuteAsync(db, InsertSlotPhotoSql, ("id", Guid.NewGuid()), ("stage", DBNull.Value), ("item", DBNull.Value), ("slot", DBNull.Value));
+        foreach (var rejected in new[] { both, neither })
+            (await rejected.Should().ThrowAsync<PostgresException>()).Which.SqlState.Should().Be(PostgresErrorCodes.CheckViolation);
+
+        var migrator = fieldService.GetService<IMigrator>();
+        var down = () => migrator.MigrateAsync(FieldWorkPhotosMigrationIdOf(fieldService));
+        (await down.Should().ThrowAsync<PostgresException>()).Which.MessageText.Should().Contain("holds FTTH evidence photos");
+
+        await ExecuteAsync(db, $"""DELETE FROM field_service.{Photos} WHERE "Id" = '{slotPhoto}'""");
+        await migrator.MigrateAsync(FieldWorkPhotosMigrationIdOf(fieldService));
+        (await fieldService.Database.GetAppliedMigrationsAsync()).Select(MigrationName).Should().NotContain(FieldWorkPhotoSlotMigrationName);
+    }
+
+    private static string FieldWorkPhotosMigrationIdOf(FieldServiceDbContext fieldService) =>
+        fieldService.Database.GetMigrations().Single(id => string.Equals(MigrationName(id), FieldWorkPhotosMigrationName, StringComparison.Ordinal));
+
     // ── The models and their snapshots ────────────────────────────────────────
 
     /// <summary>
@@ -556,6 +590,12 @@ internal static class FieldServiceMigrationContract
         """
         INSERT INTO field_service.field_work_photos ("Id", "ServiceOrderId", "OrganizationId", "OrderOrganizationId", "Stage", "ItemCode", "ContentHash", "EvidenceSignature", "SizeBytes", "Content", "CapturedAtUtc", "UploadedAtUtc", "UploadedBy")
         VALUES (@id, @order, @org, @orderOrg, 'Before', 'US-EL-014', @id::text, 'signature', 3, '\xffd8ff'::bytea, now(), now(), 'tester')
+        """;
+
+    private const string InsertSlotPhotoSql =
+        """
+        INSERT INTO field_service.field_work_photos ("Id", "ServiceOrderId", "OrganizationId", "OrderOrganizationId", "Stage", "ItemCode", "Slot", "ContentHash", "EvidenceSignature", "SizeBytes", "Content", "CapturedAtUtc", "UploadedAtUtc", "UploadedBy")
+        VALUES (@id, 'ord-1', 'c0c0c0c0-0000-4000-8000-000000000381', 'c0c0c0c0-0000-4000-8000-000000000381', @stage, @item, @slot, @id::text, 'signature', 3, '\xffd8ff'::bytea, now(), now(), 'tester')
         """;
 
     private const string InsertManholeSql =

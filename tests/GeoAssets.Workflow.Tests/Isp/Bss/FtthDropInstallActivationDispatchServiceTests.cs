@@ -86,6 +86,8 @@ public class FtthDropInstallActivationDispatchServiceTests
             [BssOrderAttributes.SubscriberIdKey] = "cli-1",
             [FtthDropInstallChecklistAttributes.OntFsanKey] = "FSAN123",
             [FtthDropInstallChecklistAttributes.OntMacAddressKey] = "AA:BB:CC:DD:EE:FF",
+            // XD01-653: Activated needs every evidence photo slot captured.
+            [ServiceOrderFtthEvidenceAttributes.CapturedSlotsKey] = """["CtoConnection","DropAnchorTag","PtoAndOnt","CustomerSignOnGlass"]""",
         },
     };
 

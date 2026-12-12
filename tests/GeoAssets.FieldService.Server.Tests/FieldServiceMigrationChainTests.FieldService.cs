@@ -54,6 +54,10 @@ public partial class FieldServiceMigrationChainTests
         FieldServiceMigrationContract.AssertRowLevelSecurityHoldsOnTheFieldWorkPhotosAsync(NewContextOnEmptyDatabaseAsync);
 
     [Fact]
+    public Task FieldWorkPhotos_HoldAStageOrASlot_AndTheSlotMigrationsDownRefusesWhileASlotPhotoExists() =>
+        FieldServiceMigrationContract.AssertFieldWorkPhotosHoldAStageOrASlotAsync(NewContextOnEmptyDatabaseAsync);
+
+    [Fact]
     public Task FieldServiceModels_OnMigratedDatabases_HaveNoPendingChanges_AndTheKernelModelHasNoFieldServiceEntities() =>
         FieldServiceMigrationContract.AssertTheKernelModelHasNoFieldServiceEntitiesAndBothModelsMatchTheirSnapshotsAsync(NewContextOnEmptyDatabaseAsync);
 

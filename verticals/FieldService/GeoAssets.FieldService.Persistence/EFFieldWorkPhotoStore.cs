@@ -23,6 +23,7 @@ public sealed class EFFieldWorkPhotoStore(FieldServiceDbContext db) : IFieldWork
                 OrderOrganizationId = e.OrderOrganizationId,
                 Stage = e.Stage,
                 ItemCode = e.ItemCode,
+                Slot = e.Slot,
                 ContentHash = e.ContentHash,
                 EvidenceSignature = e.EvidenceSignature,
                 SizeBytes = e.SizeBytes,

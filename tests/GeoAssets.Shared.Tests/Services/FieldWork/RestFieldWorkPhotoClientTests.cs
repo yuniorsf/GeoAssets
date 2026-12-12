@@ -35,7 +35,7 @@ public sealed class RestFieldWorkPhotoClientTests
         var handler = new Handler(_ => Json(HttpStatusCode.Created,
             """{"photoId":"6d1f8c2e-6b7e-4a1f-9a55-6f2b3c4d5e6f","serviceOrderId":"fw 1","duplicate":false,"rowVersion":"AQI="}"""));
 
-        var outcome = await Client(handler).UploadAsync("fw 1", "Before", "US-EL-014", [0xFF, 0xD8, 0xFF]);
+        var outcome = await Client(handler).UploadAsync("fw 1", FieldWorkPhotoTarget.ForStage("Before", "US-EL-014"), [0xFF, 0xD8, 0xFF]);
 
         handler.Last!.Method.Should().Be(HttpMethod.Post);
         handler.Last.RequestUri!.AbsoluteUri.Should().Be("http://fs.test/api/field-service/orders/fw%201/photos?stage=Before&itemCode=US-EL-014");
@@ -45,12 +45,24 @@ public sealed class RestFieldWorkPhotoClientTests
     }
 
     [Fact]
+    public async Task Upload_OfAFtthSlotPhoto_NamesItsSlotOnly()
+    {
+        var handler = new Handler(_ => Json(HttpStatusCode.Created,
+            """{"photoId":"6d1f8c2e-6b7e-4a1f-9a55-6f2b3c4d5e6f","serviceOrderId":"ftth-1","duplicate":false,"rowVersion":"AQI="}"""));
+
+        var outcome = await Client(handler).UploadAsync("ftth-1", FieldWorkPhotoTarget.ForSlot("PtoAndOnt"), [0xFF, 0xD8, 0xFF]);
+
+        handler.Last!.RequestUri!.PathAndQuery.Should().Be("/api/field-service/orders/ftth-1/photos?slot=PtoAndOnt");
+        outcome.Succeeded.Should().BeTrue();
+    }
+
+    [Fact]
     public async Task Upload_AnsweredAsADuplicate_Succeeds()
     {
         var handler = new Handler(_ => Json(HttpStatusCode.OK,
             """{"photoId":"6d1f8c2e-6b7e-4a1f-9a55-6f2b3c4d5e6f","serviceOrderId":"fw-1","duplicate":true,"rowVersion":"BQ=="}"""));
 
-        var outcome = await Client(handler).UploadAsync("fw-1", "Before", "US-EL-014", [0xFF, 0xD8, 0xFF]);
+        var outcome = await Client(handler).UploadAsync("fw-1", FieldWorkPhotoTarget.ForStage("Before", "US-EL-014"), [0xFF, 0xD8, 0xFF]);
 
         outcome.Succeeded.Should().BeTrue();
         outcome.Duplicate.Should().BeTrue();
@@ -69,7 +81,7 @@ public sealed class RestFieldWorkPhotoClientTests
     {
         var handler = new Handler(_ => Json(status, """{"title":"The photo is too large.","detail":"At most 5 MB."}"""));
 
-        var outcome = await Client(handler).UploadAsync("fw-1", "Before", "US-EL-014", [0xFF, 0xD8, 0xFF]);
+        var outcome = await Client(handler).UploadAsync("fw-1", FieldWorkPhotoTarget.ForStage("Before", "US-EL-014"), [0xFF, 0xD8, 0xFF]);
 
         outcome.Succeeded.Should().BeFalse();
         outcome.Refused.Should().Be(refused);

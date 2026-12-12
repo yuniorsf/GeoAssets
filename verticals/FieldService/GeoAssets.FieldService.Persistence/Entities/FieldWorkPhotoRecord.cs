@@ -11,8 +11,9 @@ internal sealed class FieldWorkPhotoRecord
     public string ServiceOrderId { get; set; } = string.Empty;
     public Guid OrganizationId { get; set; } = Guid.Empty;
     public Guid OrderOrganizationId { get; set; } = Guid.Empty;
-    public string Stage { get; set; } = string.Empty;
-    public string ItemCode { get; set; } = string.Empty;
+    public string? Stage { get; set; }
+    public string? ItemCode { get; set; }
+    public string? Slot { get; set; }
     public string ContentHash { get; set; } = string.Empty;
     public string EvidenceSignature { get; set; } = string.Empty;
     public long SizeBytes { get; set; }

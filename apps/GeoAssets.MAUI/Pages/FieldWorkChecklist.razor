@@ -1,23 +1,27 @@
-@page "/field-work/checklist"
+@page "/field-work/checklist/{OrderId}"
 @layout GeoAssets.Shared.Components.Layout.MainLayout
 @attribute [Authorize]
-@using GeoAssets.NeutralOperator.UI.Services.FieldWork
 @using GeoAssets.FieldService.FieldWork
 
 @* XD01-277: assembles the FTTH drop-install state machine (XD01-273), OPM budget verification
    (XD01-274), barcode/QR scanning (XD01-275), and the four mandatory evidence photos (XD01-278)
-   into one technician-facing checklist — upgrading the route stub XD01-276 left here. Every
-   mutation goes through FtthDropInstallChecklistService (GeoAssets.Shared, fully unit-tested);
-   this file is UI/device-I/O glue only. *@
+   into one technician-facing checklist. XD01-653: on a real FTTH drop-install order synced to the
+   device; each step goes through FtthChecklistRecorder (queued as an offline action, XD01-651) and
+   each photo through FieldWorkPhotoStager (kept for upload, XD01-652). This file is UI/device-I/O glue only. *@
 
 <h3>FTTH Drop Install Checklist</h3>
 
-@if (_order is null)
+@if (!_loaded)
 {
     <p>Loading…</p>
 }
+else if (_order is null)
+{
+    <p data-test="checklist-not-found">This FTTH drop-install order is not on this device. Sync, then open it from the Field work list.</p>
+}
 else
 {
+    <p><strong>@_order.Title</strong></p>
     <p><strong>Status:</strong> @_order.Status</p>
 
     @if (!string.IsNullOrEmpty(_lastExplanation))
@@ -25,24 +29,36 @@ else
         <p class="checklist-error" style="color: var(--danger, #d20f39);">@_lastExplanation</p>
     }
 
+    @if (_repairRequested)
+    {
+        <p class="alert alert-warning small" role="alert" data-test="repair-requested">
+            Upstream CTO repair needed — the failed reading is recorded on this order; escalate to dispatch.
+        </p>
+    }
+
+    @if (!string.IsNullOrEmpty(_syncNote))
+    {
+        <p class="small text-secondary" data-test="sync-note">@_syncNote</p>
+    }
+
     @switch (_order.Status)
     {
         case FtthDropInstallStatus.CrmSale:
-            <button @onclick="RecordCtoArrivalAsync">Confirm CTO Arrival</button>
+            <button disabled="@_busy" @onclick="RecordCtoArrivalAsync">Confirm CTO Arrival</button>
             break;
 
         case FtthDropInstallStatus.CtoPortTest:
             <label>CTO OPM reading (dBm): <input type="number" step="0.1" @bind="_ctoReadingDbm" /></label>
-            <button @onclick="RecordCtoReadingAsync">Record CTO Reading</button>
+            <button disabled="@_busy" @onclick="RecordCtoReadingAsync">Record CTO Reading</button>
             break;
 
         case FtthDropInstallStatus.DropLaunch:
-            <button @onclick="ScanYellowTagAsync">Scan Yellow Tag</button>
+            <button disabled="@_busy" @onclick="ScanYellowTagAsync">Scan Yellow Tag</button>
             break;
 
         case FtthDropInstallStatus.TagAffixed:
             <label>PTO OPM reading (dBm): <input type="number" step="0.1" @bind="_ptoReadingDbm" /></label>
-            <button @onclick="RecordPtoReadingAsync">Record PTO Reading &amp; Verify Budget</button>
+            <button disabled="@_busy" @onclick="RecordPtoReadingAsync">Record PTO Reading &amp; Verify Budget</button>
             break;
 
         case FtthDropInstallStatus.PtoPower:
@@ -50,7 +66,7 @@ else
             <button @onclick="ScanOntMacAsync">Scan ONT MAC @(_scannedMac is null ? "" : "✓")</button>
             @if (_scannedFsan is not null && _scannedMac is not null)
             {
-                <button @onclick="RecordOntScanAsync">Confirm ONT Scan</button>
+                <button disabled="@_busy" @onclick="RecordOntScanAsync">Confirm ONT Scan</button>
             }
             break;
 
@@ -58,15 +74,15 @@ else
             @foreach (var slot in FtthEvidenceCompletenessChecker.RequiredSlots)
             {
                 var captured = _capturedSlots.Contains(slot);
-                <button disabled="@captured" @onclick="() => CaptureEvidenceAsync(slot)">
+                <button disabled="@(captured || _busy)" @onclick="() => CaptureEvidenceAsync(slot)">
                     @slot @(captured ? "✓" : "")
                 </button>
             }
-            <button @onclick="TryCompleteAsync">Complete Checklist</button>
+            <button disabled="@_busy" @onclick="TryCompleteAsync">Complete Checklist</button>
             break;
 
         case FtthDropInstallStatus.Activated:
-            <p>Drop activated — queued for sync.</p>
+            <p>Drop activated.</p>
             break;
     }
 }

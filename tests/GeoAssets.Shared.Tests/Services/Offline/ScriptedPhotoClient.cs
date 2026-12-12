@@ -11,7 +11,7 @@ internal sealed class ScriptedPhotoClient(List<string>? log = null) : IFieldWork
 {
     private byte _rowVersion = 200;
 
-    internal sealed record Upload(string OrderId, string Stage, string ItemCode, byte[] Content);
+    internal sealed record Upload(string OrderId, string? Stage, string? ItemCode, byte[] Content, string? Slot = null);
 
     internal List<Upload> Uploads { get; } = [];
 
@@ -26,13 +26,13 @@ internal sealed class ScriptedPhotoClient(List<string>? log = null) : IFieldWork
     public Exception? Failure { get; set; }
 
     public Task<FieldWorkPhotoUploadOutcome> UploadAsync(
-        string serviceOrderId, string stage, string itemCode, byte[] content, CancellationToken ct = default)
+        string serviceOrderId, FieldWorkPhotoTarget target, byte[] content, CancellationToken ct = default)
     {
         if (Failure is not null) throw Failure;
 
-        var upload = new Upload(serviceOrderId, stage, itemCode, content);
+        var upload = new Upload(serviceOrderId, target.Stage, target.ItemCode, content, target.Slot);
         Uploads.Add(upload);
-        Log.Add($"photo {serviceOrderId} {stage}");
+        Log.Add($"photo {serviceOrderId} {target.Stage ?? target.Slot}");
         return Task.FromResult(Answer?.Invoke(upload) ?? FieldWorkPhotoUploadOutcome.Stored([++_rowVersion], duplicate: false));
     }
 
