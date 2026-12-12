@@ -14,86 +14,90 @@
    guarded endpoint by the next sync (FieldWorkActionReplayer), with the GPS point taken at the time; the page asks for
    that sync at once and shows whether it was sent, refused or is waiting for the network. *@
 
-<h3>Field Work</h3>
+@* XD01-663: one block for the whole page — MainLayout's .route-content is a flex row, which laid each top-level
+   element beside the next on a wide screen (the action button a full-height column at the right edge). *@
+<div class="page-main">
+    <h3>Field Work</h3>
 
-@if (_order is null)
-{
-    <p>No active field-work order found on this device.</p>
-}
-else
-{
-    <p><strong>Order:</strong> @_order.Title (@_order.Id)</p>
-    @if (_otherOwner is { } otherOwner)
+    @if (_order is null)
     {
-        @* XD01-328: an order of another organization this technician is entitled to work on. *@
-        <p><strong>Organization:</strong> @otherOwner (another organization's order)</p>
+        <p>No active field-work order found on this device.</p>
     }
-    <p><strong>Status:</strong> @_order.Status</p>
-
-    @if (!string.IsNullOrEmpty(_syncNote))
+    else
     {
-        <p class="small text-secondary" data-test="sync-note">@_syncNote</p>
+        <p><strong>Order:</strong> @_order.Title (@_order.Id)</p>
+        @if (_otherOwner is { } otherOwner)
+        {
+            @* XD01-328: an order of another organization this technician is entitled to work on. *@
+            <p><strong>Organization:</strong> @otherOwner (another organization's order)</p>
+        }
+        <p><strong>Status:</strong> @_order.Status</p>
+
+        @if (!string.IsNullOrEmpty(_syncNote))
+        {
+            <p class="small text-secondary" data-test="sync-note">@_syncNote</p>
+        }
+        @if (!string.IsNullOrEmpty(_lastExplanation))
+        {
+            <p class="field-work-error" style="color: var(--danger, #d20f39);">@_lastExplanation</p>
+        }
+
+        @switch (_order.Status)
+        {
+            case FieldWorkStatus.Dispatched:
+                <button class="btn btn-primary me-2 mb-2" disabled="@_busy" @onclick="AcceptAndDepartAsync">Accept &amp; Depart</button>
+                break;
+
+            case FieldWorkStatus.EnRoute:
+                <button class="btn btn-primary me-2 mb-2" disabled="@_busy" @onclick="ConfirmArrivalAsync">Confirm Arrival</button>
+                break;
+
+            case FieldWorkStatus.OnSite:
+                @* XD01-295 finding: no host currently registers a field-work OrderType that carries
+                   SafetyChecklistSchemas' electrical-APR schema (ValidatingServiceOrderRepository's
+                   per-write validation makes that impossible to use safely until a follow-up ticket
+                   resolves it — see Program.cs's own note). The checklist form this AC asks for is
+                   still here, submitting through the same generic attribute-merge path
+                   AttemptAsync/IFieldWorkTransitionClient already support for whichever OrderType a
+                   future ticket does register with a schema — it just isn't gated by anything today. *@
+                <h4>Safety Checklist (Electrical APR — NR-10 / NR-35)</h4>
+                <label><input type="checkbox" @bind="_circuitDeenergized" /> Circuit de-energized</label><br />
+                <label><input type="checkbox" @bind="_lockoutTagoutApplied" /> Lockout/tagout applied</label><br />
+                <label><input type="checkbox" @bind="_voltageAbsenceVerified" /> Voltage absence verified</label><br />
+                <label><input type="checkbox" @bind="_groundingApplied" /> Grounding applied</label><br />
+                <label><input type="checkbox" @bind="_ppeInspected" /> PPE inspected</label><br />
+                <label><input type="checkbox" @bind="_workAreaIsolated" /> Work area isolated</label><br />
+                <label><input type="checkbox" @bind="_fallProtectionAnchored" /> Fall protection anchored</label><br />
+                <label><input type="checkbox" @bind="_riskAnalysisSignedByCrew" /> Risk analysis signed by crew</label><br />
+                <label><input type="checkbox" @bind="_nr35PoleStructuralIntegrity" /> Pole structural integrity confirmed (NR-35)</label><br />
+                <label><input type="checkbox" @bind="_nr35WeatherConditionsAcceptable" /> Weather conditions acceptable (NR-35)</label><br />
+                <button class="btn btn-primary me-2 mb-2" disabled="@_busy" @onclick="StartWorkAsync">Start Work (no checklist required for this order type)</button>
+                <button class="btn btn-primary me-2 mb-2" disabled="@(_busy || !IsElectricalChecklistComplete())" @onclick="SubmitChecklistAndStartWorkAsync">Submit Checklist &amp; Start Work</button>
+                break;
+
+            case FieldWorkStatus.InProgress:
+                <button class="btn btn-outline-secondary me-2 mb-2" disabled="@_busy" @onclick="SuspendAsync">Suspend</button>
+                <button class="btn btn-primary me-2 mb-2" disabled="@_busy" @onclick="CompleteAsync">Complete</button>
+                <h4>Measurements</h4>
+                @foreach (var measurement in FieldWorkMeasurements.Read(_order.Attributes))
+                {
+                    <div class="small">@measurement.Key: @measurement.Value @measurement.Unit</div>
+                }
+                <div class="d-flex flex-wrap gap-2 mt-2">
+                    <input class="form-control form-control-sm" style="max-width: 12rem" placeholder="Measurement" @bind="_measurementKey" />
+                    <input class="form-control form-control-sm" style="max-width: 8rem" type="number" step="any" @bind="_measurementValue" />
+                    <input class="form-control form-control-sm" style="max-width: 6rem" placeholder="Unit" @bind="_measurementUnit" />
+                    <button class="btn btn-sm btn-outline-primary" disabled="@_busy" @onclick="RecordMeasurementAsync">Record measurement</button>
+                </div>
+                break;
+
+            case FieldWorkStatus.Suspended:
+                <button class="btn btn-primary me-2 mb-2" disabled="@_busy" @onclick="ResumeAsync">Resume</button>
+                break;
+
+            case FieldWorkStatus.Completed:
+                <p>Work complete — awaiting supervisor sign-off.</p>
+                break;
+        }
     }
-    @if (!string.IsNullOrEmpty(_lastExplanation))
-    {
-        <p class="field-work-error" style="color: var(--danger, #d20f39);">@_lastExplanation</p>
-    }
-
-    @switch (_order.Status)
-    {
-        case FieldWorkStatus.Dispatched:
-            <button disabled="@_busy" @onclick="AcceptAndDepartAsync">Accept &amp; Depart</button>
-            break;
-
-        case FieldWorkStatus.EnRoute:
-            <button disabled="@_busy" @onclick="ConfirmArrivalAsync">Confirm Arrival</button>
-            break;
-
-        case FieldWorkStatus.OnSite:
-            @* XD01-295 finding: no host currently registers a field-work OrderType that carries
-               SafetyChecklistSchemas' electrical-APR schema (ValidatingServiceOrderRepository's
-               per-write validation makes that impossible to use safely until a follow-up ticket
-               resolves it — see Program.cs's own note). The checklist form this AC asks for is
-               still here, submitting through the same generic attribute-merge path
-               AttemptAsync/IFieldWorkTransitionClient already support for whichever OrderType a
-               future ticket does register with a schema — it just isn't gated by anything today. *@
-            <h4>Safety Checklist (Electrical APR — NR-10 / NR-35)</h4>
-            <label><input type="checkbox" @bind="_circuitDeenergized" /> Circuit de-energized</label><br />
-            <label><input type="checkbox" @bind="_lockoutTagoutApplied" /> Lockout/tagout applied</label><br />
-            <label><input type="checkbox" @bind="_voltageAbsenceVerified" /> Voltage absence verified</label><br />
-            <label><input type="checkbox" @bind="_groundingApplied" /> Grounding applied</label><br />
-            <label><input type="checkbox" @bind="_ppeInspected" /> PPE inspected</label><br />
-            <label><input type="checkbox" @bind="_workAreaIsolated" /> Work area isolated</label><br />
-            <label><input type="checkbox" @bind="_fallProtectionAnchored" /> Fall protection anchored</label><br />
-            <label><input type="checkbox" @bind="_riskAnalysisSignedByCrew" /> Risk analysis signed by crew</label><br />
-            <label><input type="checkbox" @bind="_nr35PoleStructuralIntegrity" /> Pole structural integrity confirmed (NR-35)</label><br />
-            <label><input type="checkbox" @bind="_nr35WeatherConditionsAcceptable" /> Weather conditions acceptable (NR-35)</label><br />
-            <button disabled="@_busy" @onclick="StartWorkAsync">Start Work (no checklist required for this order type)</button>
-            <button disabled="@(_busy || !IsElectricalChecklistComplete())" @onclick="SubmitChecklistAndStartWorkAsync">Submit Checklist &amp; Start Work</button>
-            break;
-
-        case FieldWorkStatus.InProgress:
-            <button disabled="@_busy" @onclick="SuspendAsync">Suspend</button>
-            <button disabled="@_busy" @onclick="CompleteAsync">Complete</button>
-            <h4>Measurements</h4>
-            @foreach (var measurement in FieldWorkMeasurements.Read(_order.Attributes))
-            {
-                <div class="small">@measurement.Key: @measurement.Value @measurement.Unit</div>
-            }
-            <div class="d-flex flex-wrap gap-2 mt-2">
-                <input class="form-control form-control-sm" style="max-width: 12rem" placeholder="Measurement" @bind="_measurementKey" />
-                <input class="form-control form-control-sm" style="max-width: 8rem" type="number" step="any" @bind="_measurementValue" />
-                <input class="form-control form-control-sm" style="max-width: 6rem" placeholder="Unit" @bind="_measurementUnit" />
-                <button class="btn btn-sm btn-outline-primary" disabled="@_busy" @onclick="RecordMeasurementAsync">Record measurement</button>
-            </div>
-            break;
-
-        case FieldWorkStatus.Suspended:
-            <button disabled="@_busy" @onclick="ResumeAsync">Resume</button>
-            break;
-
-        case FieldWorkStatus.Completed:
-            <p>Work complete — awaiting supervisor sign-off.</p>
-            break;
-    }
-}
+</div>

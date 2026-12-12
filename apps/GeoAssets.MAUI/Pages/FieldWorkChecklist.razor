@@ -9,80 +9,84 @@
    device; each step goes through FtthChecklistRecorder (queued as an offline action, XD01-651) and
    each photo through FieldWorkPhotoStager (kept for upload, XD01-652). This file is UI/device-I/O glue only. *@
 
-<h3>FTTH Drop Install Checklist</h3>
+@* XD01-663: one block for the whole page — MainLayout's .route-content is a flex row, which laid each top-level
+   element beside the next on a wide screen (the action button a full-height column at the right edge). *@
+<div class="page-main">
+    <h3>FTTH Drop Install Checklist</h3>
 
-@if (!_loaded)
-{
-    <p>Loading…</p>
-}
-else if (_order is null)
-{
-    <p data-test="checklist-not-found">This FTTH drop-install order is not on this device. Sync, then open it from the Field work list.</p>
-}
-else
-{
-    <p><strong>@_order.Title</strong></p>
-    <p><strong>Status:</strong> @_order.Status</p>
-
-    @if (!string.IsNullOrEmpty(_lastExplanation))
+    @if (!_loaded)
     {
-        <p class="checklist-error" style="color: var(--danger, #d20f39);">@_lastExplanation</p>
+        <p>Loading…</p>
     }
-
-    @if (_repairRequested)
+    else if (_order is null)
     {
-        <p class="alert alert-warning small" role="alert" data-test="repair-requested">
-            Upstream CTO repair needed — the failed reading is recorded on this order, and a CTO repair order is raised for dispatch when it syncs.
-        </p>
+        <p data-test="checklist-not-found">This FTTH drop-install order is not on this device. Sync, then open it from the Field work list.</p>
     }
-
-    @if (!string.IsNullOrEmpty(_syncNote))
+    else
     {
-        <p class="small text-secondary" data-test="sync-note">@_syncNote</p>
+        <p><strong>@_order.Title</strong></p>
+        <p><strong>Status:</strong> @_order.Status</p>
+
+        @if (!string.IsNullOrEmpty(_lastExplanation))
+        {
+            <p class="checklist-error" style="color: var(--danger, #d20f39);">@_lastExplanation</p>
+        }
+
+        @if (_repairRequested)
+        {
+            <p class="alert alert-warning small" role="alert" data-test="repair-requested">
+                Upstream CTO repair needed — the failed reading is recorded on this order, and a CTO repair order is raised for dispatch when it syncs.
+            </p>
+        }
+
+        @if (!string.IsNullOrEmpty(_syncNote))
+        {
+            <p class="small text-secondary" data-test="sync-note">@_syncNote</p>
+        }
+
+        @switch (_order.Status)
+        {
+            case FtthDropInstallStatus.CrmSale:
+                <button class="btn btn-primary me-2 mb-2" disabled="@_busy" @onclick="RecordCtoArrivalAsync">Confirm CTO Arrival</button>
+                break;
+
+            case FtthDropInstallStatus.CtoPortTest:
+                <label>CTO OPM reading (dBm): <input type="number" step="0.1" @bind="_ctoReadingDbm" /></label>
+                <button class="btn btn-primary me-2 mb-2" disabled="@_busy" @onclick="RecordCtoReadingAsync">Record CTO Reading</button>
+                break;
+
+            case FtthDropInstallStatus.DropLaunch:
+                <button class="btn btn-primary me-2 mb-2" disabled="@_busy" @onclick="ScanYellowTagAsync">Scan Yellow Tag</button>
+                break;
+
+            case FtthDropInstallStatus.TagAffixed:
+                <label>PTO OPM reading (dBm): <input type="number" step="0.1" @bind="_ptoReadingDbm" /></label>
+                <button class="btn btn-primary me-2 mb-2" disabled="@_busy" @onclick="RecordPtoReadingAsync">Record PTO Reading &amp; Verify Budget</button>
+                break;
+
+            case FtthDropInstallStatus.PtoPower:
+                <button class="btn btn-primary me-2 mb-2" @onclick="ScanOntFsanAsync">Scan ONT FSAN @(_scannedFsan is null ? "" : "✓")</button>
+                <button class="btn btn-primary me-2 mb-2" @onclick="ScanOntMacAsync">Scan ONT MAC @(_scannedMac is null ? "" : "✓")</button>
+                @if (_scannedFsan is not null && _scannedMac is not null)
+                {
+                    <button class="btn btn-primary me-2 mb-2" disabled="@_busy" @onclick="RecordOntScanAsync">Confirm ONT Scan</button>
+                }
+                break;
+
+            case FtthDropInstallStatus.OntProvisioned:
+                @foreach (var slot in FtthEvidenceCompletenessChecker.RequiredSlots)
+                {
+                    var captured = _capturedSlots.Contains(slot);
+                    <button class="btn btn-primary me-2 mb-2" disabled="@(captured || _busy)" @onclick="() => CaptureEvidenceAsync(slot)">
+                        @slot @(captured ? "✓" : "")
+                    </button>
+                }
+                <button class="btn btn-primary me-2 mb-2" disabled="@_busy" @onclick="TryCompleteAsync">Complete Checklist</button>
+                break;
+
+            case FtthDropInstallStatus.Activated:
+                <p>Drop activated.</p>
+                break;
+        }
     }
-
-    @switch (_order.Status)
-    {
-        case FtthDropInstallStatus.CrmSale:
-            <button disabled="@_busy" @onclick="RecordCtoArrivalAsync">Confirm CTO Arrival</button>
-            break;
-
-        case FtthDropInstallStatus.CtoPortTest:
-            <label>CTO OPM reading (dBm): <input type="number" step="0.1" @bind="_ctoReadingDbm" /></label>
-            <button disabled="@_busy" @onclick="RecordCtoReadingAsync">Record CTO Reading</button>
-            break;
-
-        case FtthDropInstallStatus.DropLaunch:
-            <button disabled="@_busy" @onclick="ScanYellowTagAsync">Scan Yellow Tag</button>
-            break;
-
-        case FtthDropInstallStatus.TagAffixed:
-            <label>PTO OPM reading (dBm): <input type="number" step="0.1" @bind="_ptoReadingDbm" /></label>
-            <button disabled="@_busy" @onclick="RecordPtoReadingAsync">Record PTO Reading &amp; Verify Budget</button>
-            break;
-
-        case FtthDropInstallStatus.PtoPower:
-            <button @onclick="ScanOntFsanAsync">Scan ONT FSAN @(_scannedFsan is null ? "" : "✓")</button>
-            <button @onclick="ScanOntMacAsync">Scan ONT MAC @(_scannedMac is null ? "" : "✓")</button>
-            @if (_scannedFsan is not null && _scannedMac is not null)
-            {
-                <button disabled="@_busy" @onclick="RecordOntScanAsync">Confirm ONT Scan</button>
-            }
-            break;
-
-        case FtthDropInstallStatus.OntProvisioned:
-            @foreach (var slot in FtthEvidenceCompletenessChecker.RequiredSlots)
-            {
-                var captured = _capturedSlots.Contains(slot);
-                <button disabled="@(captured || _busy)" @onclick="() => CaptureEvidenceAsync(slot)">
-                    @slot @(captured ? "✓" : "")
-                </button>
-            }
-            <button disabled="@_busy" @onclick="TryCompleteAsync">Complete Checklist</button>
-            break;
-
-        case FtthDropInstallStatus.Activated:
-            <p>Drop activated.</p>
-            break;
-    }
-}
+</div>
