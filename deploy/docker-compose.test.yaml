@@ -298,6 +298,7 @@ services:
       ServiceAuth__ClientId: a6000000-0000-4000-8000-000000000526
       ServiceAuth__ClientSecret: geoassets-service-caller-secret
       ServiceAuth__Scope: api://11111111-0000-4000-8000-000000000526/.default
+      ServiceAuth__InstanceDiscovery: "false"   # XD01-657: the test IdP is not a Microsoft host
       Workflow__Outbox__Transport: Kafka
       WorkflowKafka__BootstrapServers: redpanda:9092
       WorkflowKafka__TopicName: geoassets.workflow
@@ -337,6 +338,10 @@ services:
       Observability__Otlp__Endpoint: http://otel-lgtm:4317
       Observability__Otlp__Protocol: Grpc
       ConnectionStrings__FieldService: Host=postgres;Port=5432;Database=geoassets_field_service;Username=postgres;Password=geoassets-test
+      # XD01-656: one SLA row, so the SAP PM webhook can spawn the field-work orders scripts/maui-device-e2e.sh seeds.
+      Sla__Matrix__0__ServiceCategory: E2E
+      Sla__Matrix__0__TerritorialSetting: Urban
+      Sla__Matrix__0__MaxDuration: "2.00:00:00"
       GeoCoreServer__BaseUrl: http://server:8080/api/geoassets
       OrganizationGrantSync__CoreApiBaseUrl: http://server:8080/api/identity
       AzureAdCiam__Instance: https://idp:8443/
@@ -349,6 +354,7 @@ services:
       ServiceAuth__ClientId: a6000000-0000-4000-8000-000000000526
       ServiceAuth__ClientSecret: geoassets-service-caller-secret
       ServiceAuth__Scope: api://11111111-0000-4000-8000-000000000526/.default
+      ServiceAuth__InstanceDiscovery: "false"   # XD01-657: the test IdP is not a Microsoft host
     depends_on:
       seed:
         condition: service_completed_successfully

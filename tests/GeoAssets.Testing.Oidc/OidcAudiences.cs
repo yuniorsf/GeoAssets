@@ -14,6 +14,9 @@ public static class OidcAudiences
     /// <summary>The Web SPA's client id — the <c>azp</c> of a delegated token.</summary>
     public const string WebClient = "55555555-0000-4000-8000-000000000526";
 
+    /// <summary>The MAUI app's public native client (XD01-656), redirect <c>msauth.com.geoassets.app://auth</c>.</summary>
+    public const string MauiClient = "66666666-0000-4000-8000-000000000656";
+
     /// <summary><c>api://{clientId}</c>, the App ID URI form of an audience (v1.0 tokens).</summary>
     public static string AppIdAudience(string clientId) => "api://" + clientId;
 }

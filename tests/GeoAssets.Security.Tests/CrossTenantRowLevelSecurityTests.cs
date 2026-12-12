@@ -1334,8 +1334,8 @@ public sealed class CrossTenantRowLevelSecurityTests : IClassFixture<SharedDatab
         }
 
         tables.Should().BeEquivalentTo(
-            ["ContractorUsLedgerEntries", "UsCatalogItems", "field_contractor_us_postings", "field_icerp_paving_measurements", "field_manhole_audits"],
-            "the vertical's five tables are all tenant-scoped");
+            ["ContractorUsLedgerEntries", "UsCatalogItems", "field_contractor_us_postings", "field_icerp_paving_measurements", "field_manhole_audits", "field_work_photos"],
+            "the vertical's six tables are all tenant-scoped (field_work_photos since XD01-652)");
 
         await using var connection = await SecurityTestContainerFixture.OpenOwnerConnectionAsync();
 

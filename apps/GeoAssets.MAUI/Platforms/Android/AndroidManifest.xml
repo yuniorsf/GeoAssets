@@ -17,5 +17,12 @@
   <!-- ConnectivitySyncTrigger reads Connectivity.Current when the app starts; MAUI refuses that without this
        permission (PermissionException, so the app crashed at launch before XD01-621). -->
   <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+  <!-- Android 11+ shows an app only the apps its manifest asks to see: MediaPicker.CapturePhotoAsync (photos, evidence
+       slots, barcode scans) finds no camera app without this, and every capture failed (XD01-660). -->
+  <queries>
+    <intent>
+      <action android:name="android.media.action.IMAGE_CAPTURE" />
+    </intent>
+  </queries>
   <application android:networkSecurityConfig="@xml/network_security_config" />
 </manifest>

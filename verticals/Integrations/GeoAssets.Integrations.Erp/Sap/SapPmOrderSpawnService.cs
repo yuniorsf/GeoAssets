@@ -9,13 +9,14 @@ namespace GeoAssets.Integrations.Erp.Sap;
 /// Spawns a <see cref="ServiceOrder"/> from an inbound SAP PM work-order notification (XD01-231),
 /// deduplicated on <see cref="SapPmOrderSpawnSpec.NotificationId"/> via <see cref="IIdempotentInbox"/>
 /// (this ticket's AC2 "idempotency-token deduplication on webhook retry"), resolving
-/// <see cref="SapPmOrderSpawnSpec.FunctionalLocation"/> to a <c>geo_entity</c> through
-/// <see cref="IGeoCoreClient"/>, and attaching the statutory SLA deadline via
+/// <see cref="SapPmOrderSpawnSpec.FunctionalLocation"/> to a <c>geo_entity</c> as the order's organization sees it,
+/// through <see cref="IOrganizationScopedGeoCoreClient"/> (XD01-658: the host reads the kernel as its ServiceCaller,
+/// which the kernel's unscoped feature read refuses), and attaching the statutory SLA deadline via
 /// <see cref="SlaGuardEngine"/> before persisting.
 /// </summary>
 public sealed class SapPmOrderSpawnService(
     IServiceOrderWriter serviceOrders,
-    IGeoCoreClient geoCore,
+    IOrganizationScopedGeoCoreClient geoCore,
     IIdempotentInbox idempotentInbox,
     SlaGuardEngine slaGuard,
     TimeProvider timeProvider)
@@ -43,7 +44,7 @@ public sealed class SapPmOrderSpawnService(
         // storage-agnostic IServiceOrderWriter/IIdempotentInbox pair (this service deliberately
         // has no direct EF dependency, unlike InspectionCommitService) can't share one atomic
         // transaction the way a single EF-backed consumer could.
-        var feature = await geoCore.GetFeatureByIdAsync(spec.FunctionalLocation, ct).ConfigureAwait(false)
+        var feature = await geoCore.GetFeatureAsync(organizationId, spec.FunctionalLocation, ct).ConfigureAwait(false)
             ?? throw new SapPmFunctionalLocationNotFoundException(spec.FunctionalLocation);
 
         var order = new ServiceOrder

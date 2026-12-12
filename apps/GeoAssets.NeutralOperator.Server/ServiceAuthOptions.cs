@@ -26,4 +26,10 @@ internal sealed record ServiceAuthOptions
 
     /// <summary>The kernel API's scope, e.g. <c>"api://geoassets-server/.default"</c>.</summary>
     public string Scope { get; init; } = string.Empty;
+
+    /// <summary>
+    /// MSAL's instance discovery (default on). Off only for an authority that is not Microsoft's — the E2E stack's test
+    /// identity provider (XD01-657), which <c>login.microsoftonline.com</c>'s discovery answers <c>invalid_instance</c>.
+    /// </summary>
+    public bool InstanceDiscovery { get; init; } = true;
 }

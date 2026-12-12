@@ -39,7 +39,8 @@ internal static class ServiceOrderMapper
 
     public static ServiceOrderRecord ToRecord(ServiceOrder order)
     {
-        var featureIds = order.Features.Select(f => f.Id).ToArray();
+        // XD01-661: an order built with ids only (FeatureIds, the reference form) keeps them — the update path's rule.
+        var featureIds = order.Features.Count > 0 ? order.Features.Select(f => f.Id).ToArray() : order.FeatureIds;
 
         return new ServiceOrderRecord
         {
