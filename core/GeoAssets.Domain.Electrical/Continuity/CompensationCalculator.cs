@@ -1,3 +1,5 @@
+using System.Globalization;
+
 namespace GeoAssets.Domain.Electrical.Continuity;
 
 /// <summary>
@@ -31,6 +33,27 @@ public static class CompensationCalculator
     private static decimal AmountFor(IndicatorComplianceStatus status, decimal coefficient, decimal referenceValue)
     {
         if (!status.Exceeded || double.IsPositiveInfinity(status.ExcessRatio)) return status.Exceeded ? coefficient * referenceValue : 0m;
-        return coefficient * (decimal)status.ExcessRatio * referenceValue;
+        return coefficient * ExcessRatioToDecimal(status.ExcessRatio) * referenceValue;
+    }
+
+    /// <summary>The significant digits an excess ratio keeps before it multiplies money (XD01-595).</summary>
+    public const int ExcessRatioSignificantDigits = 15;
+
+    /// <summary>
+    /// XD01-595: the excess ratio as the <see cref="decimal"/> the compensation multiplies, rounded to
+    /// <see cref="ExcessRatioSignificantDigits"/> significant digits through its round-trip text (<c>"G15"</c>, which every
+    /// runtime formats the same), never through a <c>(decimal)double</c> cast: .NET 10's cast rounds to 15 significant digits
+    /// (<c>0.2</c>), .NET 11's keeps the binary value (<c>0.2000000000000000111022302463</c>), and a money amount must not
+    /// change with the runtime. 15 digits is what .NET 10's cast gives, so no amount computed today changes. A ratio too large
+    /// for a <see cref="decimal"/> throws <see cref="OverflowException"/>, as the cast did.
+    /// </summary>
+    public static decimal ExcessRatioToDecimal(double excessRatio)
+    {
+        if (!double.IsFinite(excessRatio))
+            throw new ArgumentOutOfRangeException(nameof(excessRatio), excessRatio, "An excess ratio must be finite to multiply money.");
+
+        return decimal.Parse(
+            excessRatio.ToString("G" + ExcessRatioSignificantDigits.ToString(CultureInfo.InvariantCulture), CultureInfo.InvariantCulture),
+            NumberStyles.Float, CultureInfo.InvariantCulture);
     }
 }
