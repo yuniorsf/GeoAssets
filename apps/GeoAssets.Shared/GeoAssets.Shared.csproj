@@ -51,4 +51,8 @@
     </ItemGroup>
   </Target>
 
+  <!-- XD01-647: the translation files, also embedded for a device host without an HTTP origin (EmbeddedJsonStringLocalizer). -->
+  <ItemGroup>
+    <EmbeddedResource Include="wwwroot\i18n\*.json" LogicalName="GeoAssets.Shared.i18n.%(Filename).json" />
+  </ItemGroup>
 </Project>
