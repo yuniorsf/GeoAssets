@@ -40,7 +40,8 @@ namespace GeoAssets.FieldService.Server.Tests;
 /// The FTTH drop-install transition route over a real (SQLite) order store — its XD01-280 behaviour (graph, OPM guard,
 /// activation webhook, own organization or 404) and XD01-653's offline contract: attributes merged before the guards,
 /// the caller's RowVersion, the idempotency key, attribute-only actions, the action log, a contractor's grant, and
-/// Activated refused until all four evidence slots are uploaded through the photo route.
+/// Activated refused until all four evidence slots are uploaded through the photo route. XD01-654: a failed-budget action
+/// asking for an upstream CTO repair spawns its repair order once.
 /// </summary>
 public sealed class FtthDropInstallTransitionApiTests : IAsyncLifetime, IDisposable
 {
@@ -115,6 +116,7 @@ public sealed class FtthDropInstallTransitionApiTests : IAsyncLifetime, IDisposa
         {
             FieldWorkOrderTypes.RegisterAll(registry);
             FtthDropInstallOrderTypes.RegisterAll(registry);
+            CtoRepairOrderTypes.RegisterAll(registry);
         });
         services.AddDbContext<ServiceOrderDbContext>(options => options
             .UseSqlite(_connection)
@@ -223,7 +225,7 @@ public sealed class FtthDropInstallTransitionApiTests : IAsyncLifetime, IDisposa
 
     private sealed record Request(string NewStatus, byte[]? RowVersion = null, Dictionary<string, string>? Attributes = null, string? IdempotencyKey = null);
 
-    private sealed record Answer(string OrderId, string Status, bool ActivationWebhookDispatched, byte[] RowVersion, bool Duplicate);
+    private sealed record Answer(string OrderId, string Status, bool ActivationWebhookDispatched, byte[] RowVersion, bool Duplicate, string? UpstreamCtoRepairOrderId);
 
     private static Task<HttpResponseMessage> TransitionAsync(HttpClient client, string id, Request request) =>
         client.PostAsJsonAsync(new Uri($"{Prefix}/{id}/transition", UriKind.Relative), request);
@@ -409,6 +411,92 @@ public sealed class FtthDropInstallTransitionApiTests : IAsyncLifetime, IDisposa
         (await UploadAsync(client, "ftth-1", "slot=Sideways", 3)).StatusCode.Should().Be(HttpStatusCode.BadRequest);
         (await UploadAsync(client, "ftth-1", "slot=PtoAndOnt&stage=Before", 4)).StatusCode.Should().Be(HttpStatusCode.BadRequest);
         (await UploadAsync(client, "ftth-1", "slot=ptoandont", 5)).StatusCode.Should().Be(HttpStatusCode.Created);
+    }
+
+    // ── XD01-654: the upstream CTO repair order ──────────────────────────────
+
+    private static Dictionary<string, string> AtTheCto(string ctoReading) => new(StringComparer.Ordinal)
+    {
+        [FtthDropInstallChecklistAttributes.CtoFeatureIdKey] = "cto-7",
+        [FtthDropInstallChecklistAttributes.CtoReadingDbmKey] = ctoReading,
+    };
+
+    private static Dictionary<string, string> FailedReading(string ptoReading) => new(StringComparer.Ordinal)
+    {
+        [FtthDropInstallChecklistAttributes.PtoReadingDbmKey] = ptoReading,
+        [FtthDropInstallTransitioner.OpmReadingPassedAttributeKey] = "false",
+        [FtthDropInstallChecklistAttributes.UpstreamCtoRepairRequestedKey] = "true",
+    };
+
+    [Fact]
+    public async Task AFailedBudgetAction_SpawnsExactlyOneRepairOrder_ReplayedOrRepeated()
+    {
+        await SeedAsync("ftth-1", FtthDropInstallStatus.TagAffixed, AtTheCto("-23.5"));
+        using var client = Client(Isp);
+        var failed = new Request(FtthDropInstallStatus.TagAffixed, (await ReadAsync("ftth-1")).RowVersion, FailedReading("-24"), "action-1");
+
+        var first = (await (await TransitionAsync(client, "ftth-1", failed)).Content.ReadFromJsonAsync<Answer>())!;
+        var replayed = (await (await TransitionAsync(client, "ftth-1", failed)).Content.ReadFromJsonAsync<Answer>())!;
+        var repeated = await TransitionAsync(client, "ftth-1",
+            new Request(FtthDropInstallStatus.TagAffixed, first.RowVersion, FailedReading("-24.5"), "action-2"));
+
+        var repairId = first.UpstreamCtoRepairOrderId;
+        repairId.Should().NotBeNullOrEmpty();
+        replayed.Duplicate.Should().BeTrue();
+        repeated.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await repeated.Content.ReadFromJsonAsync<Answer>())!.UpstreamCtoRepairOrderId.Should().BeNull();
+
+        var drop = await ReadAsync("ftth-1");
+        drop.Status.Should().Be(FtthDropInstallStatus.TagAffixed);
+        drop.ChildOrderIds.Should().Equal(repairId);
+        drop.Attributes.Should().Contain(FtthDropInstallChecklistAttributes.UpstreamCtoRepairOrderIdKey, repairId!);
+        (await ActionsOfAsync("ftth-1")).Should().HaveCount(2)
+            .And.ContainSingle(e => e.Comment != null && e.Comment.Contains(repairId!, StringComparison.Ordinal));
+
+        var repair = await ReadAsync(repairId!);
+        repair.OrderTypeId.Should().Be(CtoRepairOrderTypes.CtoRepairId);
+        repair.ParentOrderId.Should().Be("ftth-1");
+        repair.OrganizationId.Should().Be(Isp);
+        repair.Status.Should().Be(FieldWorkStatus.Draft);
+        repair.Attributes.Should().Contain("ctoFeatureId", "cto-7")
+            .And.Contain(FtthDropInstallChecklistAttributes.CtoReadingDbmKey, "-23.5")
+            .And.Contain(FtthDropInstallChecklistAttributes.PtoReadingDbmKey, "-24");
+    }
+
+    [Fact]
+    public async Task APassingReading_OrALocalFailureOfTheDrop_SpawnsNoRepairOrder()
+    {
+        await SeedAsync("ftth-pass", FtthDropInstallStatus.TagAffixed, AtTheCto("-18"));
+        await SeedAsync("ftth-pto", FtthDropInstallStatus.TagAffixed, AtTheCto("-18"));
+        using var client = Client(Isp);
+
+        var passing = await TransitionAsync(client, "ftth-pass", new Request(FtthDropInstallStatus.PtoPower, Attributes: new(StringComparer.Ordinal)
+        {
+            [FtthDropInstallChecklistAttributes.PtoReadingDbmKey] = "-18.2",
+            [FtthDropInstallTransitioner.OpmReadingPassedAttributeKey] = "true",
+        }));
+        var ptoOnly = await TransitionAsync(client, "ftth-pto", new Request(FtthDropInstallStatus.TagAffixed, Attributes: FailedReading("-26")));
+
+        passing.StatusCode.Should().Be(HttpStatusCode.OK);
+        ptoOnly.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await passing.Content.ReadFromJsonAsync<Answer>())!.UpstreamCtoRepairOrderId.Should().BeNull();
+        (await ptoOnly.Content.ReadFromJsonAsync<Answer>())!.UpstreamCtoRepairOrderId.Should().BeNull();
+        (await ReadAsync("ftth-pass")).ChildOrderIds.Should().BeEmpty();
+        (await ReadAsync("ftth-pto")).ChildOrderIds.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task AContractorsFailedReading_SpawnsTheRepairOrderInTheDropsOrganization()
+    {
+        await SeedAsync("ftth-1", FtthDropInstallStatus.TagAffixed, AtTheCto("-23.5"));
+        await GrantContractorAsync();
+        using var technician = Client(Contractor, ContractorTechnician);
+
+        var response = await TransitionAsync(technician, "ftth-1", new Request(FtthDropInstallStatus.TagAffixed, Attributes: FailedReading("-24")));
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var repairId = (await response.Content.ReadFromJsonAsync<Answer>())!.UpstreamCtoRepairOrderId;
+        (await ReadAsync(repairId!)).OrganizationId.Should().Be(Isp);
     }
 
     private async Task GrantContractorAsync()

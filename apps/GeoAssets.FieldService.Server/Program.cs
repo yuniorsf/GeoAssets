@@ -124,11 +124,13 @@ builder.Services.AddTenantScopedWorkflowPersistence(fieldServiceConnectionString
 // global default graph, which doesn't know these states at all (see
 // FieldWorkWorkflowGraph's own doc comment) and would reject every one of them. Also registers
 // the "ftth-drop-install" graph (XD01-273, first actually host-wired by XD01-280) for the same
-// reason. ──────────────────────────────────────────────────────────────────────────────────────
+// reason, and (XD01-654) the "field-work-cto-repair" type the FTTH route spawns on a failed CTO
+// reading. ─────────────────────────────────────────────────────────────────────────────────────
 builder.Services.AddOrderTypeRegistry(registry =>
 {
     FieldWorkOrderTypes.RegisterAll(registry);
     FtthDropInstallOrderTypes.RegisterAll(registry);
+    CtoRepairOrderTypes.RegisterAll(registry);
 });
 
 // XD01-295 finding, deliberately not registered: SafetyChecklistSchemas.BuildElectricalOrderType

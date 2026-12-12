@@ -32,6 +32,11 @@ namespace GeoAssets.FieldService.Server;
 /// only, and one action-log entry with the change in one transaction (<see cref="FieldWorkOrderWrites"/>). The activation
 /// webhook is dispatched after that save. An order of another organization is reachable when the caller's mirrored grant
 /// lets it take the edge's action (<see cref="FieldServiceCrossOrganizationAccess"/>, XD01-641); else 404.
+///
+/// Upstream CTO repair (XD01-654): an action asking for it (the device's failed-reading action, XD01-653) spawns the
+/// <see cref="CtoRepairOrderTypes"/> child order through <see cref="UpstreamCtoRepairOrderSpawner.SpawnRequestedRepair"/>
+/// — when the recorded readings call for it and the drop has none yet — in the action's own transaction, its id recorded
+/// on the drop, named in the drop's action-log entry and answered as <see cref="FtthDropInstallTransitionResponse.UpstreamCtoRepairOrderId"/>.
 /// </summary>
 internal static class FtthDropInstallRestApiExtensions
 {
@@ -61,8 +66,8 @@ internal static class FtthDropInstallRestApiExtensions
         if (string.IsNullOrEmpty(performedBy))
             return Results.Unauthorized();
 
-        var ftthOrderType = orderTypeRegistry.Find(FtthDropInstallOrderTypes.FtthDropInstallId)
-            ?? throw new InvalidOperationException($"OrderType '{FtthDropInstallOrderTypes.FtthDropInstallId}' is not registered.");
+        var ftthOrderType = RegisteredType(orderTypeRegistry, FtthDropInstallOrderTypes.FtthDropInstallId);
+        var repairOrderType = RegisteredType(orderTypeRegistry, CtoRepairOrderTypes.CtoRepairId);
 
         var existing = await serviceOrders.GetByIdAsync(orderId, ct).ConfigureAwait(false);
         var action = existing is null ? OrderAction.Execute : FieldServiceCrossOrganizationAccess.PushedAction(ftthOrderType, existing.Status, request.NewStatus);
@@ -85,19 +90,18 @@ internal static class FtthDropInstallRestApiExtensions
         try
         {
             FtthDropInstallTransitioner.Transition(order, request.NewStatus, timeProvider, ftthOrderType);
-            var entry = new OrderActionLog(action, performedBy, order.UpdatedAt ?? timeProvider.GetUtcNow().UtcDateTime,
-                Comment: $"{from} → {order.Status}", ResultingStatus: order.Status);
-            var saved = await FieldWorkOrderWrites.SaveWithActionAsync(serviceOrders, db, order, rowVersion, entry, ct).ConfigureAwait(false);
+            var repair = UpstreamCtoRepairOrderSpawner.SpawnRequestedRepair(order, repairOrderType, timeProvider);
+            var saved = await SaveAsync(serviceOrders, db, order, rowVersion, ActionEntry(action, performedBy, from, order, repair, timeProvider), repair, ct)
+                .ConfigureAwait(false);
 
             if (enteringPtoPower)
                 metrics.RecordOpticalBudgetOutcome("Passed");
 
-            if (!IsEnteringActivated(from, request.NewStatus))
-                return Results.Ok(FtthDropInstallTransitionResponse.FromResult(new FtthDropInstallTransitionResult(saved, false, null)));
+            var result = new FtthDropInstallTransitionResult(saved, ActivationWebhookDispatched: false, ActivationWebhookFailureReason: null);
+            if (IsEnteringActivated(from, request.NewStatus))
+                result = await ActivateAsync(dispatchService, metrics, saved, timeProvider, ct).ConfigureAwait(false);
 
-            metrics.RecordFtthDropInstallDuration((timeProvider.GetUtcNow().UtcDateTime - saved.CreatedAt).TotalSeconds);
-            var activation = await dispatchService.DispatchActivationAsync(saved, ct).ConfigureAwait(false);
-            return Results.Ok(FtthDropInstallTransitionResponse.FromResult(activation));
+            return Results.Ok(FtthDropInstallTransitionResponse.FromResult(result) with { UpstreamCtoRepairOrderId = repair?.Id });
         }
         catch (KeyNotFoundException)
         {
@@ -115,6 +119,34 @@ internal static class FtthDropInstallRestApiExtensions
             return Results.Conflict("This order was modified by another writer since it was last read. Reload and retry.");
         }
     }
+
+    private static OrderType RegisteredType(OrderTypeRegistry registry, string id) =>
+        registry.Find(id) ?? throw new InvalidOperationException($"OrderType '{id}' is not registered.");
+
+    /// <summary>Records the drop's install time and notifies the spawning BSS/OSS provider of its activation.</summary>
+    private static Task<FtthDropInstallTransitionResult> ActivateAsync(
+        FtthDropInstallActivationDispatchService dispatchService, GeoAssetsMeter metrics, ServiceOrder saved, TimeProvider timeProvider,
+        CancellationToken ct)
+    {
+        metrics.RecordFtthDropInstallDuration((timeProvider.GetUtcNow().UtcDateTime - saved.CreatedAt).TotalSeconds);
+        return dispatchService.DispatchActivationAsync(saved, ct);
+    }
+
+    /// <summary>The action-log entry of the change, naming the repair order it spawned, if any (XD01-654).</summary>
+    private static OrderActionLog ActionEntry(
+        OrderAction action, string performedBy, string from, ServiceOrder order, ServiceOrder? repair, TimeProvider timeProvider) =>
+        new(action, performedBy, order.UpdatedAt ?? timeProvider.GetUtcNow().UtcDateTime,
+            Comment: repair is null
+                ? $"{from} → {order.Status}"
+                : $"{from} → {order.Status}; upstream CTO repair order {repair.Id} requested",
+            ResultingStatus: order.Status);
+
+    /// <summary>Saves the change with its entry and, in the same transaction, the repair order it spawned (XD01-654).</summary>
+    private static Task<ServiceOrder> SaveAsync(
+        IServiceOrderRepository serviceOrders, ServiceOrderDbContext db, ServiceOrder order, byte[] rowVersion, OrderActionLog entry,
+        ServiceOrder? repair, CancellationToken ct) =>
+        FieldWorkOrderWrites.SaveWithActionAsync(
+            serviceOrders, db, order, rowVersion, entry, repair is null ? null : writeCt => serviceOrders.AddAsync(repair, writeCt), ct);
 
     private static bool IsEnteringActivated(string from, string to) =>
         !string.Equals(from, FtthDropInstallStatus.Activated, StringComparison.Ordinal)

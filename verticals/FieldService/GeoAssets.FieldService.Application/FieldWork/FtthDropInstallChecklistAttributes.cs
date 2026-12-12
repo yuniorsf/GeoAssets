@@ -30,4 +30,14 @@ public static class FtthDropInstallChecklistAttributes
 
     /// <summary>The scanned ONT MAC address, recorded during the OntProvisioned step.</summary>
     public const string OntMacAddressKey = "ontMacAddress";
+
+    /// <summary>
+    /// XD01-653: <c>"true"</c> on the attribute-only action the device records when the PTO reading fails the optical budget
+    /// because the CTO port itself is below its minimum — the device asks for the upstream repair, the server spawns it
+    /// (XD01-654, <see cref="UpstreamCtoRepairOrderSpawner.SpawnRequestedRepair"/>).
+    /// </summary>
+    public const string UpstreamCtoRepairRequestedKey = "upstreamCtoRepairRequested";
+
+    /// <summary>XD01-654: the id of the upstream CTO repair order spawned for this drop — one per drop order.</summary>
+    public const string UpstreamCtoRepairOrderIdKey = "upstreamCtoRepairOrderId";
 }

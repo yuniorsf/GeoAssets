@@ -17,14 +17,14 @@ namespace GeoAssets.NeutralOperator.UI.Services.FieldWork;
 /// <item>A step refused for its answers (a scan that doesn't validate, a missing photo) records nothing.</item>
 /// <item>A PTO reading that fails the optical budget records the reading on its own (the order stays where it is), and when
 /// the failure needs an upstream CTO repair, <see cref="UpstreamRepairRequestedKey"/> with it: the CTO repair order is not
-/// created on the device — no server takes one from it — dispatch raises it from the order.</item>
+/// created on the device — the FTTH route spawns it when it applies the action (XD01-654).</item>
 /// </list>
 /// The evidence photos' slots are never taken from a step: <see cref="FieldWorkPhotoStager"/> records them with the photo.
 /// </summary>
 public sealed class FtthChecklistRecorder(ILocalServiceOrderStore orders, FieldWorkActionRecorder recorder)
 {
     /// <summary>The order attribute naming a failed optical budget that needs an upstream CTO repair.</summary>
-    public const string UpstreamRepairRequestedKey = "upstreamCtoRepairRequested";
+    public const string UpstreamRepairRequestedKey = FtthDropInstallChecklistAttributes.UpstreamCtoRepairRequestedKey;
 
     public async Task<FtthChecklistStepOutcome> RecordStepAsync(
         string serviceOrderId, Func<ServiceOrder, FtthChecklistStepResult> step, CancellationToken ct = default)

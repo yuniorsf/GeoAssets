@@ -1,3 +1,4 @@
+using System.Globalization;
 using GeoAssets.Core.Interfaces;
 using GeoAssets.Core.Services;
 using GeoAssets.Workflow.Orders;
@@ -61,5 +62,50 @@ public static class UpstreamCtoRepairOrderSpawner
             Status = repairOrderType.InitialStateKey ?? ServiceOrderStatus.Draft,
             Attributes = attributes,
         };
+    }
+
+    /// <summary>
+    /// XD01-654: the repair order a FTTH drop's device asked for, or null. The device records a failed PTO reading as an
+    /// attribute-only action carrying <see cref="FtthDropInstallChecklistAttributes.UpstreamCtoRepairRequestedKey"/>
+    /// (XD01-653); this answers the child order only when <paramref name="dropOrder"/> (with that action's attributes
+    /// merged) asks for it, holds no repair order already (<see cref="FtthDropInstallChecklistAttributes.UpstreamCtoRepairOrderIdKey"/>),
+    /// and its recorded CTO and PTO readings, verified here again, do call for an upstream repair — a flag alone never
+    /// creates one. The child is built by <see cref="BuildIfNeeded"/> with the drop's CTO feature, and also carries both
+    /// readings; its id is recorded on <paramref name="dropOrder"/>, so saving both together makes the spawn happen once.
+    /// </summary>
+    public static ServiceOrder? SpawnRequestedRepair(ServiceOrder dropOrder, OrderType repairOrderType, TimeProvider timeProvider)
+    {
+        ArgumentNullException.ThrowIfNull(dropOrder);
+        ArgumentNullException.ThrowIfNull(repairOrderType);
+        ArgumentNullException.ThrowIfNull(timeProvider);
+
+        var attributes = dropOrder.Attributes;
+        if (!IsTrue(attributes, FtthDropInstallChecklistAttributes.UpstreamCtoRepairRequestedKey)
+            || !string.IsNullOrEmpty(attributes.GetValueOrDefault(FtthDropInstallChecklistAttributes.UpstreamCtoRepairOrderIdKey))
+            || !TryReadDbm(attributes, FtthDropInstallChecklistAttributes.CtoReadingDbmKey, out var ctoRaw, out var ctoReadingDbm)
+            || !TryReadDbm(attributes, FtthDropInstallChecklistAttributes.PtoReadingDbmKey, out var ptoRaw, out var ptoReadingDbm))
+            return null;
+
+        var ctoFeatureId = attributes.GetValueOrDefault(FtthDropInstallChecklistAttributes.CtoFeatureIdKey, string.Empty);
+        var repair = BuildIfNeeded(
+            OpticalBudgetVerificationService.Verify(ctoReadingDbm, ptoReadingDbm), dropOrder, ctoFeatureId, repairOrderType, timeProvider);
+        if (repair is null)
+            return null;
+
+        repair.Attributes[FtthDropInstallChecklistAttributes.CtoReadingDbmKey] = ctoRaw;
+        repair.Attributes[FtthDropInstallChecklistAttributes.PtoReadingDbmKey] = ptoRaw;
+        attributes[FtthDropInstallChecklistAttributes.UpstreamCtoRepairOrderIdKey] = repair.Id;
+        return repair;
+    }
+
+    private static bool IsTrue(Dictionary<string, string> attributes, string key) =>
+        attributes.TryGetValue(key, out var raw) && bool.TryParse(raw, out var value) && value;
+
+    private static bool TryReadDbm(Dictionary<string, string> attributes, string key, out string raw, out double dbm)
+    {
+        dbm = 0;
+        return attributes.TryGetValue(key, out raw!)
+            && double.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out dbm)
+            && double.IsFinite(dbm);
     }
 }
