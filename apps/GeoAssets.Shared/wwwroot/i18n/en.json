@@ -7,6 +7,17 @@
   "app.back.stay": "Stay",
   "app.error": "An error has occurred.",
   "app.reload": "Reload",
+  "app.authorizing": "Checking your sign-in…",
+  "app.notFound": "Page not found.",
+
+  "login.subtitle": "Geospatial asset management",
+  "login.description": "Sign in with your Microsoft work account to access the GIS asset management system.",
+  "login.signIn": "Sign in with Microsoft",
+  "login.signingIn": "Signing in…",
+  "login.restricted": "Access is restricted to authorized users.",
+  "login.contactAdmin": "Contact your administrator if you need access.",
+  "login.error.notConfigured": "Sign-in is not configured in this installation: {0}",
+  "login.error.failed": "Sign-in failed: {0}",
 
   "nav.language": "Language",
   "nav.overview": "Overview",

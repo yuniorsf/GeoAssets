@@ -1,6 +1,8 @@
 @* Rendered inline inside WebApp.razor's <NotAuthorized> block — not a routed @page, since MAUI's
    sign-in is a direct MSAL call (see MauiMsalAuthenticationStateProvider), not a URL to navigate
-   to like Web's routed Pages/Login.razor. Visual style mirrors that page's login card. *@
+   to like Web's routed Pages/Login.razor. Visual style mirrors that page's login card.
+   XD01-664: its text from the localizer (login.*), in the device's language like the rest of the app. *@
+@inherits GeoAssets.Shared.Components.Localization.LocalizedComponentBase
 
 <div class="login-root">
 
@@ -8,14 +10,11 @@
 
         <div class="login-logo">🗺️</div>
         <h1 class="login-title">GeoAssets</h1>
-        <p class="login-subtitle">Gestión de activos geoespaciales</p>
+        <p class="login-subtitle">@L["login.subtitle"]</p>
 
         <hr class="login-divider" />
 
-        <p class="login-description">
-            Inicia sesión con tu cuenta organizacional de Microsoft para acceder
-            al sistema de gestión de activos GIS.
-        </p>
+        <p class="login-description">@L["login.description"]</p>
 
         <button class="login-btn" @onclick="SignInAsync" disabled="@_signingIn">
             <svg class="ms-logo" viewBox="0 0 21 21" xmlns="http://www.w3.org/2000/svg">
@@ -24,7 +23,7 @@
                 <rect x="1"  y="11" width="9" height="9" fill="#00a4ef"/>
                 <rect x="11" y="11" width="9" height="9" fill="#ffb900"/>
             </svg>
-            @(_signingIn ? "Iniciando sesión…" : "Ingresar con Microsoft")
+            @(_signingIn ? L["login.signingIn"] : L["login.signIn"])
         </button>
 
         @if (!string.IsNullOrEmpty(_errorMessage))
@@ -33,8 +32,8 @@
         }
 
         <p class="login-footer">
-            El acceso está restringido a usuarios autorizados.<br />
-            Contacta al administrador si necesitas acceso.
+            @L["login.restricted"]<br />
+            @L["login.contactAdmin"]
         </p>
     </div>
 
