@@ -37,6 +37,7 @@ internal static class FieldWorkContractorDispatchRestApiExtensions
         string prefix = "/api/field-service/orders")
     {
         routes.MapPost($"{prefix}/{{serviceOrderId}}/contractor-dispatch", HandleAsync)
+        .RequireAuthorization(FieldServicePermissions.Assign)
         .WithName("DispatchFieldWorkToContractor")
         .WithSummary("Dispatches a field-work order to a contractor's technician under the contractor's grant from the order's organization.")
         .Produces<FieldWorkTransitionResponse>()

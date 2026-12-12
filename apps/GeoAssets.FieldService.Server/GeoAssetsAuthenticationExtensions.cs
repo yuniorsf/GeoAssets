@@ -28,9 +28,15 @@ internal static class GeoAssetsAuthenticationExtensions
         return services;
     }
 
+    /// <summary>
+    /// Authentication, then the caller's organization from the kernel (<see cref="KernelCallerOrganizationPipeline"/>, its
+    /// failures translated), then authorization — XD01-655: the routes' permission policies read the same kernel answer, so a
+    /// kernel that refuses the caller or can't be reached answers its translated problem before any policy runs.
+    /// </summary>
     public static IApplicationBuilder UseGeoAssetsAuthentication(this IApplicationBuilder app)
     {
         app.UseAuthentication();
+        app.UseTranslatedKernelCallerOrganization();
         app.UseAuthorization();
 
         return app;

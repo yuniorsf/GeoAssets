@@ -78,7 +78,8 @@ internal sealed class KernelIdentityStub : HttpMessageHandler
                     organizationId = caller.RecordedOrganization,
                     roles = Array.Empty<string>(),
                     claims = Array.Empty<object>(),
-                    permissions = Array.Empty<string>(),
+                    // XD01-655: the ledger writes these tests make require serviceorders:approve; every stubbed caller holds it.
+                    permissions = new[] { "serviceorders:approve" },
                 },
                 Web)
             : JsonSerializer.Serialize(CrossOrgEntitlementsDto.None, Web);

@@ -60,6 +60,7 @@ public sealed class UsCatalogApiTests : IAsyncLifetime, IDisposable
                 webHost.ConfigureServices(services =>
                 {
                     services.AddRouting();
+                    HeaderPermissionAuthorization.AddTo(services);
                     services.AddAuthentication("Test").AddScheme<AuthenticationSchemeOptions, NoOpAuthenticationHandler>("Test", _ => { });
                     services.AddAuthorization(o => o.FallbackPolicy = new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build());
                     services.AddHttpContextAccessor();
@@ -220,5 +221,22 @@ public sealed class UsCatalogApiTests : IAsyncLifetime, IDisposable
         var response = await Client(Coelba).GetAsync(new Uri($"{Prefix}?pageSize=101", UriKind.Relative));
 
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
+    public async Task TheCatalogsWrites_NeedTheApprovalPermission_ItsReadsDoNot()
+    {
+        using var supervisor = Client(Coelba);
+        var created = (await (await AddAsync(supervisor, Request("US-EL-014", 2026))).Content.ReadFromJsonAsync<UsCatalogEntry>(Json))!;
+        using var member = Client(Coelba);
+        member.DefaultRequestHeaders.Add(HeaderPermissionAuthorization.Header, "serviceorders:view");
+
+        var add = await AddAsync(member, Request("US-EL-015", 2026));
+        var edit = await member.PutAsJsonAsync(new Uri($"{Prefix}/{created.Id}", UriKind.Relative), new UsCatalogEntryEdit("x", "m", 9m, 1m, 1m), Json);
+        var page = await PageAsync(member);
+
+        add.StatusCode.Should().Be(HttpStatusCode.Forbidden, "XD01-655");
+        edit.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        page.Items.Should().ContainSingle().Which.BaseUsFactor.Should().Be(2m, "nothing was changed, and reading needs no permission");
     }
 }

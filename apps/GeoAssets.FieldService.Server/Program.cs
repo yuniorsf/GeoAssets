@@ -237,6 +237,9 @@ builder.Services.AddScoped<IIntegrationEventPublisher, GeoCoreBridgeEventPublish
 // Who the caller is, as the kernel answers it for the caller's own forwarded token (XD01-579): GET {root}/api/identity/me,
 // the kernel's root being GeoCoreServer:BaseUrl without its /api/geoassets.
 builder.Services.AddKernelIdentity(KernelRootAddress.FromGeoCoreBaseUrl(coreServerBaseUrl));
+// XD01-655: the RequireAuthorization("…") permission policies of the financial routes (FieldServicePermissions), evaluated
+// against that answer.
+builder.Services.AddGeoPermissionPolicies();
 
 // ── OrganizationGrant sync (XD01-290) — HttpOrganizationGrantSyncClient polls Core's
 // /api/identity/organization-grants/sync; OrganizationGrantSyncWorker applies each batch into
@@ -378,7 +381,6 @@ builder.Services.AddOpenApi();
 var app = builder.Build();
 
 app.UseGeoAssetsAuthentication();
-app.UseTranslatedKernelCallerOrganization();
 app.UseGeoAssetsObservability();
 app.MapKernelIdentitySyncReadiness();
 

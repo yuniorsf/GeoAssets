@@ -92,6 +92,7 @@ public sealed class FieldWorkContractorDispatchApiTests : IAsyncLifetime, IDispo
     private void ConfigureServices(IServiceCollection services)
     {
         services.AddRouting();
+        HeaderPermissionAuthorization.AddTo(services);
         services.AddAuthentication("Test").AddScheme<AuthenticationSchemeOptions, NoOpAuthenticationHandler>("Test", _ => { });
         services.AddAuthorization(options => options.FallbackPolicy = new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build());
 
@@ -418,5 +419,18 @@ public sealed class FieldWorkContractorDispatchApiTests : IAsyncLifetime, IDispo
         (await PullIdsAsync(Bimbo, BimboTechnician)).Should().BeEmpty();
         (await PullIdsAsync(Topo, TopoTechnician)).Should().Equal("fw-bimbo");
         (await StoredAsync("fw-bimbo")).AssignedTo.Should().Be(TopoTechnician);
+    }
+
+    [Fact]
+    public async Task Dispatch_WithoutTheAssignPermission_Is403_AndChangesNothing()
+    {
+        await GrantBothContractorsAsync();
+        using var client = Client(Coelba, Dispatcher);
+        client.DefaultRequestHeaders.Add(HeaderPermissionAuthorization.Header, "serviceorders:view,serviceorders:approve");
+
+        var response = await client.PostAsJsonAsync(DispatchUri("fw-bimbo"), new DispatchBody(Bimbo, BimboTechnician, (await StoredAsync("fw-bimbo")).RowVersion));
+
+        response.StatusCode.Should().Be(HttpStatusCode.Forbidden, "XD01-655");
+        (await StoredAsync("fw-bimbo")).Status.Should().NotBe(FieldWorkStatus.Dispatched);
     }
 }

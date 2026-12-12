@@ -68,6 +68,7 @@ public sealed class ContractorUsLedgerApiTests : IAsyncLifetime, IDisposable
                 webHost.ConfigureServices(services =>
                 {
                     services.AddRouting();
+                    HeaderPermissionAuthorization.AddTo(services);
                     services.AddAuthentication("Test")
                         .AddScheme<AuthenticationSchemeOptions, NoOpAuthenticationHandler>("Test", _ => { });
                     services.AddAuthorization(options =>
@@ -274,5 +275,22 @@ public sealed class ContractorUsLedgerApiTests : IAsyncLifetime, IDisposable
     {
         _server.Dispose();
         _connection.Dispose();
+    }
+
+    [Fact]
+    public async Task TheLedgersWrites_NeedTheApprovalPermission_ItsReadsDoNot()
+    {
+        using var client = CreateClient(TenantA);
+        client.DefaultRequestHeaders.Add(HeaderPermissionAuthorization.Header, "serviceorders:view");
+
+        var create = await client.PostAsJsonAsync(new Uri("/api/field-service/contractor-us-ledger", UriKind.Relative), NewRequest());
+        var update = await client.PutAsJsonAsync(new Uri($"/api/field-service/contractor-us-ledger/{Guid.NewGuid()}", UriKind.Relative), NewRequest());
+        var delete = await client.DeleteAsync(new Uri($"/api/field-service/contractor-us-ledger/{Guid.NewGuid()}", UriKind.Relative));
+        var list = await client.GetAsync(new Uri("/api/field-service/contractor-us-ledger", UriKind.Relative));
+
+        create.StatusCode.Should().Be(HttpStatusCode.Forbidden, "XD01-655");
+        update.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        delete.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        list.StatusCode.Should().Be(HttpStatusCode.OK);
     }
 }
