@@ -57,11 +57,12 @@ internal static class MauiProgram
                 fonts.AddFont("OpenSans-Regular.ttf", "OpenSansRegular");
             });
 
-        // Load appsettings.json embedded into the assembly, then the optional git-ignored appsettings.Local.json over it
+        // Embedded appsettings.json, then the git-ignored appsettings.Local.json, then a build's profile (XD01-656)
         builder.Configuration.AddEmbeddedJsonResources(
             typeof(MauiProgram).Assembly,
             MauiEmbeddedSettings.AppSettingsResourceName,
-            MauiEmbeddedSettings.LocalAppSettingsResourceName);
+            MauiEmbeddedSettings.LocalAppSettingsResourceName,
+            MauiEmbeddedSettings.ProfileAppSettingsResourceName);
 
         // AddMauiBlazorWebView() is annotated supported from Android API 23 — matching this
         // project's own AndroidMinSdkVersion (GeoAssets.MAUI.csproj) — while CA1416 reads the

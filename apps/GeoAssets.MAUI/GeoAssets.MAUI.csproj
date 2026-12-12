@@ -100,6 +100,22 @@
     </EmbeddedResource>
   </ItemGroup>
 
+  <!-- XD01-656: a committed settings profile, embedded only when a build names it (-p:GeoAssetsSettingsProfile=E2E) and
+       read last, over appsettings.Local.json (MauiEmbeddedSettings). appsettings.E2E.json holds only the E2E test stack's
+       values (deploy/test); a build without the property embeds no profile and is unchanged. -->
+  <ItemGroup>
+    <Content Remove="appsettings.E2E.json" />
+    <EmbeddedResource Include="appsettings.$(GeoAssetsSettingsProfile).json" Condition="'$(GeoAssetsSettingsProfile)' != ''">
+      <LogicalName>GeoAssets.MAUI.appsettings.Profile.json</LogicalName>
+      <Pack>false</Pack>
+    </EmbeddedResource>
+  </ItemGroup>
+
+  <Target Name="GeoAssetsRequireSettingsProfile" BeforeTargets="CoreCompile" Condition="'$(GeoAssetsSettingsProfile)' != ''">
+    <Error Condition="!Exists('$(MSBuildProjectDirectory)/appsettings.$(GeoAssetsSettingsProfile).json')"
+           Text="GeoAssetsSettingsProfile '$(GeoAssetsSettingsProfile)' names no appsettings.$(GeoAssetsSettingsProfile).json next to GeoAssets.MAUI.csproj." />
+  </Target>
+
   <!-- Static web assets from Shared RCL -->
   <ItemGroup>
     <MauiAsset Include="wwwroot\**" LogicalName="%(RecursiveDir)%(Filename)%(Extension)" />

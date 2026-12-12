@@ -42,6 +42,8 @@ internal sealed class MauiMsalClient
             var builder = PublicClientApplicationBuilder
                 .Create(valid.ClientId)
                 .WithAuthority(valid.Authority);
+            if (!valid.InstanceDiscovery)
+                builder = builder.WithInstanceDiscovery(false);
             builder = useDefaultRedirectUri ? builder.WithDefaultRedirectUri() : builder.WithRedirectUri(valid.RedirectUri);
             if (configurePlatform is not null)
                 builder = configurePlatform(builder);

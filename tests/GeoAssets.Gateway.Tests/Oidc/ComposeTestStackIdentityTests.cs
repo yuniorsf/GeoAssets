@@ -82,6 +82,22 @@ public sealed class ComposeTestStackIdentityTests
         client.GetProperty("AllowedGrantTypes").EnumerateArray().Select(g => g.GetString()).Should().Equal("authorization_code");
     }
 
+    [Fact]
+    public void TheMauiClient_IsAPublicPkceClientRedirectingToTheAppScheme_WithTheWebClientsScopes()
+    {
+        var clients = Read("clients.json").EnumerateArray().ToList();
+        var maui = clients.Single(c => string.Equals(c.GetProperty("ClientId").GetString(), OidcAudiences.MauiClient, StringComparison.Ordinal));
+        var web = clients.Single(c => string.Equals(c.GetProperty("ClientId").GetString(), OidcAudiences.WebClient, StringComparison.Ordinal));
+
+        maui.GetProperty("RequirePkce").GetBoolean().Should().BeTrue();
+        maui.GetProperty("RequireClientSecret").GetBoolean().Should().BeFalse();
+        maui.GetProperty("AllowOfflineAccess").GetBoolean().Should().BeTrue();
+        maui.GetProperty("AllowedGrantTypes").EnumerateArray().Select(g => g.GetString()).Should().Equal("authorization_code");
+        maui.GetProperty("RedirectUris").EnumerateArray().Select(u => u.GetString()).Should().Equal("msauth.com.geoassets.app://auth");
+        maui.GetProperty("AllowedScopes").EnumerateArray().Select(s => s.GetString())
+            .Should().Equal(web.GetProperty("AllowedScopes").EnumerateArray().Select(s => s.GetString()));
+    }
+
     private static JsonElement Read(string file)
     {
         using var document = JsonDocument.Parse(File.ReadAllText(Path.Combine(IdpDirectory, file)));

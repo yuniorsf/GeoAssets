@@ -131,6 +131,7 @@ Password of every user: `E2e-Passw0rd!`.
 | Client id | Grant | Secret | For |
 |---|---|---|---|
 | `55555555-0000-4000-8000-000000000526` | authorization code + PKCE (public) | — | the web client; redirect `http://localhost:18081/authentication/login-callback` |
+| `66666666-0000-4000-8000-000000000656` | authorization code + PKCE (public) | — | the MAUI app's E2E build (XD01-656); redirect `msauth.com.geoassets.app://auth` — see [Device runs](#device-runs-xd01-656) |
 | `geoassets-e2e` | password (resource owner) | `geoassets-e2e-secret` | E2E suites and k6: a persona's token without a browser |
 | `a6000000-0000-4000-8000-000000000526` | client credentials | `geoassets-service-caller-secret` | NeutralOperator.Server, FieldService.Server (`ServiceAuth__*`), and tests acting as a host |
 
@@ -145,6 +146,27 @@ curl -s --cacert TestResults/e2e/idp-ca.crt \
   -d username=cemar-operator -d 'password=E2e-Passw0rd!' \
   -d scope=api://11111111-0000-4000-8000-000000000526/access_as_user | jq -r .access_token
 ```
+
+## Device runs (XD01-656)
+
+`scripts/maui-device-e2e.sh` points an Android emulator at this stack and signs the MAUI app in with no human step:
+the stack up (`--keep`), the stack CA trusted by the emulator (`device/trust-ca.sh`, bind-mounted into Android 14's
+Conscrypt store as root — a `google_apis` image, not a Play Store one), `adb reverse` of 18085 and 18090, the data of
+`device/seed-field-work.sh`, the app built with `-p:GeoAssetsSettingsProfile=E2E` (`apps/GeoAssets.MAUI/appsettings.E2E.json`:
+the client above, authority `https://localhost:18085/e2e00000-…-000000000531`, `AzureAdCiamMaui:InstanceDiscovery`
+`false`, gateway `http://localhost:18090`, each vertical's own scope) and installed, and the sign-in done in Chrome as
+`field-service-contractor` with the personas' test password. Each step checks first, so the script can be re-run.
+
+`device/seed-field-work.sh` (through the APIs, idempotent):
+
+| What | How | As |
+|---|---|---|
+| Grant: the contractor `c3000000-…` may `serviceorders:` `view`, `accept`, `execute`, `complete` on CEMAR's `field-work` orders | `PUT /api/identity/organization-grants` | the ServiceCaller |
+| `E2E device field work E2E-DEVICE-0001` / `-0002` on `e2e-kernel-pole-001` / `-002`, `Dispatched` to `field-service-contractor` | SAP PM webhook (fixed notification ids), transition to `Scheduled`, `contractor-dispatch` once FieldService mirrored the grant | `cemar-operator` |
+| `FTTH Drop Install — E2E Device Subscriber` (`bssSubscriberId` `E2E-DEVICE-SUB-001`, status `CrmSale`) | ISP webhook, provider `IXC` | `field-service-contractor` |
+
+The SAP PM webhook needs an SLA row for its category: `fieldservice` carries `Sla__Matrix__0__*` (`E2E` / `Urban`, 2 days).
+The device steps themselves are in `docs/runbooks/maui-device-verification.md` ("Unattended runs on the emulator").
 
 ## Database bootstrap
 

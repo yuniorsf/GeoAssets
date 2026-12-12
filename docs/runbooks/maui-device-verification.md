@@ -175,6 +175,36 @@ Per step (copy for each platform):
 
 A failure is fixed on XD01-461 or split out as its own Error ticket linked to it.
 
+## Unattended runs on the emulator (XD01-656)
+
+The steps below and XD01-643's checklist need a signed-in app. Against the real CIAM tenant only a person can sign in;
+against the isolated E2E stack (`deploy/test/README.md`) the agent or anyone can, with the stack's test personas:
+
+```bash
+~/Library/Android/sdk/emulator/emulator -avd geoassets-api34 &   # Android 14, google_apis (root)
+scripts/maui-device-e2e.sh                                       # stack, CA, adb reverse, seed, E2E APK, sign-in
+scripts/maui-device-e2e.sh --skip-apk --skip-seed                # after an emulator reboot: CA and reverse again
+```
+
+- **What the app talks to**: the stack's gateway (`http://localhost:18090`) and identity provider
+  (`https://localhost:18085`), both through `adb reverse`. Nothing of the developer stack (`deploy/server`) or the real
+  tenant is used, and `appsettings.Local.json` is not read over by anything: the E2E profile is embedded only by a build
+  with `-p:GeoAssetsSettingsProfile=E2E`, last. A build without it is the app as shipped — rebuild without the property
+  before testing against the real tenant again.
+- **Signed in as** `field-service-contractor` (FieldService contractor, `FieldTechnician`), or `--persona <username>`.
+  Its *Field work* list holds two dispatched CEMAR orders and one FTTH order (see the seed in `deploy/test/README.md`).
+- **The emulator's trust store** is changed only in memory (tmpfs + bind mounts): a reboot restores it. The script then
+  re-adds the CA (it checks the zygote's store first).
+- **Offline steps**: airplane mode alone does not cut the app off — `adb reverse` tunnels `localhost` over the adb
+  link. While "offline", also `adb reverse --remove-all`; re-run the script (or `adb reverse tcp:18085 tcp:18085`,
+  `tcp:18090`) before going back online. The script grants the app location and camera up front, so no system prompt
+  stops a run.
+- **Not unattended yet** (XD01-662): photos and barcode scans (the emulator's camera can't be shown an image), and the
+  pole census's GNSS interlock (`adb emu geo fix` delivers no fix on this image; a mock provider does, which the
+  field-work geofence accepts and the census rightly refuses).
+- **What it can't prove**: anything about the real tenant — consent, its sign-in pages, its token audiences (XD01-593,
+  XD01-597). Those stay on the real tenant with a person signing in.
+
 ## Field work on Android (XD01-618)
 
 The contractor flow of XD01-218 on a real Android device, against the local Compose stack with FieldService.Server.

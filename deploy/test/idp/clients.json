@@ -34,6 +34,33 @@
     "IdentityTokenLifetime": 3600
   },
   {
+    "ClientId": "66666666-0000-4000-8000-000000000656",
+    "ClientName": "GeoAssets MAUI (native, test)",
+    "RequireClientSecret": false,
+    "RequirePkce": true,
+    "AllowedGrantTypes": [
+      "authorization_code"
+    ],
+    "AllowOfflineAccess": true,
+    "AlwaysIncludeUserClaimsInIdToken": true,
+    "RequireConsent": false,
+    "RedirectUris": [
+      "msauth.com.geoassets.app://auth"
+    ],
+    "AllowedScopes": [
+      "openid",
+      "profile",
+      "email",
+      "offline_access",
+      "api://11111111-0000-4000-8000-000000000526/access_as_user",
+      "api://22222222-0000-4000-8000-000000000526/access_as_user",
+      "api://33333333-0000-4000-8000-000000000526/access_as_user",
+      "api://44444444-0000-4000-8000-000000000526/access_as_user"
+    ],
+    "AccessTokenLifetime": 3600,
+    "IdentityTokenLifetime": 3600
+  },
+  {
     "ClientId": "geoassets-e2e",
     "ClientName": "GeoAssets E2E / k6 (password grant, test only)",
     "ClientSecrets": [

@@ -338,6 +338,10 @@ services:
       Observability__Otlp__Endpoint: http://otel-lgtm:4317
       Observability__Otlp__Protocol: Grpc
       ConnectionStrings__FieldService: Host=postgres;Port=5432;Database=geoassets_field_service;Username=postgres;Password=geoassets-test
+      # XD01-656: one SLA row, so the SAP PM webhook can spawn the field-work orders scripts/maui-device-e2e.sh seeds.
+      Sla__Matrix__0__ServiceCategory: E2E
+      Sla__Matrix__0__TerritorialSetting: Urban
+      Sla__Matrix__0__MaxDuration: "2.00:00:00"
       GeoCoreServer__BaseUrl: http://server:8080/api/geoassets
       OrganizationGrantSync__CoreApiBaseUrl: http://server:8080/api/identity
       AzureAdCiam__Instance: https://idp:8443/
