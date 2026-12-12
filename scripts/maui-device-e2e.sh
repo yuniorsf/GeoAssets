@@ -2,10 +2,18 @@
 # XD01-656: makes an Android emulator ready for a device acceptance run with no human step — the isolated E2E stack up,
 # the emulator trusting its identity provider, test data seeded, an E2E build of the MAUI app installed and signed in.
 # Every step checks first and does only what is missing, so the script can be re-run at any point.
+# XD01-662: the commands after it drive what a person would otherwise do at the emulator — its GNSS fix, what its camera
+# sees, and the network.
 #
-#   scripts/maui-device-e2e.sh [--persona <username>] [--rebuild-stack] [--skip-apk] [--skip-seed] [--skip-sign-in]
+#   scripts/maui-device-e2e.sh [prepare] [--persona <username>] [--rebuild-stack] [--skip-apk] [--skip-seed] [--skip-sign-in]
+#   scripts/maui-device-e2e.sh emulator [--avd <name>]
+#   scripts/maui-device-e2e.sh gps <latitude> <longitude> [--seconds <n>] [--altitude <metres>]
+#   scripts/maui-device-e2e.sh camera-image <png|jpeg>
+#   scripts/maui-device-e2e.sh camera-qr <text>
+#   scripts/maui-device-e2e.sh camera-shoot
+#   scripts/maui-device-e2e.sh offline on|off
 #
-# Steps:
+# prepare (the default), in order:
 #   1. stack     scripts/test-e2e.sh --keep (--no-build when this checkout's images exist; --rebuild-stack builds them)
 #   2. ca        the stack CA (TestResults/e2e/idp-ca.crt) bind-mounted into Android 14's Conscrypt APEX trust store, in
 #                zygote and every running app (deploy/test/device/trust-ca.sh, as root: emulator images with root only,
@@ -18,19 +26,36 @@
 #                debug app so it reads its command-line file, whose --disable-fre skips the first-run screens — no terms
 #                accepted; its notification permission denied up front) filled with the persona's username and the
 #                personas' test password, and the return to the app awaited. Skipped when the app is already signed in.
+#                Before it, the system camera app's location is denied for good and its first-run screen passed, so a
+#                photo the app asks for opens straight on the viewfinder.
 #
-# Options:
+# emulator       starts the AVD (default geoassets-api34) for these commands: its config.ini set to hw.gps=yes — an AVD
+#                made without GPS acknowledges every `geo fix` and drops it — and its back camera reading the camera image
+#                (-camera-back imagefile:…, re-read each time a camera app opens). Waits for the boot. Then run prepare.
+# gps            sends the emulator a GNSS fix (`adb emu geo fix`) every second for --seconds (default 60): the system
+#                hears fixes only while an app asks for the location, so keep it running across the app's request. The
+#                fix comes from the GNSS hardware, not a test provider, so the app's mock-location checks accept it.
+# camera-image   copies the image to the camera image: the next photo the app takes is of it. The emulated camera keeps
+#                only the left 9/16 of a 4:3 image (its 960 x 1280 portrait still) — frame the subject there.
+# camera-qr      camera-image of a QR code of the text (deploy/test/device/QrImage.cs, framed for that crop).
+# camera-shoot   on the system camera an app opened for a photo, presses the shutter and confirms the photo.
+# offline on     airplane mode, and the adb reverse tunnels removed (they carry localhost over the adb link even in
+#                airplane mode); offline off reverses both.
+#
+# Options of prepare:
 #   --persona <username>   the persona to sign in as (default field-service-contractor; deploy/test/README.md)
 #   --rebuild-stack        build the stack's images even when this checkout's exist
 #   --skip-apk             keep the installed app (it must be an E2E build)
 #   --skip-seed            leave the stack's data as it is
 #   --skip-sign-in         stop before opening the app
 #
-# Environment: ANDROID_SERIAL picks the device when several are attached; ADB (default: adb on the PATH, else
-# ~/Library/Android/sdk/platform-tools/adb); E2E_PASSWORD (default: the personas' test password).
+# Environment: ANDROID_SERIAL picks the device when several are attached; ANDROID_HOME the SDK (default
+# ~/Library/Android/sdk); ANDROID_AVD_HOME the AVDs (default ~/.android/avd); ADB (default: adb on the PATH, else the
+# SDK's); GEOASSETS_DEVICE_CAMERA_IMAGE the camera image (default ~/.cache/geoassets/device-e2e/camera.png);
+# E2E_PASSWORD (default: the personas' test password).
 #
-# Exit codes: 0 ready, 1 a step failed, 2 usage error, 3 a prerequisite is missing (docker, curl, jq, python3, openssl,
-# dotnet, adb, a device, root on it).
+# Exit codes: 0 done, 1 a step failed, 2 usage error, 3 a prerequisite is missing (docker, curl, jq, python3, openssl,
+# dotnet, adb, a device, root on it, an emulator for the emulator-only commands).
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -50,29 +75,93 @@ skip_seed=false
 skip_sign_in=false
 password="${E2E_PASSWORD:-E2e-Passw0rd!}"
 
-usage() { sed -n '2,/^set -euo pipefail/p' "$0" | sed -e '$d' -e 's/^# \{0,1\}//'; }
+readonly sdk_root="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Library/Android/sdk}}"
+readonly avd_home="${ANDROID_AVD_HOME:-$HOME/.android/avd}"
+readonly cache_dir="${XDG_CACHE_HOME:-$HOME/.cache}/geoassets/device-e2e"
+readonly camera_image="${GEOASSETS_DEVICE_CAMERA_IMAGE:-$cache_dir/camera.png}"
+readonly camera_package=com.android.camera2
 
-while [[ $# -gt 0 ]]; do
-  case "$1" in
-    --persona) [[ $# -ge 2 ]] || { usage >&2; exit 2; }; persona="$2"; shift 2 ;;
-    --rebuild-stack) rebuild_stack=true; shift ;;
-    --skip-apk) skip_apk=true; shift ;;
-    --skip-seed) skip_seed=true; shift ;;
-    --skip-sign-in) skip_sign_in=true; shift ;;
-    -h|--help) usage; exit 0 ;;
-    *) echo "maui-device-e2e: unknown option '$1'" >&2; usage >&2; exit 2 ;;
-  esac
-done
+usage() { sed -n '2,/^set -euo pipefail/p' "$0" | sed -e '$d' -e 's/^# \{0,1\}//'; }
+usage_error() { usage >&2; exit 2; }
+
+command=prepare
+if [[ $# -gt 0 && "$1" != -* ]]; then
+  command="$1"
+  shift
+fi
+
+avd=geoassets-api34
+gps_seconds=60
+gps_altitude=0
+positional=()
+case "$command" in
+  prepare)
+    while [[ $# -gt 0 ]]; do
+      case "$1" in
+        --persona) [[ $# -ge 2 ]] || usage_error; persona="$2"; shift 2 ;;
+        --rebuild-stack) rebuild_stack=true; shift ;;
+        --skip-apk) skip_apk=true; shift ;;
+        --skip-seed) skip_seed=true; shift ;;
+        --skip-sign-in) skip_sign_in=true; shift ;;
+        -h|--help) usage; exit 0 ;;
+        *) echo "maui-device-e2e: unknown option '$1'" >&2; usage_error ;;
+      esac
+    done
+    ;;
+  emulator)
+    while [[ $# -gt 0 ]]; do
+      case "$1" in
+        --avd) [[ $# -ge 2 ]] || usage_error; avd="$2"; shift 2 ;;
+        *) echo "maui-device-e2e: unknown argument '$1'" >&2; usage_error ;;
+      esac
+    done
+    ;;
+  gps)
+    while [[ $# -gt 0 ]]; do
+      case "$1" in
+        --seconds) [[ $# -ge 2 ]] || usage_error; gps_seconds="$2"; shift 2 ;;
+        --altitude) [[ $# -ge 2 ]] || usage_error; gps_altitude="$2"; shift 2 ;;
+        *) positional+=("$1"); shift ;;
+      esac
+    done
+    [[ ${#positional[@]} -eq 2 ]] || usage_error
+    number='^-?[0-9]+(\.[0-9]+)?$'
+    [[ "${positional[0]}" =~ $number && "${positional[1]}" =~ $number && "$gps_altitude" =~ $number ]] \
+      || { echo "maui-device-e2e: latitude, longitude and altitude must be decimal numbers" >&2; exit 2; }
+    [[ "$gps_seconds" =~ ^[1-9][0-9]*$ ]] || { echo "maui-device-e2e: --seconds must be a positive whole number" >&2; exit 2; }
+    ;;
+  camera-image|camera-qr)
+    [[ $# -eq 1 && -n "$1" ]] || usage_error
+    positional=("$1")
+    ;;
+  camera-shoot)
+    [[ $# -eq 0 ]] || usage_error
+    ;;
+  offline)
+    [[ $# -eq 1 && ( "$1" == on || "$1" == off ) ]] || usage_error
+    positional=("$1")
+    ;;
+  -h|--help|help) usage; exit 0 ;;
+  *) echo "maui-device-e2e: unknown command '$command'" >&2; usage_error ;;
+esac
 
 log() { echo "maui-device-e2e: $*" >&2; }
 fail() { log "$*"; exit 1; }
 
-adb_bin="${ADB:-$(command -v adb || echo "$HOME/Library/Android/sdk/platform-tools/adb")}"
-for tool in docker curl jq python3 openssl dotnet "$adb_bin"; do
-  command -v "$tool" >/dev/null 2>&1 || { log "$tool is not available"; exit 3; }
-done
+adb_bin="${ADB:-$(command -v adb || echo "$sdk_root/platform-tools/adb")}"
+command -v "$adb_bin" >/dev/null 2>&1 || { log "adb is not available"; exit 3; }
 adb() { "$adb_bin" "$@"; }
-adb get-state >/dev/null 2>&1 || { log "no device attached (start the emulator, or set ANDROID_SERIAL)"; exit 3; }
+
+require_tools() {
+  local tool
+  for tool in "$@"; do
+    command -v "$tool" >/dev/null 2>&1 || { log "$tool is not available"; exit 3; }
+  done
+}
+
+require_device() {
+  adb get-state >/dev/null 2>&1 || { log "no device attached (start the emulator, or set ANDROID_SERIAL)"; exit 3; }
+}
 
 # ── 1. stack ──────────────────────────────────────────────────────────────────────────────────────────────────────────
 step_stack() {
@@ -233,18 +322,195 @@ step_sign_in() {
   adb shell input text "'$password'"
   adb shell input keyevent 66
 
-  local deadline=$((SECONDS + 60))
+  local deadline=$((SECONDS + 120))
   until [[ "$(foreground_package)" == "$package" ]] && [[ -z "$(ui_dump | ui_find text 'Microsoft' 'Button')" ]]; do
-    ((SECONDS < deadline)) || fail "the app did not come back signed in within 60 s"
+    ((SECONDS < deadline)) || fail "the app did not come back signed in within 120 s"
     sleep 2
   done
   log "sign-in: signed in as $persona"
 }
 
-step_stack
-step_ca
-step_reverse
-[[ "$skip_seed" == true ]] || step_seed
-[[ "$skip_apk" == true ]] || step_apk
-[[ "$skip_sign_in" == true ]] || step_sign_in
-log "ready: the app on $(adb get-serialno) is an E2E build against the test stack"
+# The system camera asks, on its first start, whether to tag photos with their location: denied for good up front, and
+# its first-run screen passed, so the first photo an app asks for opens straight on the viewfinder.
+step_camera() {
+  local permission next
+  for permission in ACCESS_FINE_LOCATION ACCESS_COARSE_LOCATION; do
+    adb shell pm revoke "$camera_package" "android.permission.$permission" 2>/dev/null || true
+    adb shell pm set-permission-flags "$camera_package" "android.permission.$permission" user-fixed 2>/dev/null || true
+  done
+  adb shell am start -a android.media.action.STILL_IMAGE_CAMERA >/dev/null 2>&1 || return 0
+  if next="$(ui_wait 15 text '^NEXT$' 'Button')"; then
+    tap "$next"
+    sleep 2
+  fi
+  adb shell am force-stop "$camera_package"
+}
+
+# ── emulator ──────────────────────────────────────────────────────────────────────────────────────────────────────────
+# The host command line of the emulator running the AVD $1, or nothing.
+emulator_command_line() {
+  local pid
+  pid="$(pgrep -f "qemu-system[^ ]* .*-avd $1( |\$)" | head -n1 || true)"
+  [[ -n "$pid" ]] && ps -o args= -p "$pid" 2>/dev/null || true
+}
+
+# The AVD of the attached emulator (fails on a physical device).
+running_avd() {
+  local name
+  name="$(adb emu avd name 2>/dev/null | head -n1 | tr -d '\r')"
+  [[ -n "$name" && "$name" != KO* ]] || { log "this command needs an emulator (adb emu), not a physical device"; exit 3; }
+  echo "$name"
+}
+
+avd_config() { echo "$avd_home/$1.avd/config.ini"; }
+
+gps_enabled() { grep -qE '^hw\.gps *= *yes' "$(avd_config "$1")" 2>/dev/null; }
+
+write_camera_image() {
+  local source="$1" mime staged
+  [[ -f "$source" ]] || fail "no such image: $source"
+  mime="$(file -b --mime-type "$source")"
+  [[ "$mime" == image/png || "$mime" == image/jpeg ]] || fail "$source is $mime: the camera reads a PNG or a JPEG"
+  mkdir -p "$(dirname "$camera_image")"
+  staged="$camera_image.$$"
+  cp "$source" "$staged"
+  mv -f "$staged" "$camera_image"
+}
+
+write_camera_qr() {
+  local staged
+  mkdir -p "$(dirname "$camera_image")"
+  staged="$cache_dir/qr.$$.png"
+  mkdir -p "$cache_dir"
+  dotnet run deploy/test/device/QrImage.cs -- "$1" "$staged" >/dev/null || fail "the QR code was not written (dotnet run deploy/test/device/QrImage.cs)"
+  write_camera_image "$staged"
+  rm -f "$staged"
+}
+
+cmd_emulator() {
+  local emulator_bin="$sdk_root/emulator/emulator" config running
+  config="$(avd_config "$avd")"
+  [[ -x "$emulator_bin" ]] || { log "no emulator at $emulator_bin (set ANDROID_HOME)"; exit 3; }
+  [[ -f "$config" ]] || { log "no AVD '$avd' ($config); --avd names another"; exit 3; }
+
+  running="$(emulator_command_line "$avd")"
+  if [[ -n "$running" ]]; then
+    if [[ "$running" == *"-camera-back imagefile:$camera_image"* ]] && gps_enabled "$avd"; then
+      log "emulator: $avd is already running with GPS and the camera image"
+      return
+    fi
+    fail "$avd is running without GPS or the camera image: stop it (adb emu kill) and run this again"
+  fi
+
+  if ! gps_enabled "$avd"; then
+    if grep -qE '^hw\.gps *=' "$config"; then
+      sed -i.geoassets-e2e -E 's/^hw\.gps *=.*/hw.gps=yes/' "$config"
+      rm -f "$config.geoassets-e2e"
+    else
+      echo 'hw.gps=yes' >> "$config"
+    fi
+    log "emulator: $avd now has GPS (hw.gps=yes in $config)"
+  fi
+
+  if [[ ! -f "$camera_image" ]]; then
+    require_tools dotnet
+    write_camera_qr "GEOASSETS-E2E"
+  fi
+
+  mkdir -p "$cache_dir"
+  log "emulator: starting $avd (log $cache_dir/emulator.log)"
+  nohup "$emulator_bin" -avd "$avd" -camera-back "imagefile:$camera_image" -no-snapshot-save \
+    > "$cache_dir/emulator.log" 2>&1 < /dev/null &
+  disown
+
+  local deadline=$((SECONDS + 300))
+  until [[ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" == 1 ]]; do
+    ((SECONDS < deadline)) || fail "$avd did not boot within 300 s ($cache_dir/emulator.log)"
+    sleep 3
+  done
+  log "emulator: $avd booted — run scripts/maui-device-e2e.sh (prepare) next"
+}
+
+# ── gps ───────────────────────────────────────────────────────────────────────────────────────────────────────────────
+cmd_gps() {
+  local latitude="${positional[0]}" longitude="${positional[1]}" name i
+  require_device
+  name="$(running_avd)"
+  gps_enabled "$name" || fail "$name has no GPS (hw.gps is not yes in $(avd_config "$name")): stop it and start it with scripts/maui-device-e2e.sh emulator"
+  log "gps: $latitude, $longitude (altitude $gps_altitude m) every second for $gps_seconds s"
+  for ((i = 0; i < gps_seconds; i++)); do
+    adb emu geo fix "$longitude" "$latitude" "$gps_altitude" 8 >/dev/null || fail "adb emu geo fix was refused"
+    sleep 1
+  done
+}
+
+# ── camera ────────────────────────────────────────────────────────────────────────────────────────────────────────────
+warn_unless_camera_reads_image() {
+  local name running
+  adb get-state >/dev/null 2>&1 || return 0
+  name="$(adb emu avd name 2>/dev/null | head -n1 | tr -d '\r')"
+  [[ -n "$name" && "$name" != KO* ]] || return 0
+  running="$(emulator_command_line "$name")"
+  [[ "$running" == *"-camera-back imagefile:$camera_image"* ]] \
+    || log "warning: the running emulator's camera does not read $camera_image — start it with scripts/maui-device-e2e.sh emulator"
+}
+
+cmd_camera_image() {
+  write_camera_image "${positional[0]}"
+  log "camera: the next photo is of ${positional[0]}"
+  warn_unless_camera_reads_image
+}
+
+cmd_camera_qr() {
+  require_tools dotnet
+  write_camera_qr "${positional[0]}"
+  log "camera: the next photo is of a QR code of '${positional[0]}'"
+  warn_unless_camera_reads_image
+}
+
+cmd_camera_shoot() {
+  local shutter done_button
+  require_device
+  shutter="$(ui_wait 30 content-desc '^Shutter$')" || fail "no camera viewfinder within 30 s (did the app open the camera?)"
+  tap "$shutter"
+  done_button="$(ui_wait 30 content-desc '^Done$')" || fail "the camera did not offer to keep the photo within 30 s"
+  tap "$done_button"
+  log "camera: photo taken and handed to the app"
+}
+
+# ── offline ───────────────────────────────────────────────────────────────────────────────────────────────────────────
+cmd_offline() {
+  require_device
+  if [[ "${positional[0]}" == on ]]; then
+    adb shell cmd connectivity airplane-mode enable
+    adb reverse --remove-all
+    log "offline: airplane mode on, adb reverse tunnels removed"
+  else
+    adb shell cmd connectivity airplane-mode disable
+    step_reverse
+    log "offline: airplane mode off"
+  fi
+}
+
+case "$command" in
+  prepare)
+    require_tools docker curl jq python3 openssl dotnet
+    require_device
+    step_stack
+    step_ca
+    step_reverse
+    [[ "$skip_seed" == true ]] || step_seed
+    [[ "$skip_apk" == true ]] || step_apk
+    if [[ "$skip_sign_in" == false ]]; then
+      step_camera
+      step_sign_in
+    fi
+    log "ready: the app on $(adb get-serialno) is an E2E build against the test stack"
+    ;;
+  emulator) cmd_emulator ;;
+  gps) cmd_gps ;;
+  camera-image) cmd_camera_image ;;
+  camera-qr) cmd_camera_qr ;;
+  camera-shoot) cmd_camera_shoot ;;
+  offline) cmd_offline ;;
+esac

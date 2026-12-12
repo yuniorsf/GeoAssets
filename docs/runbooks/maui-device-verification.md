@@ -181,9 +181,19 @@ The steps below and XD01-643's checklist need a signed-in app. Against the real 
 against the isolated E2E stack (`deploy/test/README.md`) the agent or anyone can, with the stack's test personas:
 
 ```bash
-~/Library/Android/sdk/emulator/emulator -avd geoassets-api34 &   # Android 14, google_apis (root)
-scripts/maui-device-e2e.sh                                       # stack, CA, adb reverse, seed, E2E APK, sign-in
-scripts/maui-device-e2e.sh --skip-apk --skip-seed                # after an emulator reboot: CA and reverse again
+scripts/maui-device-e2e.sh emulator                   # geoassets-api34 (Android 14, google_apis, root) with GPS and the camera image
+scripts/maui-device-e2e.sh                            # stack, CA, adb reverse, seed, E2E APK, camera first run, sign-in
+scripts/maui-device-e2e.sh --skip-apk --skip-seed     # after an emulator reboot: CA and reverse again
+```
+
+What a person would do at the emulator (XD01-662):
+
+```bash
+scripts/maui-device-e2e.sh gps -15.7943 -47.8826 --seconds 90 &   # GNSS fixes while the app asks for the location
+scripts/maui-device-e2e.sh camera-qr 'YT-000123'                  # the next photo is of this QR code
+scripts/maui-device-e2e.sh camera-image evidence.jpg              # … or of this image
+scripts/maui-device-e2e.sh camera-shoot                           # once the app opened the camera: shutter, then keep it
+scripts/maui-device-e2e.sh offline on                             # airplane mode and no adb reverse; `offline off` undoes both
 ```
 
 - **What the app talks to**: the stack's gateway (`http://localhost:18090`) and identity provider
@@ -196,12 +206,18 @@ scripts/maui-device-e2e.sh --skip-apk --skip-seed                # after an emul
 - **The emulator's trust store** is changed only in memory (tmpfs + bind mounts): a reboot restores it. The script then
   re-adds the CA (it checks the zygote's store first).
 - **Offline steps**: airplane mode alone does not cut the app off — `adb reverse` tunnels `localhost` over the adb
-  link. While "offline", also `adb reverse --remove-all`; re-run the script (or `adb reverse tcp:18085 tcp:18085`,
-  `tcp:18090`) before going back online. The script grants the app location and camera up front, so no system prompt
-  stops a run.
-- **Not unattended yet** (XD01-662): photos and barcode scans (the emulator's camera can't be shown an image), and the
-  pole census's GNSS interlock (`adb emu geo fix` delivers no fix on this image; a mock provider does, which the
-  field-work geofence accepts and the census rightly refuses).
+  link — so `offline on` also removes the tunnels and `offline off` restores them. The script grants the app location
+  and camera up front, so no system prompt stops a run.
+- **GNSS**: an AVD made with `hw.gps=no` acknowledges `adb emu geo fix` and drops it (`dumpsys location`: gps
+  `last location=null`); `emulator` sets `hw.gps=yes`. The fix comes through the emulator's GNSS hardware, so the app's
+  `IsFromMockProvider` checks (photo evidence, the pole census interlock) accept it — unlike a test provider
+  (`cmd location providers add-test-provider`), which they rightly refuse. The system hears fixes only while an app asks
+  for the location: start `gps` in the background before the step that asks, for longer than the app's wait.
+- **Camera**: `emulator` starts the AVD with `-camera-back imagefile:~/.cache/geoassets/device-e2e/camera.png`, which
+  the emulator re-reads whenever a camera app opens, so `camera-image`/`camera-qr` set the *next* photo. The 960 × 1280
+  portrait still keeps only the left 9/16 of a 4:3 image (scaled to cover the frame): `camera-qr` frames its code
+  there; frame an image of your own the same way. The system camera's first-run screen and its location prompt are
+  passed by `prepare` (location denied for good).
 - **What it can't prove**: anything about the real tenant — consent, its sign-in pages, its token audiences (XD01-593,
   XD01-597). Those stay on the real tenant with a person signing in.
 

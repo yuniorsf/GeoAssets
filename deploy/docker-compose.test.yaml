@@ -342,6 +342,8 @@ services:
       Sla__Matrix__0__ServiceCategory: E2E
       Sla__Matrix__0__TerritorialSetting: Urban
       Sla__Matrix__0__MaxDuration: "2.00:00:00"
+      # XD01-662: field-work photos (evidence keys, uploads) answer 503 without a signing key; a test-only one.
+      FieldService__Evidence__SigningKey: e2e-field-work-evidence-signing-key-xd01-662
       GeoCoreServer__BaseUrl: http://server:8080/api/geoassets
       OrganizationGrantSync__CoreApiBaseUrl: http://server:8080/api/identity
       AzureAdCiam__Instance: https://idp:8443/

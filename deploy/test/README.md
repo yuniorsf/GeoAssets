@@ -166,7 +166,11 @@ the client above, authority `https://localhost:18085/e2e00000-…-000000000531`,
 | `FTTH Drop Install — E2E Device Subscriber` (`bssSubscriberId` `E2E-DEVICE-SUB-001`, status `CrmSale`) | ISP webhook, provider `IXC` | `field-service-contractor` |
 
 The SAP PM webhook needs an SLA row for its category: `fieldservice` carries `Sla__Matrix__0__*` (`E2E` / `Urban`, 2 days).
-The device steps themselves are in `docs/runbooks/maui-device-verification.md` ("Unattended runs on the emulator").
+Field-work photos need an evidence signing key (else their routes answer `503 field-work.evidence-unconfigured`):
+`fieldservice` carries a test-only `FieldService__Evidence__SigningKey` (XD01-662).
+The device steps themselves are in `docs/runbooks/maui-device-verification.md` ("Unattended runs on the emulator"),
+with the script's commands for the emulator's GNSS fix, its camera image (`device/QrImage.cs` draws QR codes for it) and
+going offline (XD01-662).
 
 ## Database bootstrap
 
