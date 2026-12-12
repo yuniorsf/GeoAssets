@@ -5,7 +5,7 @@ using GeoAssets.Workflow.Orders;
 namespace GeoAssets.Shared.Services.FieldWork;
 
 /// <summary>
-/// XD01-652: the evidence keys of the device's field-work orders (and, XD01-653, its FTTH drop-install orders not yet activated). Sync refreshes them while online
+/// XD01-652: the evidence keys of the device's field-work orders (any <c>field-work</c> type since XD01-654, so the upstream CTO repair orders too; and, XD01-653, its FTTH drop-install orders not yet activated). Sync refreshes them while online
 /// (<see cref="RefreshAsync"/>): each open field-work order without a key gets its own from the server, at most
 /// <see cref="MaxFetchesPerRefresh"/> per sync. A photo is then signed with <see cref="GetAsync"/> — offline too.
 /// </summary>
@@ -57,7 +57,7 @@ public sealed class FieldWorkEvidenceKeyCache(ILocalEvidenceKeyStore keys, IFiel
     }
 
     private static bool IsOpenFieldWork(ServiceOrder order) =>
-        (string.Equals(order.OrderTypeId, FieldWorkOrderTypes.FieldWorkId, StringComparison.Ordinal) && !ClosedStatuses.Contains(order.Status))
+        (FieldWorkRoutes.IsFieldWorkOrderType(order.OrderTypeId) && !ClosedStatuses.Contains(order.Status))
         || (string.Equals(order.OrderTypeId, FtthDropInstallOrderTypes.FtthDropInstallId, StringComparison.Ordinal)
             && !string.Equals(order.Status, FtthDropInstallStatus.Activated, StringComparison.Ordinal));
 }

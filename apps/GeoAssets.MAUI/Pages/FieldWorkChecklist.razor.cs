@@ -17,12 +17,12 @@ namespace GeoAssets.MAUI.Pages;
 /// not. Each step is recorded on the device and queued (<see cref="FtthChecklistRecorder"/>), each evidence photo is signed
 /// with the order's evidence key and kept for upload (<see cref="FieldWorkPhotoStager"/>), and a sync is started after each
 /// so it goes out at once when the device is online. A failed optical budget that needs an upstream CTO repair is recorded
-/// on the order for dispatch — no repair order is created on the device.
+/// on the order — no repair order is created on the device; the server spawns it when sync applies that step (XD01-654).
 /// </summary>
 public sealed partial class FieldWorkChecklist
 {
     private static readonly OrderType FtthOrderType = FtthDropInstallOrderTypes.Create();
-    private static readonly OrderType CtoRepairOrderType = new() { Id = "cto-repair", DisplayName = "CTO Repair", InitialStateKey = "Open" };
+    private static readonly OrderType CtoRepairOrderType = CtoRepairOrderTypes.Create();
     private static readonly FtthDropInstallChecklistService Checklist = new(FtthOrderType, CtoRepairOrderType);
 
     [Inject] private ILocalServiceOrderStore LocalServiceOrderStore { get; set; } = default!;

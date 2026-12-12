@@ -67,4 +67,83 @@ public class UpstreamCtoRepairOrderSpawnerTests
 
         repairOrder!.Attributes.Should().NotContainKey("scopeId");
     }
+
+    // ── XD01-654: the repair the device's failed-reading action asks for ────
+
+    private static readonly OrderType CtoRepair = CtoRepairOrderTypes.Create();
+
+    private static ServiceOrder RequestingDrop(string cto, string pto, bool requested = true) => new()
+    {
+        Id = "drop-1",
+        Title = "Drop install — 123 Main St",
+        OrganizationId = Guid.NewGuid(),
+        CreatedBy = "tech-1",
+        Attributes = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            [FtthDropInstallChecklistAttributes.CtoFeatureIdKey] = "cto-7",
+            [FtthDropInstallChecklistAttributes.CtoReadingDbmKey] = cto,
+            [FtthDropInstallChecklistAttributes.PtoReadingDbmKey] = pto,
+            [FtthDropInstallChecklistAttributes.UpstreamCtoRepairRequestedKey] = requested ? "true" : "false",
+        },
+    };
+
+    [Fact]
+    public void SpawnRequestedRepair_AFailedCtoReadingAsked_BuildsTheRepairWithItsReadings_AndRecordsItOnTheDrop()
+    {
+        var drop = RequestingDrop("-23.5", "-24");
+
+        var repair = UpstreamCtoRepairOrderSpawner.SpawnRequestedRepair(drop, CtoRepair, TimeProvider.System);
+
+        repair.Should().NotBeNull();
+        repair!.OrderTypeId.Should().Be(CtoRepairOrderTypes.CtoRepairId);
+        repair.Status.Should().Be(FieldWorkStatus.Draft);
+        repair.ParentOrderId.Should().Be("drop-1");
+        repair.OrganizationId.Should().Be(drop.OrganizationId);
+        repair.Attributes.Should().Contain("ctoFeatureId", "cto-7")
+            .And.Contain(FtthDropInstallChecklistAttributes.CtoReadingDbmKey, "-23.5")
+            .And.Contain(FtthDropInstallChecklistAttributes.PtoReadingDbmKey, "-24");
+        repair.Attributes["opmViolationDetail"].Should().Contain("below the documented minimum");
+        drop.Attributes.Should().Contain(FtthDropInstallChecklistAttributes.UpstreamCtoRepairOrderIdKey, repair.Id);
+    }
+
+    [Fact]
+    public void SpawnRequestedRepair_ADropThatHoldsARepairAlready_GetsNoOther()
+    {
+        var drop = RequestingDrop("-23.5", "-24");
+        UpstreamCtoRepairOrderSpawner.SpawnRequestedRepair(drop, CtoRepair, TimeProvider.System);
+
+        UpstreamCtoRepairOrderSpawner.SpawnRequestedRepair(drop, CtoRepair, TimeProvider.System).Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData("-18", "-18.2", true)]
+    [InlineData("-18", "-26", true)]
+    [InlineData("-23.5", "-24", false)]
+    [InlineData("not-a-number", "-24", true)]
+    [InlineData("-23.5", "NaN", true)]
+    public void SpawnRequestedRepair_WithoutAFailedCtoReadingOrWithoutTheRequest_SpawnsNothing(string cto, string pto, bool requested)
+    {
+        var drop = RequestingDrop(cto, pto, requested);
+
+        UpstreamCtoRepairOrderSpawner.SpawnRequestedRepair(drop, CtoRepair, TimeProvider.System).Should().BeNull();
+        drop.Attributes.Should().NotContainKey(FtthDropInstallChecklistAttributes.UpstreamCtoRepairOrderIdKey);
+    }
+
+    [Fact]
+    public void SpawnRequestedRepair_WithoutTheReadings_SpawnsNothing()
+    {
+        var drop = RequestingDrop("-23.5", "-24");
+        drop.Attributes.Remove(FtthDropInstallChecklistAttributes.CtoReadingDbmKey);
+
+        UpstreamCtoRepairOrderSpawner.SpawnRequestedRepair(drop, CtoRepair, TimeProvider.System).Should().BeNull();
+    }
+
+    [Fact]
+    public void TheCtoRepairOrderType_IsAFieldWorkTypeOnTheFieldWorkGraph()
+    {
+        CtoRepair.Id.Should().StartWith(FieldWorkOrderTypes.FieldWorkId);
+        CtoRepair.InitialStateKey.Should().Be(FieldWorkWorkflowGraph.InitialStateKey);
+        CtoRepair.Transitions.Should().BeEquivalentTo(FieldWorkWorkflowGraph.Transitions);
+        CtoRepair.ActionPermissions.Should().BeEmpty();
+    }
 }

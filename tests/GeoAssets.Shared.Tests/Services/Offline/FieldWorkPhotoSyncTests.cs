@@ -144,4 +144,19 @@ public sealed class FieldWorkPhotoSyncTests
         _photos.KeyRequests.Should().Equal("fw-open");
         _keys.Keys.Should().Contain("fw-open", "open-key").And.Contain("fw-held", "held-key").And.HaveCount(2);
     }
+
+    [Fact]
+    public async Task AnUpstreamCtoRepairOrder_IsFieldWork_AndGetsItsEvidenceKey()
+    {
+        await PulledAsync(new ServiceOrder
+        {
+            Id = "repair-1", Title = "repair-1", OrderTypeId = CtoRepairOrderTypes.CtoRepairId, Status = FieldWorkStatus.Dispatched, RowVersion = [1],
+        });
+        _photos.Keys["repair-1"] = "repair-key";
+
+        await _gateway.SyncAsync();
+
+        _photos.KeyRequests.Should().Equal("repair-1");
+        _keys.Keys.Should().Contain("repair-1", "repair-key");
+    }
 }
