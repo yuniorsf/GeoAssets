@@ -16,7 +16,8 @@ namespace GeoAssets.FieldService.Server;
 /// caller can't claim a ledger entry under a different contractor's tenant even if they tried.
 /// A cross-tenant id (GET/PUT/DELETE by id) looks identical to an unknown one: 404, not 403 —
 /// the repository's own filter can't tell the two apart, and leaking "it exists, just not
-/// yours" is itself a cross-tenant disclosure.
+/// yours" is itself a cross-tenant disclosure. XD01-655: its writes require <see cref="FieldServicePermissions.Approve"/>, so
+/// a member of the contractor without it can't write the organization's US claims; reads need only a signed-in caller.
 /// </summary>
 internal static class ContractorUsLedgerRestApiExtensions
 {
@@ -112,6 +113,7 @@ internal static class ContractorUsLedgerRestApiExtensions
                 new Uri($"{prefix}/{entry.Id}", UriKind.Relative),
                 ContractorUsLedgerEntryResponse.FromDomain(entry));
         })
+        .RequireAuthorization(FieldServicePermissions.Approve)
         .WithName("CreateContractorUsLedgerEntry")
         .WithSummary("Creates a US ledger entry under the caller's own contractor organization.")
         .Produces<ContractorUsLedgerEntryResponse>(StatusCodes.Status201Created);
@@ -143,6 +145,7 @@ internal static class ContractorUsLedgerRestApiExtensions
 
             return Results.Ok(ContractorUsLedgerEntryResponse.FromDomain(existing));
         })
+        .RequireAuthorization(FieldServicePermissions.Approve)
         .WithName("UpdateContractorUsLedgerEntry")
         .WithSummary("Replaces a US ledger entry's editable fields, scoped to the caller's own contractor organization.")
         .Produces<ContractorUsLedgerEntryResponse>()
@@ -157,6 +160,7 @@ internal static class ContractorUsLedgerRestApiExtensions
             await repo.SaveChangesAsync(ct).ConfigureAwait(false);
             return Results.NoContent();
         })
+        .RequireAuthorization(FieldServicePermissions.Approve)
         .WithName("DeleteContractorUsLedgerEntry")
         .WithSummary("Deletes a US ledger entry. A no-op (still 204) if the id doesn't exist or belongs to another contractor organization.")
         .Produces(StatusCodes.Status204NoContent);

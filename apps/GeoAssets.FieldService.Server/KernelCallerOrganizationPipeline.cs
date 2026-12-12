@@ -19,7 +19,7 @@ internal static class KernelCallerOrganizationPipeline
 {
     private static readonly object Resolved = new();
 
-    /// <summary>Place after <c>UseGeoAssetsAuthentication()</c>.</summary>
+    /// <summary>Between <c>UseAuthentication()</c> and <c>UseAuthorization()</c>, as <c>UseGeoAssetsAuthentication()</c> places it (XD01-655).</summary>
     public static IApplicationBuilder UseTranslatedKernelCallerOrganization(this IApplicationBuilder app)
     {
         ArgumentNullException.ThrowIfNull(app);

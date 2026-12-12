@@ -110,6 +110,7 @@ public sealed class FieldServiceOrderOrganizationGateTests : IAsyncLifetime, IDi
                 webHost.ConfigureServices(services =>
                 {
                     services.AddRouting();
+                    HeaderPermissionAuthorization.AddTo(services);
                     services.AddAuthentication("Test").AddScheme<AuthenticationSchemeOptions, NoOpAuthenticationHandler>("Test", _ => { });
                     services.AddAuthorization(options =>
                         options.FallbackPolicy = new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build());

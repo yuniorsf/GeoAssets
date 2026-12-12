@@ -10,7 +10,8 @@ namespace GeoAssets.FieldService.Server;
 /// by item code then effective date, <c>itemCode</c> a code prefix), <c>POST</c> a new item or a newer version of one (the
 /// version in effect is closed where it starts; a version not after every earlier one is <c>409 us-catalog.version-overlap</c>,
 /// <see cref="UsCatalogRules"/>), and <c>PUT {id}</c> to correct one version's text and factors in place. Only the caller's
-/// own organization's catalog, as on every FieldService route (<see cref="IUsCatalogRepository"/> is tenant-scoped too); an
+/// own organization's catalog, as on every FieldService route; its writes require <see cref="FieldServicePermissions.Approve"/>
+/// (XD01-655) (<see cref="IUsCatalogRepository"/> is tenant-scoped too); an
 /// item of another organization is 404.
 /// </summary>
 internal static class UsCatalogRestApiExtensions
@@ -28,6 +29,7 @@ internal static class UsCatalogRestApiExtensions
             .Produces(StatusCodes.Status400BadRequest);
 
         routes.MapPost(prefix, AddAsync)
+            .RequireAuthorization(FieldServicePermissions.Approve)
             .WithName("AddUsCatalogVersion")
             .WithSummary("Adds a US catalog item, or a newer version of one, closing the version in effect.")
             .Produces<UsCatalogEntry>(StatusCodes.Status201Created)
@@ -35,6 +37,7 @@ internal static class UsCatalogRestApiExtensions
             .ProducesProblem(StatusCodes.Status409Conflict);
 
         routes.MapPut($"{prefix}/{{id:guid}}", EditAsync)
+            .RequireAuthorization(FieldServicePermissions.Approve)
             .WithName("EditUsCatalogVersion")
             .WithSummary("Corrects one US catalog version's text and factors in place.")
             .Produces<UsCatalogEntry>()

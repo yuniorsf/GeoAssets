@@ -73,6 +73,7 @@ public sealed class FieldWorkInspectionApiTests : IAsyncLifetime, IDisposable
                 webHost.ConfigureServices(services =>
                 {
                     services.AddRouting();
+                    HeaderPermissionAuthorization.AddTo(services);
                     services.AddAuthentication("Test")
                         .AddScheme<AuthenticationSchemeOptions, NoOpAuthenticationHandler>("Test", _ => { });
                     services.AddAuthorization(options =>
@@ -289,5 +290,20 @@ public sealed class FieldWorkInspectionApiTests : IAsyncLifetime, IDisposable
     {
         _server.Dispose();
         _connection.Dispose();
+    }
+
+    [Fact]
+    public async Task Inspect_WithoutTheApprovalPermission_Is403_AndPostsNothing()
+    {
+        await SeedCatalogItemAsync(TenantA, "US-EL-014");
+        var order = await SeedCompletedOrderAsync(TenantA, "order-1", """[{"itemCode":"US-EL-014","quantity":2}]""");
+        using var client = CreateClient(TenantA);
+        client.DefaultRequestHeaders.Add(HeaderPermissionAuthorization.Header, "serviceorders:view,serviceorders:assign");
+
+        var response = await client.PostAsJsonAsync(InspectUri("order-1"), new InspectServiceOrderRequest(order.RowVersion, "catalog-primary"));
+
+        response.StatusCode.Should().Be(HttpStatusCode.Forbidden, "XD01-655");
+        using var scope = _server.Services.CreateScope();
+        (await scope.ServiceProvider.GetRequiredService<IServiceOrderRepository>().GetByIdAsync("order-1"))!.Status.Should().Be(FieldWorkStatus.Completed);
     }
 }

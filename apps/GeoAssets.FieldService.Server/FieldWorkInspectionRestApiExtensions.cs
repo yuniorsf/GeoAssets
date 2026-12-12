@@ -77,11 +77,13 @@ internal static class FieldWorkInspectionRestApiExtensions
                 return Results.BadRequest(ex.Message);
             }
         })
+        .RequireAuthorization(FieldServicePermissions.Approve)
         .WithName("InspectServiceOrder")
         .WithSummary("Supervisor sign-off: atomically advances a field-work order from Completed to Inspected, posts its US ledger lines, and stages the Core GIS mutation outbox event.")
         .Produces<InspectionCommitResponse>()
         .Produces(StatusCodes.Status400BadRequest)
         .Produces(StatusCodes.Status401Unauthorized)
+        .Produces(StatusCodes.Status403Forbidden)
         .Produces(StatusCodes.Status404NotFound)
         .Produces(StatusCodes.Status409Conflict);
 
