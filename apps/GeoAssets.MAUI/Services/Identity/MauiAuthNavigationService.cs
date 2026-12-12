@@ -23,9 +23,17 @@ internal sealed partial class MauiAuthNavigationService(
     NavigationManager navigationManager,
     ILogger<MauiAuthNavigationService> logger) : IAuthNavigationService
 {
+    /// <summary>Where a sign-out ends: the app's root, which shows the sign-in page to a signed-out user.</summary>
+    internal const string SignedOutRoute = "/";
+
     public void NavigateToLogin(string returnUrl = "/") => _ = SignInAndNavigateAsync(returnUrl);
 
-    public void NavigateToLogout(string returnUrl = "/login") => _ = SignOutAndNavigateAsync(returnUrl);
+    /// <summary>
+    /// Signs out and goes to the app's root (XD01-667): MAUI shows its sign-in page (<c>MauiLogin</c>) on any route a
+    /// signed-out user may not see, and has no <c>/login</c> route — the <paramref name="returnUrl"/> the shared callers
+    /// pass is the Web's post-sign-out page, which here showed "Page not found".
+    /// </summary>
+    public void NavigateToLogout(string returnUrl = "/login") => _ = SignOutAndNavigateAsync(SignedOutRoute);
 
     private async Task SignInAndNavigateAsync(string returnUrl)
     {
