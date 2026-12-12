@@ -20,11 +20,11 @@ public sealed partial class MauiLogin
         }
         catch (MauiAuthenticationNotConfiguredException ex)
         {
-            _errorMessage = $"El inicio de sesión no está configurado en esta instalación: {ex.Message}";
+            _errorMessage = L.GetString("login.error.notConfigured", ex.Message);
         }
         catch (Exception ex)
         {
-            _errorMessage = $"Error al iniciar sesión: {ex.Message}";
+            _errorMessage = L.GetString("login.error.failed", ex.Message);
         }
         finally
         {

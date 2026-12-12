@@ -7,6 +7,17 @@
   "app.back.stay": "Quedarse",
   "app.error": "Ha ocurrido un error.",
   "app.reload": "Recargar",
+  "app.authorizing": "Verificando autenticación…",
+  "app.notFound": "Página no encontrada.",
+
+  "login.subtitle": "Gestión de activos geoespaciales",
+  "login.description": "Inicia sesión con tu cuenta organizacional de Microsoft para acceder al sistema de gestión de activos GIS.",
+  "login.signIn": "Ingresar con Microsoft",
+  "login.signingIn": "Iniciando sesión…",
+  "login.restricted": "El acceso está restringido a usuarios autorizados.",
+  "login.contactAdmin": "Contacta al administrador si necesitas acceso.",
+  "login.error.notConfigured": "El inicio de sesión no está configurado en esta instalación: {0}",
+  "login.error.failed": "Error al iniciar sesión: {0}",
 
   "nav.language": "Idioma",
   "nav.overview": "Resumen",

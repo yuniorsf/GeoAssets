@@ -1,4 +1,4 @@
-<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk.Razor">
 
   <!--
     XD01-438: the plain-.NET parts of GeoAssets.MAUI, tested without a device. GeoAssets.MAUI targets the MAUI platforms
@@ -14,6 +14,8 @@
     pre-XD01-438 tile table's additive migration on an existing database with data.
     XD01-573: the MSAL settings, redirect URI and unconfigured behaviour.
     XD01-581: the signed-in authentication state, with MSAL.NET over a seeded token cache and an in-process token endpoint.
+    XD01-664: the sign-in page (MauiLogin), compiled here from its .razor through the Razor SDK and rendered with bUnit;
+    Linked/Pages/_Imports.razor gives it the app's namespace and usings.
   -->
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
@@ -89,6 +91,11 @@
     <Compile Include="..\GeoAssets.Provider.PMTiles.Tests\TestPacks.cs" Link="Linked\TestPacks.cs" />
     <Compile Include="..\GeoAssets.Provider.PMTiles.Tests\TestRasterTiles.cs" Link="Linked\TestRasterTiles.cs" />
     <Compile Include="..\GeoAssets.Shared.Tests\TestAssetProvider.cs" Link="Linked\TestAssetProvider.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <RazorComponent Include="..\..\apps\GeoAssets.MAUI\Pages\MauiLogin.razor" Link="Linked\Pages\MauiLogin.razor" />
+    <Compile Include="..\..\apps\GeoAssets.MAUI\Pages\MauiLogin.razor.cs" Link="Linked\Pages\MauiLogin.razor.cs" />
   </ItemGroup>
 
   <ItemGroup>
