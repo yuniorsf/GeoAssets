@@ -13,6 +13,13 @@ namespace GeoAssets.MAUI;
                            | ConfigChanges.ScreenLayout | ConfigChanges.SmallestScreenSize | ConfigChanges.Density)]
 internal sealed class MainActivity : MauiAppCompatActivity
 {
+    /// <summary>XD01-646: the content is padded by the system bars (<see cref="SystemBarInsetsListener"/>).</summary>
+    protected override void OnCreate(Android.OS.Bundle? savedInstanceState)
+    {
+        base.OnCreate(savedInstanceState);
+        SystemBarInsetsListener.Apply(this);
+    }
+
     protected override void OnActivityResult(int requestCode, Result resultCode, Intent? data)
     {
         base.OnActivityResult(requestCode, resultCode, data);

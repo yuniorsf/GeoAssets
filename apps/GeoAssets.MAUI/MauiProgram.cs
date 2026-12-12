@@ -139,6 +139,8 @@ internal static class MauiProgram
     private static void AddCrossCuttingServices(MauiAppBuilder builder)
     {
         builder.Services.AddSingleton(TimeProvider.System);
+        // XD01-646: the pages holding unsaved input, which the Back key asks about before leaving them.
+        builder.Services.AddSingleton<GeoAssets.MAUI.Services.Navigation.UnsavedInputGuard>();
         builder.Services.AddSingleton<IProviderPool, ProviderPool>();
 
         // Cross-cutting panel state (XD01-82/83) — same self-sufficient-DI wiring as
