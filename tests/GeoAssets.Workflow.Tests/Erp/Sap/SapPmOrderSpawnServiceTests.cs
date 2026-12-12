@@ -1,7 +1,6 @@
 using FluentAssertions;
 using GeoAssets.Core.Interfaces;
 using GeoAssets.Core.Messaging;
-using GeoAssets.Core.Messaging.Events;
 using GeoAssets.Core.Models;
 using GeoAssets.Integrations.Erp.Sap;
 using GeoAssets.Workflow.Orders;
@@ -41,22 +40,21 @@ public class SapPmOrderSpawnServiceTests
         public event EventHandler<string>? OrderDeleted { add { } remove { } }
     }
 
-    private sealed class FakeGeoCoreClient(GeoFeature? feature) : IGeoCoreClient
+    private sealed class FakeGeoCoreClient(GeoFeature? feature) : IOrganizationScopedGeoCoreClient
     {
         public int CallCount { get; private set; }
         public string? LastRequestedId { get; private set; }
+        public Guid? LastRequestedOrganizationId { get; private set; }
 
-        public Task<GeoFeature?> GetFeatureByIdAsync(string id, CancellationToken ct = default)
+        public Task<GeoFeature?> GetFeatureAsync(Guid organizationId, string id, CancellationToken ct = default)
         {
             CallCount++;
             LastRequestedId = id;
+            LastRequestedOrganizationId = organizationId;
             return Task.FromResult(feature);
         }
 
-        public Task<AssetBatchAppliedEvent> ExecuteAssetDeltaBatchAsync(AssetMutationBatchRequestedEvent batch, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<PagedResult<GeoFeature>> QueryFeaturesAsync(AssetQuery query, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<IReadOnlyList<string>> GetNeighborIdsAsync(string featureId, string? edgeKind = null, string? targetAssetTypeId = null, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<IReadOnlyDictionary<string, IReadOnlyList<string>>> GetNeighborIdsBatchAsync(IReadOnlyList<string> featureIds, string? edgeKind = null, string? targetAssetTypeId = null, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<IReadOnlyList<GeoFeature>> GetDescendantsAsync(Guid organizationId, string id, string edgeKind, CancellationToken ct = default) => throw new NotSupportedException();
     }
 
     private sealed class FakeIdempotentInbox : IIdempotentInbox
@@ -126,6 +124,7 @@ public class SapPmOrderSpawnServiceTests
         order.Attributes[SlaGuardEngine.TerritorialSettingAttributeKey].Should().Be(spec.TerritorialSetting);
         writer.AddedOrders.Should().ContainSingle();
         geoCore.LastRequestedId.Should().Be(spec.FunctionalLocation);
+        geoCore.LastRequestedOrganizationId.Should().Be(OrganizationId);
     }
 
     [Fact]
