@@ -1,0 +1,100 @@
+@page "/field-work-dispatch"
+@attribute [Authorize]
+@layout MainLayout
+@inherits GeoAssets.Shared.Components.Localization.LocalizedComponentBase
+@using Microsoft.AspNetCore.Authorization
+@using GeoAssets.FieldService.FieldWork
+@using GeoAssets.Shared.Components.FieldWork
+
+<aside class="sidebar field-work-dispatch">
+    <div class="sidebar-header">
+        <h1>@L["fieldWorkDispatch.title"]</h1>
+    </div>
+
+    <div class="px-3 pb-2">
+        <label class="form-label small" for="field-work-status">@L["fieldWorkDispatch.status"]</label>
+        <select id="field-work-status" class="form-select form-select-sm" @onchange="OnStatusChangedAsync">
+            @foreach (var status in StatusFilters)
+            {
+                <option value="@status" selected="@(string.Equals(_status, status, StringComparison.Ordinal))">@StatusLabel(status)</option>
+            }
+        </select>
+    </div>
+
+    @if (_state == PageState.Unavailable)
+    {
+        <p class="px-3 text-secondary" data-test="dispatch-unavailable">@L["fieldWorkDispatch.unavailable"]</p>
+    }
+    else if (_state == PageState.Loading)
+    {
+        <p class="px-3">@L["app.loading"]</p>
+    }
+    else if (_state == PageState.Failed)
+    {
+        <p class="px-3 attribute-errors" role="alert" data-test="orders-failed">@L["fieldWorkDispatch.loadFailed"]</p>
+    }
+    else if (_orders.Count == 0)
+    {
+        <p class="px-3 text-secondary" data-test="orders-empty">@L["fieldWorkDispatch.empty"]</p>
+    }
+    else
+    {
+        <ul class="list-group list-group-flush" data-test="field-work-dispatch-orders">
+            @foreach (var order in _orders)
+            {
+                <li class="list-group-item list-group-item-action @(_selected?.Id == order.Id ? "active" : "")"
+                    data-test="dispatch-order" data-order-id="@order.Id" @onclick="() => Select(order)">
+                    <div class="fw-semibold">@order.Title</div>
+                    <div class="small">@order.Status · @order.OrderTypeId</div>
+                </li>
+            }
+        </ul>
+
+        <div class="d-flex align-items-center justify-content-between px-3 py-2" data-test="pager">
+            <button class="btn btn-outline-secondary btn-sm" type="button" @onclick="PreviousAsync" disabled="@(_page <= 1)">@L["fieldWorkDispatch.previous"]</button>
+            <span class="small" data-test="page-info">@PageInfo</span>
+            <button class="btn btn-outline-secondary btn-sm" type="button" @onclick="NextAsync" disabled="@(!HasNextPage)">@L["fieldWorkDispatch.next"]</button>
+        </div>
+    }
+</aside>
+
+<main class="order-main">
+    @if (_selected is null)
+    {
+        <div class="empty-state">@L["fieldWorkDispatch.selectOrder"]</div>
+    }
+    else
+    {
+        <div class="p-3" data-test="dispatch-order-detail">
+            <h5>@_selected.Title</h5>
+            <dl class="row small">
+                <dt class="col-sm-4">@L["fieldWorkDispatch.status"]</dt>
+                <dd class="col-sm-8">@_selected.Status</dd>
+                <dt class="col-sm-4">@L["fieldWorkDispatch.contractor"]</dt>
+                <dd class="col-sm-8" data-test="detail-contractor">@ContractorName(_selected.ContractorOrganizationId)</dd>
+                <dt class="col-sm-4">@L["fieldWorkDispatch.technician"]</dt>
+                <dd class="col-sm-8" data-test="detail-technician">@TechnicianName(_selected.AssignedTo)</dd>
+            </dl>
+            @if (_notice is not null)
+            {
+                <div class="alert alert-success small" role="status" data-test="dispatch-notice">@_notice</div>
+            }
+            @if (IsDispatchable(_selected))
+            {
+                <button class="btn btn-primary btn-sm" type="button" data-test="open-dispatch" @onclick="() => _showDialog = true">
+                    @(_selected.Status == FieldWorkStatus.Dispatched ? L["fieldWorkDispatch.redispatch"] : L["fieldWorkDispatch.dispatch"])
+                </button>
+            }
+            else
+            {
+                <p class="small text-secondary" data-test="not-dispatchable">@L["fieldWorkDispatch.notDispatchable"]</p>
+            }
+        </div>
+    }
+</main>
+
+<FieldWorkDispatchDialog Visible="_showDialog"
+                         OrganizationId="_organizationId"
+                         Order="_selected"
+                         OnDispatched="OnDispatchedAsync"
+                         OnCancel="() => _showDialog = false" />

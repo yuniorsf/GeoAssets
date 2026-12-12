@@ -44,4 +44,23 @@ public static class FieldWorkTransitionServiceExtensions
 
         return services;
     }
+
+    /// <summary>
+    /// XD01-650: registers <see cref="RestFieldWorkDispatchClient"/> pointed at <paramref name="fieldServiceBaseUrl"/> (FieldService's
+    /// <c>…/api/field-service</c>, through the gateway on the Web), over the same named client.
+    /// </summary>
+    public static IServiceCollection AddFieldWorkDispatchClient(this IServiceCollection services, string fieldServiceBaseUrl)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(fieldServiceBaseUrl);
+        services.AddHttpClient();
+
+        services.AddScoped<IFieldWorkDispatchClient>(sp =>
+        {
+            var client = sp.GetRequiredService<IHttpClientFactory>().CreateClient("GeoAssetsServer");
+            client.BaseAddress = new Uri(fieldServiceBaseUrl.TrimEnd('/') + "/");
+            return new RestFieldWorkDispatchClient(client);
+        });
+
+        return services;
+    }
 }

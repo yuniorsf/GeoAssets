@@ -14,6 +14,7 @@ using GeoAssets.Shared.Interfaces;
 using GeoAssets.Shared.Localization;
 using GeoAssets.Shared.Navigation;
 using GeoAssets.Shared.Services;
+using GeoAssets.Shared.Services.FieldWork;
 using GeoAssets.Shared.Services.OrderDetail;
 using GeoAssets.Shared.Services.Observability;
 using GeoAssets.Shared.Services.ReferenceLayers;
@@ -234,6 +235,10 @@ builder.Services.AddSingleton<IOrderTypeCatalogState>(sp => sp.GetRequiredServic
 var serviceOrdersApiBaseUrl = builder.Configuration["ServiceOrders:ApiBaseUrl"]
     ?? throw new InvalidOperationException("ServiceOrders:ApiBaseUrl is not configured.");
 builder.Services.AddDescriptorRoutedWorkflowRest(serviceOrdersApiBaseUrl);
+// XD01-650: the dispatcher's field-work orders and their dispatch to a contractor's technician — FieldService's routes
+// through the gateway (/api/field-service/**), with the signed-in user's token; FieldService publishes no order-type
+// descriptors, so the routed list above never shows these orders.
+builder.Services.AddFieldWorkDispatchClient(geoAssetsServerBaseUrl.TrimEnd('/') + "/api/field-service");
 // XD01-388: the NeutralOperator vertical's ports (staged occupancy, shared-use dispatch) and problem codes over that routing.
 builder.Services.AddDescriptorRoutedNeutralOperatorRest();
 
