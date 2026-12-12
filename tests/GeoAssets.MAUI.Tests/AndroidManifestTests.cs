@@ -79,6 +79,16 @@ public sealed class AndroidManifestTests
             .And.Contain($"DataHost = \"{redirect.Host}\"");
     }
 
+    [Fact]
+    public void Manifest_QueriesTheImageCaptureIntent_SoMediaPickerFindsACameraOnAndroid11AndLater()
+    {
+        // XD01-660: without it, package visibility hides every camera app and no photo or barcode can be captured.
+        var actions = LoadXml(ManifestPath()).Root!.Elements("queries").Elements("intent").Elements("action")
+            .Select(a => (string?)a.Attribute(Android + "name"));
+
+        actions.Should().Contain("android.media.action.IMAGE_CAPTURE");
+    }
+
     private static List<string> Permissions() =>
         LoadXml(ManifestPath()).Root!.Elements("uses-permission")
             .Select(p => (string?)p.Attribute(Android + "name") ?? string.Empty)
