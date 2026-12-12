@@ -20,14 +20,14 @@
                 </NotAuthorized>
                 <Authorizing>
                     <div style="display:flex;align-items:center;justify-content:center;height:100vh;background:var(--bs-body-bg);color:var(--text-primary);font-family:system-ui">
-                        <p>Verificando autenticación…</p>
+                        <p>@Localizer["app.authorizing"]</p>
                     </div>
                 </Authorizing>
             </AuthorizeRouteView>
             <FocusOnNavigate RouteData="@routeData" Selector="h1" />
         </Found>
         <NotFound>
-            <p style="text-align:center;margin-top:2rem;color:var(--text-primary)">Página no encontrada.</p>
+            <p style="text-align:center;margin-top:2rem;color:var(--text-primary)">@Localizer["app.notFound"]</p>
         </NotFound>
     </Router>
 

@@ -2,6 +2,8 @@
 @using Microsoft.AspNetCore.Components.Authorization
 @inject NavigationManager Nav
 @inject AuthenticationStateProvider AuthStateProvider
+@inherits GeoAssets.Shared.Components.Localization.LocalizedComponentBase
+@* XD01-665: its text from the localizer (login.*, shared with MAUI's sign-in page), in the user's language. *@
 
 <div class="login-root">
 
@@ -10,15 +12,12 @@
         <!-- Logo -->
         <div class="login-logo">🗺️</div>
         <h1 class="login-title">GeoAssets</h1>
-        <p class="login-subtitle">Gestión de activos geoespaciales</p>
+        <p class="login-subtitle">@L["login.subtitle"]</p>
 
         <hr class="login-divider" />
 
         <!-- Info -->
-        <p class="login-description">
-            Inicia sesión con tu cuenta organizacional de Microsoft para acceder
-            al sistema de gestión de activos GIS.
-        </p>
+        <p class="login-description">@L["login.description"]</p>
 
         <!-- Sign-in button -->
         <button class="login-btn" @onclick="SignIn">
@@ -28,7 +27,7 @@
                 <rect x="1"  y="11" width="9" height="9" fill="#00a4ef"/>
                 <rect x="11" y="11" width="9" height="9" fill="#ffb900"/>
             </svg>
-            Ingresar con Microsoft
+            @L["login.signIn"]
         </button>
 
         @if (!string.IsNullOrEmpty(_errorMessage))
@@ -37,8 +36,8 @@
         }
 
         <p class="login-footer">
-            El acceso está restringido a usuarios autorizados.<br />
-            Contacta al administrador si necesitas acceso.
+            @L["login.restricted"]<br />
+            @L["login.contactAdmin"]
         </p>
     </div>
 

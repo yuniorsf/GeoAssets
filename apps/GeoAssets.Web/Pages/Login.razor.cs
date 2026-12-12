@@ -22,7 +22,7 @@ public partial class Login
         }
         catch (Exception ex)
         {
-            _errorMessage = $"Error al iniciar sesión: {ex.Message}";
+            _errorMessage = L.GetString("login.error.failed", ex.Message);
         }
     }
 }
