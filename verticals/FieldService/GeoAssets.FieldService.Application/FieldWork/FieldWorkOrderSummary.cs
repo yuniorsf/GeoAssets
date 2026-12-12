@@ -21,6 +21,12 @@ public sealed record FieldWorkOrderSummary(
     DateTime? ScheduledAt,
     byte[] RowVersion)
 {
+    /// <summary>
+    /// XD01-645: the order's Bill-of-Quantities lines (<see cref="ServiceOrderBoqAttributes.BoqLinesKey"/>) — what an
+    /// inspection posts against the US catalog; empty when the order has none or they don't parse.
+    /// </summary>
+    public IReadOnlyList<FieldWorkBoqLine> BoqLines { get; init; } = [];
+
     public static FieldWorkOrderSummary From(IServiceOrder order)
     {
         ArgumentNullException.ThrowIfNull(order);
@@ -28,6 +34,21 @@ public sealed record FieldWorkOrderSummary(
             && Guid.TryParse(raw, out var id) ? id : (Guid?)null;
         return new FieldWorkOrderSummary(
             order.Id, order.Title, order.OrderTypeId, order.Status, order.AssignedTo, contractor,
-            order.CreatedAt, order.UpdatedAt, order.ScheduledAt, order.RowVersion);
+            order.CreatedAt, order.UpdatedAt, order.ScheduledAt, order.RowVersion)
+        {
+            BoqLines = BoqLinesOf(order),
+        };
+    }
+
+    private static IReadOnlyList<FieldWorkBoqLine> BoqLinesOf(IServiceOrder order)
+    {
+        try
+        {
+            return [.. ServiceOrderBoqAttributes.ReadBoqLines(order.Attributes).Select(l => new FieldWorkBoqLine(l.ItemCode, l.Quantity))];
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or System.Text.Json.JsonException)
+        {
+            return [];
+        }
     }
 }

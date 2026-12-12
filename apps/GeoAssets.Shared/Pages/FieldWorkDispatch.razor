@@ -59,6 +59,10 @@
 </aside>
 
 <main class="order-main">
+    @if (_notice is not null)
+    {
+        <div class="alert alert-success small m-3" role="status" data-test="dispatch-notice">@_notice</div>
+    }
     @if (_selected is null)
     {
         <div class="empty-state">@L["fieldWorkDispatch.selectOrder"]</div>
@@ -75,11 +79,11 @@
                 <dt class="col-sm-4">@L["fieldWorkDispatch.technician"]</dt>
                 <dd class="col-sm-8" data-test="detail-technician">@TechnicianName(_selected.AssignedTo)</dd>
             </dl>
-            @if (_notice is not null)
+            @if (_selected.Status == FieldWorkStatus.Completed)
             {
-                <div class="alert alert-success small" role="status" data-test="dispatch-notice">@_notice</div>
+                <FieldWorkInspectionPanel Order="_selected" OnInspected="OnInspectedAsync" />
             }
-            @if (IsDispatchable(_selected))
+            else if (IsDispatchable(_selected))
             {
                 <button class="btn btn-primary btn-sm" type="button" data-test="open-dispatch" @onclick="() => _showDialog = true">
                     @(_selected.Status == FieldWorkStatus.Dispatched ? L["fieldWorkDispatch.redispatch"] : L["fieldWorkDispatch.dispatch"])

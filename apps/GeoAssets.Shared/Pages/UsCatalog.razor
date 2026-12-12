@@ -1,0 +1,88 @@
+@page "/us-catalog"
+@attribute [Authorize]
+@layout MainLayout
+@inherits GeoAssets.Shared.Components.Localization.LocalizedComponentBase
+@using Microsoft.AspNetCore.Authorization
+@using GeoAssets.Shared.Components.FieldWork
+
+<main class="order-main p-3 us-catalog-page">
+    <h5>@L["usCatalog.title"]</h5>
+
+    @if (_state == PageState.Unavailable)
+    {
+        <p class="text-secondary" data-test="us-catalog-unavailable">@L["usCatalog.unavailable"]</p>
+    }
+    else
+    {
+        <div class="d-flex gap-2 align-items-end mb-3">
+            <div>
+                <label class="form-label small" for="us-catalog-filter">@L["usCatalog.filter"]</label>
+                <input id="us-catalog-filter" class="form-control form-control-sm" @bind="_filter" @bind:event="oninput" @onkeydown="OnFilterKeyAsync" />
+            </div>
+            <button class="btn btn-outline-secondary btn-sm" type="button" data-test="us-catalog-search" @onclick="SearchAsync">@L["usCatalog.search"]</button>
+            <button class="btn btn-primary btn-sm ms-auto" type="button" data-test="us-catalog-add" @onclick="StartAdd" disabled="@_formOpen">@L["usCatalog.add"]</button>
+        </div>
+
+        @if (_notice is not null)
+        {
+            <div class="alert alert-success small" role="status" data-test="us-catalog-notice">@_notice</div>
+        }
+
+        @if (_formOpen)
+        {
+            <UsCatalogEntryForm @key="_formKey" Editing="_editing" NewVersionOf="_newVersionOf" OnSaved="OnSavedAsync" OnCancel="CloseForm" />
+        }
+
+        @if (_state == PageState.Loading)
+        {
+            <p>@L["app.loading"]</p>
+        }
+        else if (_state == PageState.Failed)
+        {
+            <p class="attribute-errors" role="alert" data-test="us-catalog-failed">@L["usCatalog.loadFailed"]</p>
+        }
+        else if (_entries.Count == 0)
+        {
+            <p class="text-secondary" data-test="us-catalog-empty">@L["usCatalog.empty"]</p>
+        }
+        else
+        {
+            <table class="table table-sm small" data-test="us-catalog-table">
+                <thead>
+                    <tr>
+                        <th>@L["usCatalog.itemCode"]</th><th>@L["usCatalog.description"]</th><th>@L["usCatalog.unit"]</th>
+                        <th class="text-end">@L["usCatalog.baseUsFactor"]</th><th class="text-end">@L["usCatalog.regionalMultiplier"]</th>
+                        <th class="text-end">@L["usCatalog.monetaryConversionRate"]</th><th>@L["usCatalog.effective"]</th><th></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var entry in _entries)
+                    {
+                        <tr data-test="us-catalog-row" data-item-code="@entry.ItemCode">
+                            <td>@entry.ItemCode</td>
+                            <td>@entry.Description</td>
+                            <td>@entry.Unit</td>
+                            <td class="text-end">@Number(entry.BaseUsFactor)</td>
+                            <td class="text-end">@Number(entry.RegionalMultiplier)</td>
+                            <td class="text-end">@Number(entry.MonetaryConversionRate)</td>
+                            <td>@Period(entry)</td>
+                            <td class="text-nowrap">
+                                <button class="btn btn-link btn-sm p-0 me-2" type="button" data-test="us-catalog-edit" @onclick="() => StartEdit(entry)" disabled="@_formOpen">@L["usCatalog.edit"]</button>
+                                @if (entry.EffectiveTo is null)
+                                {
+                                    <button class="btn btn-link btn-sm p-0" type="button" data-test="us-catalog-new-version" @onclick="() => StartNewVersion(entry)" disabled="@_formOpen">@L["usCatalog.newVersion"]</button>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+
+            <div class="d-flex align-items-center justify-content-between" data-test="pager">
+                <button class="btn btn-outline-secondary btn-sm" type="button" @onclick="PreviousAsync" disabled="@(_page <= 1)">@L["fieldWorkDispatch.previous"]</button>
+                <span class="small" data-test="page-info">@PageInfo</span>
+                <button class="btn btn-outline-secondary btn-sm" type="button" @onclick="NextAsync" disabled="@(!HasNextPage)">@L["fieldWorkDispatch.next"]</button>
+            </div>
+        }
+    }
+</main>

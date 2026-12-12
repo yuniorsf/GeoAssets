@@ -79,4 +79,21 @@ public sealed class FieldWorkDispatchPageTests : BunitContext
     {
         Render<FieldWorkDispatch>().Find("[data-test=dispatch-unavailable]").Should().NotBeNull();
     }
+
+    [Fact]
+    public void ACompletedOrder_ShowsItsInspection_AndAnInspectionLeavesANotice()
+    {
+        Services.AddSingleton<IFieldWorkInspectionClient>(new FakeInspectionClient());
+        Services.AddSingleton<GeoAssets.Identity.Authorization.Services.IGeoAuthorizationService>(
+            new PermissionsOnly(GeoAssets.Shared.Components.FieldWork.FieldWorkInspectionPanel.InspectPermission));
+        _dispatch.Orders.Add(FakeFieldWorkDispatchClient.Order("fw-1", "Completed"));
+        var cut = RenderPage();
+
+        cut.Find("#field-work-status").Change("Completed");
+        cut.Find("[data-order-id=fw-1]").Click();
+        cut.FindAll("[data-test=open-dispatch]").Should().BeEmpty();
+        cut.Find("[data-test=inspect]").Click();
+
+        cut.Find("[data-test=dispatch-notice]").TextContent.Should().Be("fieldWorkInspection.inspected");
+    }
 }

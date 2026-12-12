@@ -51,7 +51,8 @@ public sealed class FieldWorkOrderListApiTests : IAsyncLifetime, IDisposable
         protected override Task<AuthenticateResult> HandleAuthenticateAsync() => Task.FromResult(AuthenticateResult.NoResult());
     }
 
-    private sealed record Summary(string Id, string OrderTypeId, string Status, Guid? ContractorOrganizationId, string? AssignedTo, byte[] RowVersion);
+    private sealed record Summary(
+        string Id, string OrderTypeId, string Status, Guid? ContractorOrganizationId, string? AssignedTo, byte[] RowVersion, List<FieldWorkBoqLine> BoqLines);
 
     private sealed record Page(List<Summary> Items, int TotalCount);
 
@@ -156,6 +157,7 @@ public sealed class FieldWorkOrderListApiTests : IAsyncLifetime, IDisposable
         await SeedAsync("fw-new", FieldWorkStatus.Dispatched, Coelba, minutes: 5, attributes: new(StringComparer.Ordinal)
         {
             [ServiceOrderBoqAttributes.ContractorOrganizationIdKey] = Bimbo.ToString(),
+            [ServiceOrderBoqAttributes.BoqLinesKey] = """[{"itemCode":"US-EL-014","quantity":2.5}]""",
         });
         await SeedAsync("repair", FieldWorkStatus.Draft, Coelba, CtoRepairOrderTypes.CtoRepairId, minutes: 3);
         await SeedAsync("ftth", FtthDropInstallStatus.CrmSale, Coelba, FtthDropInstallOrderTypes.FtthDropInstallId, minutes: 9);
@@ -166,6 +168,7 @@ public sealed class FieldWorkOrderListApiTests : IAsyncLifetime, IDisposable
         page.TotalCount.Should().Be(3);
         page.Items.Select(o => o.Id).Should().Equal("fw-new", "repair", "fw-old");
         page.Items[0].ContractorOrganizationId.Should().Be(Bimbo);
+        page.Items[0].BoqLines.Should().ContainSingle().Which.Should().Be(new FieldWorkBoqLine("US-EL-014", 2.5m), "XD01-645");
         page.Items.Should().OnlyContain(o => o.RowVersion.Length > 0);
     }
 

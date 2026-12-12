@@ -1,3 +1,5 @@
+using GeoAssets.Core.Models;
+
 namespace GeoAssets.FieldService.Contractors;
 
 /// <summary>
@@ -18,6 +20,13 @@ public interface IUsCatalogRepository
 
     /// <summary>Every version (all item codes, all effective date ranges) for one concessionaire/contract.</summary>
     Task<IReadOnlyList<UsCatalogItem>> GetByOrganizationAsync(Guid organizationId, CancellationToken ct = default);
+
+    /// <summary>
+    /// XD01-645: one page of <paramref name="organizationId"/>'s catalog versions, by item code then effective date, read
+    /// in the store; <paramref name="itemCodePrefix"/> narrows to the codes starting with it (null = every code).
+    /// </summary>
+    Task<PagedResult<UsCatalogItem>> GetPageAsync(
+        Guid organizationId, string? itemCodePrefix, int page, int pageSize, CancellationToken ct = default);
 
     Task AddAsync(UsCatalogItem item, CancellationToken ct = default);
     Task UpdateAsync(UsCatalogItem item, CancellationToken ct = default);
