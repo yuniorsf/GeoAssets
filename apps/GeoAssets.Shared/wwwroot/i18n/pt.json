@@ -18,6 +18,11 @@
   "login.contactAdmin": "Fale com o administrador se precisar de acesso.",
   "login.error.notConfigured": "O login não está configurado nesta instalação: {0}",
   "login.error.failed": "Erro ao entrar: {0}",
+  "login.completing": "Verificando credenciais…",
+  "login.signingOut": "Saindo…",
+  "login.signedOut": "Sessão encerrada.",
+  "login.signedOutPrompt": "Você saiu.",
+  "login.signInAgain": "Entrar novamente",
 
   "nav.language": "Idioma",
   "nav.overview": "Visão geral",

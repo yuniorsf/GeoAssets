@@ -1,12 +1,14 @@
 @page "/authentication/{action}"
 @using Microsoft.AspNetCore.Components.WebAssembly.Authentication
+@inherits GeoAssets.Shared.Components.Localization.LocalizedComponentBase
+@* XD01-665: the sign-in/sign-out states from the localizer (login.*). *@
 
 <RemoteAuthenticatorView Action="@Action">
 
     <LoggingIn>
         <div class="auth-state-screen">
             <div class="auth-state-icon">🔐</div>
-            <p>Iniciando sesión…</p>
+            <p>@L["login.signingIn"]</p>
             <div class="auth-spinner"></div>
         </div>
     </LoggingIn>
@@ -14,7 +16,7 @@
     <CompletingLoggingIn>
         <div class="auth-state-screen">
             <div class="auth-state-icon">✅</div>
-            <p>Verificando credenciales…</p>
+            <p>@L["login.completing"]</p>
             <div class="auth-spinner"></div>
         </div>
     </CompletingLoggingIn>
@@ -22,21 +24,21 @@
     <LogOut>
         <div class="auth-state-screen">
             <div class="auth-state-icon">👋</div>
-            <p>Cerrando sesión…</p>
+            <p>@L["login.signingOut"]</p>
         </div>
     </LogOut>
 
     <CompletingLogOut>
         <div class="auth-state-screen">
             <div class="auth-state-icon">🔒</div>
-            <p>Sesión cerrada correctamente.</p>
+            <p>@L["login.signedOut"]</p>
         </div>
     </CompletingLogOut>
 
     <LogOutSucceeded>
         <div class="auth-state-screen">
             <div class="auth-state-icon">✔️</div>
-            <p>Ha cerrado sesión. <a href="login">Iniciar sesión nuevamente</a></p>
+            <p>@L["login.signedOutPrompt"] <a href="login">@L["login.signInAgain"]</a></p>
         </div>
     </LogOutSucceeded>
 

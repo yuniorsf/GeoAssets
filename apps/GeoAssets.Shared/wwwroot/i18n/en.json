@@ -18,6 +18,11 @@
   "login.contactAdmin": "Contact your administrator if you need access.",
   "login.error.notConfigured": "Sign-in is not configured in this installation: {0}",
   "login.error.failed": "Sign-in failed: {0}",
+  "login.completing": "Checking your credentials…",
+  "login.signingOut": "Signing out…",
+  "login.signedOut": "You are signed out.",
+  "login.signedOutPrompt": "You have signed out.",
+  "login.signInAgain": "Sign in again",
 
   "nav.language": "Language",
   "nav.overview": "Overview",
