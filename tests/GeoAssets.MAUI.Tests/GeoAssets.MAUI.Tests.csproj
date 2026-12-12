@@ -61,6 +61,9 @@
     <Compile Include="..\..\apps\GeoAssets.MAUI\Navigation\OfflinePacksMenuItem.cs" Link="Linked\OfflinePacksMenuItem.cs" />
     <Compile Include="..\..\apps\GeoAssets.MAUI\Navigation\FieldWorkMenuItem.cs" Link="Linked\FieldWorkMenuItem.cs" />
     <Compile Include="..\..\apps\GeoAssets.MAUI\Navigation\SyncMenuItem.cs" Link="Linked\SyncMenuItem.cs" />
+    <Compile Include="..\..\apps\GeoAssets.MAUI\Services\Navigation\BackNavigationAction.cs" Link="Linked\BackNavigationAction.cs" />
+    <Compile Include="..\..\apps\GeoAssets.MAUI\Services\Navigation\BackNavigationPolicy.cs" Link="Linked\BackNavigationPolicy.cs" />
+    <Compile Include="..\..\apps\GeoAssets.MAUI\Services\Navigation\UnsavedInputGuard.cs" Link="Linked\UnsavedInputGuard.cs" />
     <Compile Include="..\..\apps\GeoAssets.MAUI\Services\FieldWork\FieldWorkPoles.cs" Link="Linked\FieldWorkPoles.cs" />
     <Compile Include="..\..\apps\GeoAssets.MAUI\Services\FieldWork\PoleCensusFeatureLinkProvider.cs" Link="Linked\PoleCensusFeatureLinkProvider.cs" />
     <Compile Include="..\..\apps\GeoAssets.MAUI\Extensions\MauiMainLayoutServiceExtensions.cs" Link="Linked\MauiMainLayoutServiceExtensions.cs" />

@@ -1,6 +1,10 @@
 {
   "app.title": "GeoAssets",
   "app.loading": "Loading GeoAssets...",
+  "app.back.unsavedTitle": "Leave this page?",
+  "app.back.unsavedMessage": "What you entered on this page hasn't been saved and will be lost.",
+  "app.back.leave": "Leave",
+  "app.back.stay": "Stay",
   "app.error": "An error has occurred.",
   "app.reload": "Reload",
 

@@ -3,6 +3,7 @@ using GeoAssets.Core.Models;
 using GeoAssets.Core.Services;
 using GeoAssets.Identity.Authentication;
 using GeoAssets.MAUI.Services.FieldWork;
+using GeoAssets.MAUI.Services.Navigation;
 using GeoAssets.NeutralOperator.Application;
 using GeoAssets.NeutralOperator.UI.Services.FieldWork;
 using GeoAssets.Shared.Services.FieldWork;
@@ -12,8 +13,11 @@ using Microsoft.AspNetCore.Components.Authorization;
 
 namespace GeoAssets.MAUI.Pages;
 
-public sealed partial class PoleCensusInspection
+public sealed partial class PoleCensusInspection : IDisposable
 {
+    /// <summary>XD01-646: holds while the census form is open and not queued, so the Back key asks before leaving it.</summary>
+    [Inject] private UnsavedInputGuard UnsavedInput { get; set; } = default!;
+
     [Inject] private MauiPoleCensusGateway PoleCensusGateway { get; set; } = default!;
     [Inject] private ILocalServiceOrderStore LocalServiceOrderStore { get; set; } = default!;
     [Inject] private ILocalActionOutbox Outbox { get; set; } = default!;
@@ -62,6 +66,7 @@ public sealed partial class PoleCensusInspection
 
         _lastExplanation = null;
         _interlockPassed = true;
+        UnsavedInput.Hold(this);
     }
 
     private async Task SubmitAsync()
@@ -94,6 +99,9 @@ public sealed partial class PoleCensusInspection
             Guid.NewGuid(), sequenceNumber, order.Id, JsonSerializer.Serialize(order, GeoJsonSerializer.Options), TimeProvider.GetUtcNow().UtcDateTime, AttemptCount: 0, LastError: null));
 
         _queued = true;
+        UnsavedInput.Release(this);
         StateHasChanged();
     }
+
+    public void Dispose() => UnsavedInput.Release(this);
 }
