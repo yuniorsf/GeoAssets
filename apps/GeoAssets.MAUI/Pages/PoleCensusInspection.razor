@@ -7,70 +7,74 @@
    FieldWorkChecklist.razor's (XD01-277) device-I/O-glue-only shape, delegating all domain logic
    to PoleCensusInspectionService (GeoAssets.Shared, fully unit-tested). *@
 
-<h3>Pole Census Inspection</h3>
+@* XD01-663: one block for the whole page — MainLayout's .route-content is a flex row, which laid each top-level
+   element beside the next on a wide screen (the action button a full-height column at the right edge). *@
+<div class="page-main">
+    <h3>Pole Census Inspection</h3>
 
-@if (_pole is null && _lookupAttempted)
-{
-    <p class="checklist-error" style="color: var(--danger, #d20f39);">Pole '@PoleId' was not found.</p>
-}
-else if (_pole is null)
-{
-    <p>Loading pole…</p>
-}
-else
-{
-    <p><strong>Pole:</strong> @_pole.Properties.Name (@_pole.Id)</p>
-
-    @if (!string.IsNullOrEmpty(_lastExplanation))
+    @if (_pole is null && _lookupAttempted)
     {
-        <p class="checklist-error" style="color: var(--danger, #d20f39);">@_lastExplanation</p>
+        <p class="checklist-error" style="color: var(--danger, #d20f39);">Pole '@PoleId' was not found.</p>
     }
-
-    @if (!_interlockPassed)
+    else if (_pole is null)
     {
-        <button @onclick="CheckInterlockAsync">Check GPS &amp; Start Census</button>
-    }
-    else if (!_queued)
-    {
-        <h4>Structural condition</h4>
-        <select @bind="_structuralCondition">
-            <option value="Good">Good</option>
-            <option value="Fair">Fair</option>
-            <option value="Poor">Poor</option>
-            <option value="Critical">Critical</option>
-        </select>
-
-        <h4>500mm telecom band compliant</h4>
-        <input type="checkbox" @bind="_band500MmCompliant" />
-
-        <h4>Clearance measurements (meters)</h4>
-        <label>Ground to lowest cable: <input type="number" step="0.01" @bind="_groundToLowestCableMeters" /></label>
-        <label>Power to communication band: <input type="number" step="0.01" @bind="_powerToCommunicationBandMeters" /></label>
-
-        <h4>Occupant slots (1-6)</h4>
-        @for (var i = 0; i < 6; i++)
-        {
-            var slotIndex = i;
-            <div>
-                Slot @(slotIndex + 1):
-                <select @bind="_occupantStatuses[slotIndex]">
-                    <option value="">(empty)</option>
-                    <option value="ActiveReservation">ActiveReservation</option>
-                    <option value="AuthorizedContracted">AuthorizedContracted</option>
-                    <option value="AbandonedDeadDrop">AbandonedDeadDrop</option>
-                    <option value="ClandestineUnauthorized">ClandestineUnauthorized</option>
-                </select>
-                <input placeholder="Operator CNPJ (optional)" @bind="_occupantCnpjs[slotIndex]" />
-            </div>
-        }
-
-        <h4>Unauthorized cable detected</h4>
-        <input type="checkbox" @bind="_unauthorizedCableDetected" />
-
-        <button @onclick="SubmitAsync">Submit Census</button>
+        <p>Loading pole…</p>
     }
     else
     {
-        <p>Census submitted — queued for sync.</p>
+        <p><strong>Pole:</strong> @_pole.Properties.Name (@_pole.Id)</p>
+
+        @if (!string.IsNullOrEmpty(_lastExplanation))
+        {
+            <p class="checklist-error" style="color: var(--danger, #d20f39);">@_lastExplanation</p>
+        }
+
+        @if (!_interlockPassed)
+        {
+            <button class="btn btn-primary me-2 mb-2" @onclick="CheckInterlockAsync">Check GPS &amp; Start Census</button>
+        }
+        else if (!_queued)
+        {
+            <h4>Structural condition</h4>
+            <select @bind="_structuralCondition">
+                <option value="Good">Good</option>
+                <option value="Fair">Fair</option>
+                <option value="Poor">Poor</option>
+                <option value="Critical">Critical</option>
+            </select>
+
+            <h4>500mm telecom band compliant</h4>
+            <input type="checkbox" @bind="_band500MmCompliant" />
+
+            <h4>Clearance measurements (meters)</h4>
+            <label>Ground to lowest cable: <input type="number" step="0.01" @bind="_groundToLowestCableMeters" /></label>
+            <label>Power to communication band: <input type="number" step="0.01" @bind="_powerToCommunicationBandMeters" /></label>
+
+            <h4>Occupant slots (1-6)</h4>
+            @for (var i = 0; i < 6; i++)
+            {
+                var slotIndex = i;
+                <div>
+                    Slot @(slotIndex + 1):
+                    <select @bind="_occupantStatuses[slotIndex]">
+                        <option value="">(empty)</option>
+                        <option value="ActiveReservation">ActiveReservation</option>
+                        <option value="AuthorizedContracted">AuthorizedContracted</option>
+                        <option value="AbandonedDeadDrop">AbandonedDeadDrop</option>
+                        <option value="ClandestineUnauthorized">ClandestineUnauthorized</option>
+                    </select>
+                    <input placeholder="Operator CNPJ (optional)" @bind="_occupantCnpjs[slotIndex]" />
+                </div>
+            }
+
+            <h4>Unauthorized cable detected</h4>
+            <input type="checkbox" @bind="_unauthorizedCableDetected" />
+
+            <button class="btn btn-primary me-2 mb-2" @onclick="SubmitAsync">Submit Census</button>
+        }
+        else
+        {
+            <p>Census submitted — queued for sync.</p>
+        }
     }
-}
+</div>
