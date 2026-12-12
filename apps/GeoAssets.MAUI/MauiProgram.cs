@@ -1,3 +1,4 @@
+using GeoAssets.Shared.Localization;
 using GeoAssets.Shared.Services.FeatureActions;
 using GeoAssets.Core.Interfaces;
 using GeoAssets.Core.Localization;
@@ -206,8 +207,7 @@ internal static class MauiProgram
     /// apps/GeoAssets.Web/Extensions/GeoIdentityRestExtensions.AddGeoIdentityRest, but only
     /// the one piece WorkflowPrincipalFactory actually needs — see
     /// RestGeoAuthorizationService's doc comment for why this is a small duplicated copy
-    /// instead of a shared registration (XD01-24). Also registers the localization stand-in
-    /// (NoOpJsonStringLocalizer) alongside it.
+    /// instead of a shared registration (XD01-24). Also registers the localization (XD01-647) alongside it.
     /// </summary>
     private static void AddIdentityAuthorization(MauiAppBuilder builder)
     {
@@ -232,10 +232,21 @@ internal static class MauiProgram
         // The map context menu's feature actions (XD01-370) — the same server, the same token-carrying client.
         builder.Services.AddFeatureActionsRest(geoAssetsServerBaseUrl);
 
-        // Localization stand-in (XD01-24) — see NoOpJsonStringLocalizer's doc comment: MAUI has
-        // no real translation loader yet, so LocalizedComponentBase-derived components (Service
-        // Orders among them) get raw i18n keys instead of throwing on a missing registration.
-        builder.Services.AddSingleton<IJsonStringLocalizer, NoOpJsonStringLocalizer>();
+        // Localization (XD01-647): the Web's translation files, embedded in GeoAssets.Shared; the culture is the user's choice,
+        // else the device's (as it was at start-up), else Spanish, as on the Web. WebApp initializes it once at start-up.
+        var deviceCulture = System.Globalization.CultureInfo.CurrentUICulture;
+        builder.Services.Configure<LocalizationOptions>(opts =>
+        {
+            opts.DefaultCulture = "es";
+            opts.SupportedCultures = ["es", "en", "pt"];
+        });
+        builder.Services.AddSingleton<ICulturePreferenceStore, PreferencesCulturePreferenceStore>();
+        builder.Services.AddSingleton(sp => new DeviceCultureService(
+            sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<LocalizationOptions>>(),
+            sp.GetRequiredService<ICulturePreferenceStore>(),
+            () => deviceCulture));
+        builder.Services.AddSingleton<ICultureService>(sp => sp.GetRequiredService<DeviceCultureService>());
+        builder.Services.AddSingleton<IJsonStringLocalizer, EmbeddedJsonStringLocalizer>();
     }
 
     /// <summary>

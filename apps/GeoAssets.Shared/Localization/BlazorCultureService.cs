@@ -63,13 +63,8 @@ public sealed class BlazorCultureService : ICultureService
 
     // ── Helpers ───────────────────────────────────────────────────────────────
 
-    private CultureInfo Resolve(string name)
-    {
-        // Exact match first, then prefix match ("pt-BR" → "pt"), then default.
-        return SupportedCultures.FirstOrDefault(c => c.Name.Equals(name, StringComparison.OrdinalIgnoreCase))
-            ?? SupportedCultures.FirstOrDefault(c => name.StartsWith(c.TwoLetterISOLanguageName, StringComparison.OrdinalIgnoreCase))
-            ?? new CultureInfo(_options.DefaultCulture);
-    }
+    private CultureInfo Resolve(string name) =>
+        LocalizationCultures.Resolve(name, SupportedCultures, _options.DefaultCulture);
 
     private async Task ApplyAsync(CultureInfo culture, bool persist)
     {
