@@ -40,7 +40,7 @@ public sealed class FieldWorkPhotoUploader(ILocalMediaStagingStore staging, IFie
             var reason = outcome.RejectionReason ?? "Refused by the server.";
             await staging.MarkUploadFailedAsync(photo.Id, reason, outcome.Refused, ct).ConfigureAwait(false);
             failed++;
-            errors.Add($"{photo.ServiceOrderId}: photo {photo.Stage} {photo.ItemCode}: {reason}");
+            errors.Add($"{photo.ServiceOrderId}: photo {FieldWorkPhotoTarget.Of(photo.Stage, photo.ItemCode, photo.Slot)}: {reason}");
         }
 
         return new FieldWorkPhotoUpload(uploaded, failed, errors, rowVersions);
@@ -77,13 +77,13 @@ public sealed class FieldWorkPhotoUploader(ILocalMediaStagingStore staging, IFie
 
     private async Task<FieldWorkPhotoUploadOutcome> SendAsync(LocalMediaStagingEntry photo, CancellationToken ct)
     {
-        if (string.IsNullOrEmpty(photo.Stage) || string.IsNullOrEmpty(photo.ItemCode))
-            return FieldWorkPhotoUploadOutcome.Failed("The photo names no stage or item.", refused: true);
+        if (FieldWorkPhotoTarget.Of(photo.Stage, photo.ItemCode, photo.Slot) is not { } target)
+            return FieldWorkPhotoUploadOutcome.Failed("The photo names no stage and item, nor slot.", refused: true);
 
         var content = await files.ReadAsync(photo.LocalFilePath, ct).ConfigureAwait(false);
         if (content is null)
             return FieldWorkPhotoUploadOutcome.Failed("The photo's file is no longer on the device.", refused: true);
 
-        return await client.UploadAsync(photo.ServiceOrderId, photo.Stage, photo.ItemCode, content, ct).ConfigureAwait(false);
+        return await client.UploadAsync(photo.ServiceOrderId, target, content, ct).ConfigureAwait(false);
     }
 }

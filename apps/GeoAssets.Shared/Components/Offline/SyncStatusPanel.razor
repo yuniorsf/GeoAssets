@@ -52,7 +52,7 @@
             @foreach (var photo in _failedPhotos)
             {
                 <li class="list-group-item" data-test="failed-photo" data-order-id="@photo.ServiceOrderId">
-                    <div class="fw-semibold">@photo.ServiceOrderId · @L["sync.photo"] @photo.Stage · @photo.ItemCode</div>
+                    <div class="fw-semibold">@photo.ServiceOrderId · @L["sync.photo"] @(photo.Slot ?? $"{photo.Stage} · {photo.ItemCode}")</div>
                     <div class="text-secondary">@(photo.Refused ? L["sync.photoRefused"] : L["sync.attempts"] + ": " + photo.UploadAttemptCount)</div>
                     <div class="text-danger">@photo.LastError</div>
                 </li>

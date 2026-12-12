@@ -14,8 +14,10 @@ internal sealed class FieldWorkPhotoRecordConfiguration : IEntityTypeConfigurati
         b.Property(e => e.ServiceOrderId).IsRequired().HasMaxLength(36);
         b.Property(e => e.OrganizationId).IsRequired();
         b.Property(e => e.OrderOrganizationId).IsRequired();
-        b.Property(e => e.Stage).IsRequired().HasMaxLength(16);
-        b.Property(e => e.ItemCode).IsRequired().HasMaxLength(64);
+        // A field-work gating photo has a stage and an item; a FTTH evidence photo a slot (XD01-653) — one or the other.
+        b.Property(e => e.Stage).HasMaxLength(16);
+        b.Property(e => e.ItemCode).HasMaxLength(64);
+        b.Property(e => e.Slot).HasMaxLength(32);
         b.Property(e => e.ContentHash).IsRequired().HasMaxLength(64);
         b.Property(e => e.EvidenceSignature).IsRequired().HasMaxLength(128);
         b.Property(e => e.Content).IsRequired();

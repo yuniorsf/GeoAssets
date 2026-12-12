@@ -25,4 +25,23 @@ public static class FieldWorkTransitionServiceExtensions
 
         return services;
     }
+
+    /// <summary>
+    /// XD01-653: registers <see cref="RestFtthDropInstallTransitionClient"/> pointed at <paramref name="baseUrl"/> (e.g.
+    /// <c>http://localhost:5090/api/field-service/isp/ftth-drop-install</c>), over the same named client.
+    /// </summary>
+    public static IServiceCollection AddFtthDropInstallTransitionClient(this IServiceCollection services, string baseUrl)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(baseUrl);
+        services.AddHttpClient();
+
+        services.AddScoped<IFtthDropInstallTransitionClient>(sp =>
+        {
+            var client = sp.GetRequiredService<IHttpClientFactory>().CreateClient("GeoAssetsServer");
+            client.BaseAddress = new Uri(baseUrl.TrimEnd('/') + "/");
+            return new RestFtthDropInstallTransitionClient(client);
+        });
+
+        return services;
+    }
 }

@@ -9,7 +9,7 @@ namespace GeoAssets.Shared.Services.FieldWork;
 
 /// <summary>
 /// XD01-652: <see cref="IFieldWorkPhotoClient"/> over <c>GeoAssets.FieldService.Server</c>'s
-/// <c>/api/field-service/orders/{id}/photos</c> (the JPEG as the body) and <c>/evidence-key</c>, relative to an
+/// <c>/api/field-service/orders/{id}/photos</c> (the JPEG as the body; <c>?stage=&amp;itemCode=</c>, or <c>?slot=</c> for a FTTH order, XD01-653) and <c>/evidence-key</c>, relative to an
 /// <see cref="HttpClient"/> whose base address is the orders root — as <see cref="RestFieldWorkTransitionClient"/>.
 /// A 4xx answer other than 401, 403, 408, 409 and 429 is the server refusing the photo itself.
 /// </summary>
@@ -22,15 +22,18 @@ public sealed class RestFieldWorkPhotoClient(HttpClient http) : IFieldWorkPhotoC
     private sealed record KeyResponse(string ServiceOrderId, string Key);
 
     public async Task<FieldWorkPhotoUploadOutcome> UploadAsync(
-        string serviceOrderId, string stage, string itemCode, byte[] content, CancellationToken ct = default)
+        string serviceOrderId, FieldWorkPhotoTarget target, byte[] content, CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrEmpty(serviceOrderId);
+        ArgumentNullException.ThrowIfNull(target);
         ArgumentNullException.ThrowIfNull(content);
 
         using var body = new ByteArrayContent(content);
         body.Headers.ContentType = new MediaTypeHeaderValue("image/jpeg");
-        var uri = string.Create(CultureInfo.InvariantCulture,
-            $"{Uri.EscapeDataString(serviceOrderId)}/photos?stage={Uri.EscapeDataString(stage)}&itemCode={Uri.EscapeDataString(itemCode)}");
+        var query = target.Slot is { } slot
+            ? $"slot={Uri.EscapeDataString(slot)}"
+            : $"stage={Uri.EscapeDataString(target.Stage ?? string.Empty)}&itemCode={Uri.EscapeDataString(target.ItemCode ?? string.Empty)}";
+        var uri = string.Create(CultureInfo.InvariantCulture, $"{Uri.EscapeDataString(serviceOrderId)}/photos?{query}");
         using var response = await http.PostAsync(new Uri(uri, UriKind.Relative), body, ct).ConfigureAwait(false);
         if (!response.IsSuccessStatusCode)
             return FieldWorkPhotoUploadOutcome.Failed(await ReasonOfAsync(response, ct).ConfigureAwait(false), IsRefusal(response.StatusCode));

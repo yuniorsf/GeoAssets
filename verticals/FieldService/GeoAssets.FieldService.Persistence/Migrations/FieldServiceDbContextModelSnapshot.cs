@@ -149,7 +149,6 @@ namespace GeoAssets.FieldService.Persistence.Migrations
                         .HasColumnType("character varying(128)");
 
                     b.Property<string>("ItemCode")
-                        .IsRequired()
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)");
 
@@ -167,8 +166,11 @@ namespace GeoAssets.FieldService.Persistence.Migrations
                     b.Property<long>("SizeBytes")
                         .HasColumnType("bigint");
 
+                    b.Property<string>("Slot")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
                     b.Property<string>("Stage")
-                        .IsRequired()
                         .HasMaxLength(16)
                         .HasColumnType("character varying(16)");
 

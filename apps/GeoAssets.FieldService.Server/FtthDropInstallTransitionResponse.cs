@@ -2,8 +2,15 @@ using GeoAssets.NeutralOperator.Application.Bss;
 
 namespace GeoAssets.FieldService.Server;
 
-internal sealed record FtthDropInstallTransitionResponse(string OrderId, string Status, bool ActivationWebhookDispatched, string? ActivationWebhookFailureReason)
+/// <summary>
+/// The answer to a FTTH drop-install transition. XD01-653: <see cref="RowVersion"/> is the order's after it (the one the
+/// device's next action presents), and <see cref="Duplicate"/> is true for a replay of the action the order last applied.
+/// </summary>
+internal sealed record FtthDropInstallTransitionResponse(
+    string OrderId, string Status, bool ActivationWebhookDispatched, string? ActivationWebhookFailureReason, byte[] RowVersion,
+    bool Duplicate = false)
 {
     public static FtthDropInstallTransitionResponse FromResult(FtthDropInstallTransitionResult result) =>
-        new(result.Order.Id, result.Order.Status, result.ActivationWebhookDispatched, result.ActivationWebhookFailureReason);
+        new(result.Order.Id, result.Order.Status, result.ActivationWebhookDispatched, result.ActivationWebhookFailureReason,
+            result.Order.RowVersion);
 }

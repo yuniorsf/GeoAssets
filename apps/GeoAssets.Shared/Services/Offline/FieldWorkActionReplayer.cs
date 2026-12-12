@@ -1,3 +1,4 @@
+using GeoAssets.FieldService.FieldWork;
 using GeoAssets.Shared.Services.FieldWork;
 
 namespace GeoAssets.Shared.Services.Offline;
@@ -18,12 +19,16 @@ namespace GeoAssets.Shared.Services.Offline;
 ///
 /// XD01-652: an order whose photos were just uploaded starts from the RowVersion the last upload answered
 /// (<c>startingRowVersions</c>) — the upload changed the order on the server since it was pulled.
+///
+/// XD01-653: a FTTH drop-install order's actions go through its own route (<see cref="IFtthDropInstallTransitionClient"/>),
+/// where its OPM-budget and evidence-photo guards decide; they wait in the queue on a host that has no FTTH client.
 /// </summary>
 public sealed class FieldWorkActionReplayer(
     ILocalFieldWorkActionQueue actions,
     IFieldWorkTransitionClient transitions,
     ILocalServiceOrderStore orders,
-    IFieldServiceSyncClient syncClient)
+    IFieldServiceSyncClient syncClient,
+    IFtthDropInstallTransitionClient? ftthTransitions = null)
 {
     public async Task<FieldWorkActionReplay> ReplayAsync(
         IReadOnlyDictionary<string, byte[]>? startingRowVersions = null, CancellationToken ct = default)
@@ -35,16 +40,19 @@ public sealed class FieldWorkActionReplayer(
 
         foreach (var orderActions in pending.GroupBy(a => a.ServiceOrderId, StringComparer.Ordinal))
         {
+            var client = await ClientForAsync(orderActions.Key, ct).ConfigureAwait(false);
+            if (client is null) continue;
+
             var rowVersion = startingRowVersions?.GetValueOrDefault(orderActions.Key)
                 ?? await LastPulledRowVersionAsync(orderActions.Key, ct).ConfigureAwait(false);
             foreach (var action in orderActions)
             {
                 ct.ThrowIfCancellationRequested();
-                var outcome = await SendAsync(action, rowVersion, ct).ConfigureAwait(false);
+                var outcome = await SendAsync(client, action, rowVersion, ct).ConfigureAwait(false);
                 if (outcome is { Succeeded: false, Conflict: true }
                     && await CurrentRowVersionAsync(orderActions.Key, ct).ConfigureAwait(false) is { } current)
                 {
-                    outcome = await SendAsync(action, current, ct).ConfigureAwait(false);
+                    outcome = await SendAsync(client, action, current, ct).ConfigureAwait(false);
                 }
 
                 if (!outcome.Succeeded)
@@ -69,8 +77,18 @@ public sealed class FieldWorkActionReplayer(
     public async Task<HashSet<string>> OrdersWithPendingActionsAsync(CancellationToken ct = default) =>
         (await actions.GetPendingInOrderAsync(ct).ConfigureAwait(false)).Select(a => a.ServiceOrderId).ToHashSet(StringComparer.Ordinal);
 
-    private Task<FieldWorkTransitionOutcome> SendAsync(LocalFieldWorkAction action, byte[] rowVersion, CancellationToken ct) =>
-        transitions.AttemptTransitionAsync(
+    /// <summary>The route the order's actions replay through: FTTH's for a FTTH order (none without one), else field work's.</summary>
+    private async Task<IFieldWorkTransitionClient?> ClientForAsync(string orderId, CancellationToken ct)
+    {
+        var order = await orders.GetAsync(orderId, ct).ConfigureAwait(false);
+        return string.Equals(order?.OrderTypeId, FtthDropInstallOrderTypes.FtthDropInstallId, StringComparison.Ordinal)
+            ? ftthTransitions
+            : transitions;
+    }
+
+    private static Task<FieldWorkTransitionOutcome> SendAsync(
+        IFieldWorkTransitionClient client, LocalFieldWorkAction action, byte[] rowVersion, CancellationToken ct) =>
+        client.AttemptTransitionAsync(
             action.ServiceOrderId, action.ToStatus, rowVersion, action.Attributes,
             action.DeviceLongitude, action.DeviceLatitude, action.Id.ToString("D"), ct);
 

@@ -82,12 +82,23 @@ public sealed class FieldWorkOrderListTests : BunitContext
     }
 
     [Fact]
-    public void NoOrders_SaysSo_AndTheChecklistIsStillReachable()
+    public void NoOrders_SaysSo()
     {
         var cut = Render([]);
 
         cut.Find("[data-test=field-work-empty]").TextContent.Should().Contain("fieldWork.orders.empty");
-        cut.Find("a[data-test=ftth-checklist]").GetAttribute("href").Should().Be("/field-work/checklist");
+    }
+
+    [Fact]
+    public void AFtthDropInstallOrder_IsListedAndOpensItsChecklist_AnActivatedOneIsOnlyCounted()
+    {
+        var cut = Render([
+            Order("ftth-1", FtthDropInstallStatus.DropLaunch, FtthDropInstallOrderTypes.FtthDropInstallId),
+            Order("ftth-2", FtthDropInstallStatus.Activated, FtthDropInstallOrderTypes.FtthDropInstallId),
+        ]);
+
+        cut.Find("a[data-test=open-order]").GetAttribute("href").Should().Be("/field-work/checklist/ftth-1");
+        cut.Find("[data-test=field-work-finished]").TextContent.Should().EndWith(": 1");
     }
 
     [Fact]

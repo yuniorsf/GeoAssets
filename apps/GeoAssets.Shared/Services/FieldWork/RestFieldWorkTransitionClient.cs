@@ -10,9 +10,15 @@ namespace GeoAssets.Shared.Services.FieldWork;
 /// <c>RestServiceOrderRepository</c>'s/<c>RestFieldServiceSyncClient</c>'s shape (direct,
 /// non-caching, relative paths against an <see cref="HttpClient"/> whose
 /// <see cref="HttpClient.BaseAddress"/> the caller configures).
+///
+/// XD01-653: <paramref name="pathOf"/> names the route relative to that base for an order id — by default
+/// <c>{id}/field-work-transition</c>; the FTTH drop-install route (<c>{id}/transition</c> under its own base) takes the same
+/// request and answers the same status, RowVersion and duplicate flag.
 /// </summary>
-public sealed class RestFieldWorkTransitionClient(HttpClient http) : IFieldWorkTransitionClient
+public sealed class RestFieldWorkTransitionClient(HttpClient http, Func<string, string>? pathOf = null) : IFieldWorkTransitionClient
 {
+    private readonly Func<string, string> _pathOf = pathOf ?? (id => $"{id}/field-work-transition");
+
     private static readonly JsonSerializerOptions _opts = GeoJsonSerializer.Options;
 
     /// <summary>Property names match the server's internal <c>FieldWorkTransitionRequest</c> record exactly, same camelCase round-trip reason as <c>PushServiceOrderItem</c>.</summary>
@@ -20,7 +26,7 @@ public sealed class RestFieldWorkTransitionClient(HttpClient http) : IFieldWorkT
         string NewStatus, byte[] RowVersion, Dictionary<string, string>? Attributes, double? DeviceLongitude, double? DeviceLatitude,
         string? IdempotencyKey);
 
-    private sealed record Response(string ServiceOrderId, string Status, byte[] RowVersion, bool Duplicate = false);
+    private sealed record Response(string Status, byte[] RowVersion, bool Duplicate = false);
 
     public async Task<FieldWorkTransitionOutcome> AttemptTransitionAsync(
         string serviceOrderId,
@@ -40,7 +46,7 @@ public sealed class RestFieldWorkTransitionClient(HttpClient http) : IFieldWorkT
             deviceLatitude,
             idempotencyKey);
 
-        var httpResponse = await http.PostAsJsonAsync($"{serviceOrderId}/field-work-transition", request, _opts, ct).ConfigureAwait(false);
+        var httpResponse = await http.PostAsJsonAsync(_pathOf(serviceOrderId), request, _opts, ct).ConfigureAwait(false);
         if (!httpResponse.IsSuccessStatusCode)
         {
             return FieldWorkTransitionOutcome.Rejected(await ExtractReasonAsync(httpResponse, ct).ConfigureAwait(false)) with

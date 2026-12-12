@@ -163,13 +163,13 @@ internal static class FieldWorkTransitionRestApiExtensions
 
     /// <summary>
     /// Merges the request's attributes (and its idempotency key) into <paramref name="order"/> and answers its device
-    /// point, if any.
+    /// point, if any. The photo route's attributes are not taken from a request (<see cref="PhotoOwnedAttributes"/>).
     /// </summary>
     private static GeoPoint? MergeRequest(ServiceOrder order, FieldWorkTransitionRequest request)
     {
         if (request.Attributes is { Count: > 0 })
         {
-            foreach (var (key, value) in request.Attributes)
+            foreach (var (key, value) in request.Attributes.Where(a => !PhotoOwnedAttributes.Contains(a.Key)))
                 order.Attributes[key] = value;
         }
 

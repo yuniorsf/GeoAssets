@@ -28,14 +28,13 @@ namespace GeoAssets.FieldService.Server.Tests;
 
 /// <summary>
 /// Integration coverage for XD01-280's order-spawn path on <c>IspModuleRestApiExtensions</c>
-/// (the <c>EventType == "order.spawn"</c> branch added to the XD01-279 ingest shell) and for
-/// the new <c>FtthDropInstallRestApiExtensions</c> transition endpoint — kept in one file since
-/// both share the same FTTH drop-install order lifecycle and fake repository setup.
+/// (the <c>EventType == "order.spawn"</c> branch added to the XD01-279 ingest shell). The FTTH
+/// drop-install transition endpoint's coverage moved to <see cref="FtthDropInstallTransitionApiTests"/>
+/// (XD01-653), whose route now needs the database this file's fake repository doesn't have.
 /// </summary>
-public sealed class IspOrderSpawnAndFtthTransitionRoutingTests
+public sealed class IspOrderSpawnRoutingTests
 {
     private const string IngestUri = "/api/field-service/isp/webhooks/ingest";
-    private const string TransitionUriPrefix = "/api/field-service/isp/ftth-drop-install";
 
     private sealed class NoOpAuthenticationHandler(
         IOptionsMonitor<AuthenticationSchemeOptions> options, ILoggerFactory logger, UrlEncoder encoder)
@@ -176,7 +175,6 @@ public sealed class IspOrderSpawnAndFtthTransitionRoutingTests
                     app.UseEndpoints(endpoints =>
                     {
                         endpoints.MapIspModuleApi();
-                        endpoints.MapFtthDropInstallApi();
                     });
                 });
             })
@@ -184,20 +182,6 @@ public sealed class IspOrderSpawnAndFtthTransitionRoutingTests
 
         return host.GetTestServer();
     }
-
-    private static ServiceOrder OntProvisionedOrder(string id, Guid organizationId, string providerId = "IXC") => new()
-    {
-        Id = id,
-        Status = FtthDropInstallStatus.OntProvisioned,
-        OrganizationId = organizationId,
-        Attributes =
-        {
-            [BssOrderAttributes.ProviderIdKey] = providerId,
-            [BssOrderAttributes.SubscriberIdKey] = "cli-1",
-            [FtthDropInstallChecklistAttributes.OntFsanKey] = "FSAN123",
-            [FtthDropInstallChecklistAttributes.OntMacAddressKey] = "AA:BB:CC:DD:EE:FF",
-        },
-    };
 
     [Fact]
     public async Task IngestWebhook_WellFormedIxcOrderSpawn_Returns201AndPersistsOrder()
@@ -279,114 +263,6 @@ public sealed class IspOrderSpawnAndFtthTransitionRoutingTests
         var response = await client.PostAsJsonAsync(
             new Uri(IngestUri, UriKind.Relative),
             new IspWebhookIngestRequest("IXC", "order.updated", """{"status":"completed"}"""));
-
-        response.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
-    }
-
-    [Fact]
-    public async Task Transition_UnknownOrderId_Returns404()
-    {
-        var repository = new InMemoryServiceOrderRepository();
-        using var server = await BuildServerAsync(repository, new FakeBssOssOutboundWebhookDispatcher(), Guid.NewGuid());
-        using var client = server.CreateClient();
-        client.DefaultRequestHeaders.Add("X-Test-Authenticated", "true");
-
-        var response = await client.PostAsJsonAsync(
-            new Uri($"{TransitionUriPrefix}/missing-order/transition", UriKind.Relative),
-            new FtthDropInstallTransitionRequest(FtthDropInstallStatus.CtoPortTest));
-
-        response.StatusCode.Should().Be(HttpStatusCode.NotFound);
-    }
-
-    [Fact]
-    public async Task Transition_OrderBelongsToDifferentOrganization_Returns404()
-    {
-        var repository = new InMemoryServiceOrderRepository();
-        repository.Seed(new ServiceOrder { Id = "order-1", Status = FtthDropInstallStatus.CrmSale, OrganizationId = Guid.NewGuid() });
-        using var server = await BuildServerAsync(repository, new FakeBssOssOutboundWebhookDispatcher(), Guid.NewGuid());
-        using var client = server.CreateClient();
-        client.DefaultRequestHeaders.Add("X-Test-Authenticated", "true");
-
-        var response = await client.PostAsJsonAsync(
-            new Uri($"{TransitionUriPrefix}/order-1/transition", UriKind.Relative),
-            new FtthDropInstallTransitionRequest(FtthDropInstallStatus.CtoPortTest));
-
-        response.StatusCode.Should().Be(HttpStatusCode.NotFound);
-    }
-
-    [Fact]
-    public async Task Transition_CrmSaleToCtoPortTest_Returns200WithNoDispatch()
-    {
-        var organizationId = Guid.NewGuid();
-        var repository = new InMemoryServiceOrderRepository();
-        repository.Seed(new ServiceOrder { Id = "order-1", Status = FtthDropInstallStatus.CrmSale, OrganizationId = organizationId });
-        var dispatcher = new FakeBssOssOutboundWebhookDispatcher();
-        using var server = await BuildServerAsync(repository, dispatcher, organizationId);
-        using var client = server.CreateClient();
-        client.DefaultRequestHeaders.Add("X-Test-Authenticated", "true");
-
-        var response = await client.PostAsJsonAsync(
-            new Uri($"{TransitionUriPrefix}/order-1/transition", UriKind.Relative),
-            new FtthDropInstallTransitionRequest(FtthDropInstallStatus.CtoPortTest));
-
-        response.StatusCode.Should().Be(HttpStatusCode.OK);
-        var body = await response.Content.ReadFromJsonAsync<FtthDropInstallTransitionResponse>();
-        body!.Status.Should().Be(FtthDropInstallStatus.CtoPortTest);
-        body.ActivationWebhookDispatched.Should().BeFalse();
-        dispatcher.CallCount.Should().Be(0);
-    }
-
-    [Fact]
-    public async Task Transition_ToActivatedWithValidIxcAttributes_Returns200AndDispatches()
-    {
-        var organizationId = Guid.NewGuid();
-        var repository = new InMemoryServiceOrderRepository();
-        repository.Seed(OntProvisionedOrder("order-1", organizationId));
-        var dispatcher = new FakeBssOssOutboundWebhookDispatcher();
-        using var server = await BuildServerAsync(repository, dispatcher, organizationId);
-        using var client = server.CreateClient();
-        client.DefaultRequestHeaders.Add("X-Test-Authenticated", "true");
-
-        var response = await client.PostAsJsonAsync(
-            new Uri($"{TransitionUriPrefix}/order-1/transition", UriKind.Relative),
-            new FtthDropInstallTransitionRequest(FtthDropInstallStatus.Activated));
-
-        response.StatusCode.Should().Be(HttpStatusCode.OK);
-        var body = await response.Content.ReadFromJsonAsync<FtthDropInstallTransitionResponse>();
-        body!.ActivationWebhookDispatched.Should().BeTrue();
-        dispatcher.CallCount.Should().Be(1);
-        dispatcher.LastProviderId.Should().Be("IXC");
-    }
-
-    [Fact]
-    public async Task Transition_IllegalTransitionSkippingChain_Returns400()
-    {
-        var organizationId = Guid.NewGuid();
-        var repository = new InMemoryServiceOrderRepository();
-        repository.Seed(new ServiceOrder { Id = "order-1", Status = FtthDropInstallStatus.CrmSale, OrganizationId = organizationId });
-        var dispatcher = new FakeBssOssOutboundWebhookDispatcher();
-        using var server = await BuildServerAsync(repository, dispatcher, organizationId);
-        using var client = server.CreateClient();
-        client.DefaultRequestHeaders.Add("X-Test-Authenticated", "true");
-
-        var response = await client.PostAsJsonAsync(
-            new Uri($"{TransitionUriPrefix}/order-1/transition", UriKind.Relative),
-            new FtthDropInstallTransitionRequest(FtthDropInstallStatus.Activated));
-
-        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
-        dispatcher.CallCount.Should().Be(0);
-    }
-
-    [Fact]
-    public async Task Transition_NoAuthenticatedPrincipal_Returns401()
-    {
-        var repository = new InMemoryServiceOrderRepository();
-        using var server = await BuildServerAsync(repository, new FakeBssOssOutboundWebhookDispatcher(), Guid.NewGuid());
-        using var client = server.CreateClient();
-
-        var response = await client.PostAsJsonAsync(
-            new Uri($"{TransitionUriPrefix}/order-1/transition", UriKind.Relative),
-            new FtthDropInstallTransitionRequest(FtthDropInstallStatus.CtoPortTest));
 
         response.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
     }

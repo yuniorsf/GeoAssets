@@ -15,7 +15,9 @@ namespace GeoAssets.FieldService.Server;
 /// XD01-652: a field-work order's evidence photos.
 /// <list type="bullet">
 /// <item><description>
-/// <c>POST /api/field-service/orders/{id}/photos?stage=Before|During|After&amp;itemCode=…</c>, the body the signed JPEG
+/// <c>POST /api/field-service/orders/{id}/photos?stage=Before|During|After&amp;itemCode=…</c> — or, for a FTTH drop-install
+/// order (XD01-653), <c>?slot=CtoConnection|DropAnchorTag|PtoAndOnt|CustomerSignOnGlass</c>, recorded in the order's
+/// <c>ftthEvidenceSlots</c> (<see cref="ServiceOrderFtthEvidenceAttributes"/>) instead — the body the signed JPEG
 /// itself. Refused when larger than <see cref="FieldWorkEvidenceOptions.MaxPhotoBytes"/> (<c>413</c>), when not a JPEG
 /// (<c>415</c>), and when its signature does not verify against the order's evidence key or was made for another order
 /// (<c>422</c>). An upload whose bytes the order already holds is answered <c>200</c> with <c>Duplicate: true</c> and
@@ -92,6 +94,7 @@ internal static class FieldWorkPhotoRestApiExtensions
         string serviceOrderId,
         [FromQuery] string? stage,
         [FromQuery] string? itemCode,
+        [FromQuery] string? slot,
         HttpRequest request,
         IServiceOrderRepository serviceOrders,
         [FromServices] FieldServiceCrossOrganizationAccess access,
@@ -110,12 +113,18 @@ internal static class FieldWorkPhotoRestApiExtensions
         if (string.IsNullOrEmpty(uploadedBy))
             return Results.Unauthorized();
 
-        if (!TryReadTarget(stage, itemCode, out var photoStage, out var refusal))
+        if (!TryReadTarget(stage, itemCode, slot, out var target, out var refusal))
             return refusal;
 
         var existing = await FindWorkableAsync(serviceOrderId, serviceOrders, access, ct).ConfigureAwait(false);
         if (existing is not ServiceOrder order)
             return Results.NotFound();
+
+        if (target.Slot is not null != IsFtth(order))
+        {
+            return Problem(StatusCodes.Status400BadRequest, PhotoInvalidCode, "The photo's target does not fit the order.",
+                "A FTTH drop-install order takes slot photos; any other order takes stage and itemCode.");
+        }
 
         var content = await ReadBodyAsync(request, options.Value.MaxPhotoBytes, ct).ConfigureAwait(false);
         if (content is null)
@@ -132,7 +141,8 @@ internal static class FieldWorkPhotoRestApiExtensions
         if (stored is not null)
         {
             return Results.Ok(new FieldWorkPhotoUploadResponse(
-                stored.Id, order.Id, stored.Stage.ToString(), stored.ItemCode, contentHash, Duplicate: true, order.RowVersion));
+                stored.Id, order.Id, stored.Stage?.ToString(), stored.ItemCode, contentHash, Duplicate: true, order.RowVersion,
+                stored.Slot?.ToString()));
         }
 
         var signature = VerifySignature(content, KeyOf(options.Value, order), order.Id);
@@ -140,8 +150,9 @@ internal static class FieldWorkPhotoRestApiExtensions
             return signature.Refusal!;
 
         var photo = new FieldWorkPhoto(
-            Guid.NewGuid(), order.Id, tenantContext.CurrentOrganizationId, order.OrganizationId, photoStage, itemCode!,
-            contentHash, descriptor.Signature, content.LongLength, descriptor.CapturedAtUtc, timeProvider.GetUtcNow(), uploadedBy);
+            Guid.NewGuid(), order.Id, tenantContext.CurrentOrganizationId, order.OrganizationId, target.Stage, target.ItemCode,
+            contentHash, descriptor.Signature, content.LongLength, descriptor.CapturedAtUtc, timeProvider.GetUtcNow(), uploadedBy,
+            target.Slot);
         return await StoreAsync(order, photo, content, serviceOrders, photos, db, timeProvider, ct).ConfigureAwait(false);
     }
 
@@ -150,11 +161,19 @@ internal static class FieldWorkPhotoRestApiExtensions
         IFieldWorkPhotoStore photos, ServiceOrderDbContext db, TimeProvider timeProvider, CancellationToken ct)
     {
         var rowVersion = order.RowVersion;
-        order.Attributes[ServiceOrderPhotoEvidenceAttributes.EvidenceStagesKey] = ServiceOrderPhotoEvidenceAttributes.WithEvidence(
-            order.Attributes, photo.ItemCode, photo.Stage, photo.EvidenceSignature);
+        if (photo.Slot is { } slot)
+        {
+            ServiceOrderFtthEvidenceAttributes.RecordCapturedSlot(order, slot);
+        }
+        else
+        {
+            order.Attributes[ServiceOrderPhotoEvidenceAttributes.EvidenceStagesKey] = ServiceOrderPhotoEvidenceAttributes.WithEvidence(
+                order.Attributes, photo.ItemCode!, photo.Stage!.Value, photo.EvidenceSignature);
+        }
+
         order.UpdatedAt = timeProvider.GetUtcNow().UtcDateTime;
         var entry = new OrderActionLog(OrderAction.Execute, photo.UploadedBy, order.UpdatedAt.Value,
-            Comment: $"Photo {photo.Stage} {photo.ItemCode}", ResultingStatus: order.Status);
+            Comment: photo.Slot is { } named ? $"Photo {named}" : $"Photo {photo.Stage} {photo.ItemCode}", ResultingStatus: order.Status);
 
         try
         {
@@ -164,7 +183,8 @@ internal static class FieldWorkPhotoRestApiExtensions
             return Results.Created(
                 $"/api/field-service/orders/{Uri.EscapeDataString(order.Id)}/photos/{photo.Id:D}",
                 new FieldWorkPhotoUploadResponse(
-                    photo.Id, order.Id, photo.Stage.ToString(), photo.ItemCode, photo.ContentHash, Duplicate: false, saved.RowVersion));
+                    photo.Id, order.Id, photo.Stage?.ToString(), photo.ItemCode, photo.ContentHash, Duplicate: false, saved.RowVersion,
+                    photo.Slot?.ToString()));
         }
         catch (ServiceOrderConcurrencyException)
         {
@@ -185,11 +205,29 @@ internal static class FieldWorkPhotoRestApiExtensions
     private static string KeyOf(FieldWorkEvidenceOptions options, IServiceOrder order) =>
         FieldWorkEvidenceKeys.Derive(options.SigningKey!, order.OrganizationId, order.Id);
 
-    private static bool TryReadTarget(string? stage, string? itemCode, out PhotoGatingStage photoStage, out IResult refusal)
+    private static bool IsFtth(ServiceOrder order) =>
+        string.Equals(order.OrderTypeId, FtthDropInstallOrderTypes.FtthDropInstallId, StringComparison.Ordinal);
+
+    /// <summary>The photo's target: a FTTH evidence <paramref name="slot"/> alone, or a gating stage with its item.</summary>
+    private static bool TryReadTarget(string? stage, string? itemCode, string? slot, out PhotoTarget target, out IResult refusal)
     {
         refusal = Results.Empty;
+        target = new PhotoTarget(null, null, null);
+        if (slot is not null)
+        {
+            var slotName = Enum.GetNames<FtthEvidenceSlot>().FirstOrDefault(n => string.Equals(n, slot, StringComparison.OrdinalIgnoreCase));
+            if (slotName is null || stage is not null || itemCode is not null)
+            {
+                refusal = Problem(StatusCodes.Status400BadRequest, PhotoInvalidCode, "The photo's slot is invalid.",
+                    $"slot must be one of {string.Join(", ", Enum.GetNames<FtthEvidenceSlot>())}, without stage or itemCode.");
+                return false;
+            }
+
+            target = new PhotoTarget(null, null, Enum.Parse<FtthEvidenceSlot>(slotName));
+            return true;
+        }
+
         var stageName = Enum.GetNames<PhotoGatingStage>().FirstOrDefault(n => string.Equals(n, stage, StringComparison.OrdinalIgnoreCase));
-        photoStage = stageName is null ? default : Enum.Parse<PhotoGatingStage>(stageName);
         if (stageName is null)
         {
             refusal = Problem(StatusCodes.Status400BadRequest, PhotoInvalidCode, "The photo's stage is required.",
@@ -204,6 +242,7 @@ internal static class FieldWorkPhotoRestApiExtensions
             return false;
         }
 
+        target = new PhotoTarget(Enum.Parse<PhotoGatingStage>(stageName), itemCode, null);
         return true;
     }
 
@@ -276,6 +315,8 @@ internal static class FieldWorkPhotoRestApiExtensions
         title: title,
         type: code,
         extensions: new Dictionary<string, object?>(StringComparer.Ordinal) { ["code"] = code });
+
+    private sealed record PhotoTarget(PhotoGatingStage? Stage, string? ItemCode, FtthEvidenceSlot? Slot);
 
     private sealed record SignatureCheck(EvidenceSignatureDescriptor? Descriptor, IResult? Refusal);
 }

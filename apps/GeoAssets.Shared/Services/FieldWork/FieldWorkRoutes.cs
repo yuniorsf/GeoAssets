@@ -1,3 +1,5 @@
+using GeoAssets.FieldService.FieldWork;
+
 namespace GeoAssets.Shared.Services.FieldWork;
 
 /// <summary>
@@ -10,7 +12,12 @@ public static class FieldWorkRoutes
     public const string Orders = "/field-work";
 
     /// <summary>The FTTH drop checklist.</summary>
-    public const string Checklist = "/field-work/checklist";
+    /// <summary>XD01-653: the FTTH drop-install checklist of a synced FTTH order.</summary>
+    public static string Checklist(string orderId) => $"/field-work/checklist/{Uri.EscapeDataString(orderId)}";
+
+    /// <summary>XD01-653: where an order of the Field work list opens — a FTTH order's checklist, else its execution page.</summary>
+    public static string Open(string orderId, string? orderTypeId) =>
+        IsFtthDropInstallOrderType(orderTypeId) ? Checklist(orderId) : Execution(orderId);
 
     /// <summary>The execution page of one order.</summary>
     public static string Execution(string orderId) => $"/field-work/execution/{Uri.EscapeDataString(orderId)}";
@@ -21,4 +28,8 @@ public static class FieldWorkRoutes
     /// <summary>Whether <paramref name="orderTypeId"/> is a field-work order type (the execution page's own test).</summary>
     public static bool IsFieldWorkOrderType(string? orderTypeId) =>
         orderTypeId is not null && orderTypeId.StartsWith("field-work", StringComparison.Ordinal);
+
+    /// <summary>XD01-653: a FTTH drop-install order, worked through its checklist.</summary>
+    public static bool IsFtthDropInstallOrderType(string? orderTypeId) =>
+        string.Equals(orderTypeId, FtthDropInstallOrderTypes.FtthDropInstallId, StringComparison.Ordinal);
 }
