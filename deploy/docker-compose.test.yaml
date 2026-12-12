@@ -298,6 +298,7 @@ services:
       ServiceAuth__ClientId: a6000000-0000-4000-8000-000000000526
       ServiceAuth__ClientSecret: geoassets-service-caller-secret
       ServiceAuth__Scope: api://11111111-0000-4000-8000-000000000526/.default
+      ServiceAuth__InstanceDiscovery: "false"   # XD01-657: the test IdP is not a Microsoft host
       Workflow__Outbox__Transport: Kafka
       WorkflowKafka__BootstrapServers: redpanda:9092
       WorkflowKafka__TopicName: geoassets.workflow
@@ -349,6 +350,7 @@ services:
       ServiceAuth__ClientId: a6000000-0000-4000-8000-000000000526
       ServiceAuth__ClientSecret: geoassets-service-caller-secret
       ServiceAuth__Scope: api://11111111-0000-4000-8000-000000000526/.default
+      ServiceAuth__InstanceDiscovery: "false"   # XD01-657: the test IdP is not a Microsoft host
     depends_on:
       seed:
         condition: service_completed_successfully

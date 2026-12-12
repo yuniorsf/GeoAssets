@@ -19,16 +19,26 @@ internal sealed class EntraCiamServiceAuthTokenProvider : IServiceAuthTokenProvi
     /// the token is never asked from <c>login.microsoftonline.com</c>.
     /// </param>
     public EntraCiamServiceAuthTokenProvider(ServiceAuthOptions options, Uri authority)
+        : this(options, authority, httpClientFactory: null)
+    {
+    }
+
+    /// <summary>As the public constructor, with MSAL's HTTP client given (tests).</summary>
+    internal EntraCiamServiceAuthTokenProvider(ServiceAuthOptions options, Uri authority, IMsalHttpClientFactory? httpClientFactory)
     {
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(authority);
 
         Authority = authority;
-        _app = ConfidentialClientApplicationBuilder
+        var builder = ConfidentialClientApplicationBuilder
             .Create(options.ClientId)
             .WithClientSecret(options.ClientSecret)
-            .WithAuthority(authority)
-            .Build();
+            .WithAuthority(authority);
+        if (!options.InstanceDiscovery)
+            builder = builder.WithInstanceDiscovery(false);
+        if (httpClientFactory is not null)
+            builder = builder.WithHttpClientFactory(httpClientFactory);
+        _app = builder.Build();
         _scopes = [options.Scope];
     }
 
