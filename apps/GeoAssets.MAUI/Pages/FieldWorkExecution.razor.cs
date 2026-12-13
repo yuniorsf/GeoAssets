@@ -1,5 +1,6 @@
 using GeoAssets.FieldService.FieldWork;
 using GeoAssets.Identity.Authentication;
+using GeoAssets.MAUI.Services.FieldWork;
 using GeoAssets.Shared.Services.FieldWork;
 using GeoAssets.Shared.Services.Offline;
 using GeoAssets.Workflow.Orders;
@@ -9,7 +10,7 @@ using Microsoft.Maui.Devices.Sensors;
 
 namespace GeoAssets.MAUI.Pages;
 
-public sealed partial class FieldWorkExecution
+public sealed partial class FieldWorkExecution : IDisposable
 {
     [Inject] private ILocalServiceOrderStore LocalServiceOrderStore { get; set; } = default!;
     [Inject] private FieldWorkActionRecorder Recorder { get; set; } = default!;
@@ -29,6 +30,9 @@ public sealed partial class FieldWorkExecution
     private string? _lastExplanation;
     private string? _syncNote;
     private bool _busy;
+
+    // XD01-671: the last action while it waits for the network, so a later (background) sync can settle its note.
+    private Guid? _waitingActionId;
 
     // XD01-651: a measurement recorded on the order (FieldWorkMeasurements), without moving it.
     private string _measurementKey = string.Empty;
@@ -50,6 +54,7 @@ public sealed partial class FieldWorkExecution
     protected override async Task OnInitializedAsync()
     {
         if (AuthStateTask is not null) await AuthStateTask;
+        Sync.Changed += OnSyncChanged;
 
         var orders = await LocalServiceOrderStore.GetAllAsync();
         _order = string.IsNullOrEmpty(OrderId)
@@ -164,18 +169,49 @@ public sealed partial class FieldWorkExecution
             StateHasChanged();
 
             await Sync.SyncAsync(OfflineSyncReason.OnDemand);
-            var queued = (await Actions.GetPendingInOrderAsync()).FirstOrDefault(a => a.Id == recording.ActionId);
-            (_syncNote, _lastExplanation) = queued switch
-            {
-                null => ("Sent to the server.", null),
-                { LastError: { } error } => ("Not sent: the server refused it.", error),
-                _ => ("Saved on this device; it will be sent when you are back online.", null),
-            };
-            _order = await LocalServiceOrderStore.GetAsync(_order!.Id) ?? _order;
+            await SettleAsync(recording.ActionId);
         }
         finally
         {
             _busy = false;
         }
     }
+
+    /// <summary>Reads the action's state after a sync into the note, and the order as the device now holds it.</summary>
+    private async Task SettleAsync(Guid? actionId)
+    {
+        var queued = (await Actions.GetPendingInOrderAsync()).FirstOrDefault(a => a.Id == actionId);
+        (_syncNote, _lastExplanation) = FieldWorkSyncNote.Of(queued);
+        _waitingActionId = FieldWorkSyncNote.IsWaiting(queued) ? actionId : null;
+        if (_order is not null) _order = await LocalServiceOrderStore.GetAsync(_order.Id) ?? _order;
+    }
+
+    /// <summary>
+    /// XD01-671: a sync the page didn't ask for (reconnection, the periodic one) settles the waiting action's note —
+    /// "Sent to the server." once it went out — instead of leaving "it will be sent" on screen. Re-read on every change
+    /// (a cheap local read): the run's end is raised before its task completes, so <c>IsRunning</c> can't tell it apart.
+    /// </summary>
+    private void OnSyncChanged(object? sender, EventArgs e)
+    {
+        if (_waitingActionId is null || _busy) return;
+        _ = InvokeAsync(SettleWaitingActionAsync);
+    }
+
+    private async Task SettleWaitingActionAsync()
+    {
+        if (_waitingActionId is not { } actionId || _busy) return;
+        try
+        {
+            await SettleAsync(actionId);
+        }
+        catch (Exception ex)
+        {
+            // An event-driven refresh has no caller to throw to: the page shows what went wrong instead.
+            _lastExplanation = ex.Message;
+        }
+
+        StateHasChanged();
+    }
+
+    public void Dispose() => Sync.Changed -= OnSyncChanged;
 }
