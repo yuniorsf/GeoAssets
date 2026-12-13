@@ -801,6 +801,7 @@
   "permissions.serviceorders.assign": "Assign orders to technicians",
   "permissions.serviceorders.complete": "Mark orders as completed",
   "permissions.serviceorders.cancel": "Cancel service orders",
+  "permissions.serviceorders.approve": "Approve and inspect completed work (US catalog and ledger)",
   "permissions.features.read": "View GIS assets",
   "permissions.features.edit": "Edit GIS assets",
   "permissions.features.delete": "Delete GIS assets",

@@ -29,13 +29,13 @@ public class GeoIdentitySeederTests
         await GeoIdentitySeeder.SeedAsync(db, time);
 
         (await db.Organizations.CountAsync()).Should().Be(1);
-        (await db.Permissions.CountAsync()).Should().Be(31);
+        (await db.Permissions.CountAsync()).Should().Be(32);
         (await db.Roles.CountAsync()).Should().Be(5);
         (await db.Policies.CountAsync()).Should().Be(5);
     }
 
     [Fact]
-    public async Task SeedAsync_AdministratorRole_IsLinkedToItsTwentyNinePermissions()
+    public async Task SeedAsync_AdministratorRole_IsLinkedToItsThirtyOnePermissions()
     {
         // Guards the ChangeTracker lookup in AddRoleAsync: permissions and roles are
         // added in the *same* SaveChanges batch, so a naive database-only lookup for
@@ -51,7 +51,7 @@ public class GeoIdentitySeederTests
         var adminRolePermissionCount = await db.RolePermissions
             .CountAsync(rp => rp.RoleId == GeoIdentitySeeder.AdminRoleId);
 
-        adminRolePermissionCount.Should().Be(30);
+        adminRolePermissionCount.Should().Be(31);
     }
 
     [Fact]
@@ -73,7 +73,7 @@ public class GeoIdentitySeederTests
             .SingleAsync(rp => rp.RoleId == GeoIdentitySeeder.AdminRoleId && rp.Permission!.Code == "users:read");
         db.RolePermissions.Remove(usersReadGrant);
         await db.SaveChangesAsync();
-        (await db.RolePermissions.CountAsync(rp => rp.RoleId == GeoIdentitySeeder.AdminRoleId)).Should().Be(29);
+        (await db.RolePermissions.CountAsync(rp => rp.RoleId == GeoIdentitySeeder.AdminRoleId)).Should().Be(30);
 
         await GeoIdentitySeeder.SeedAsync(db, new FakeTimeProvider());
 
@@ -82,7 +82,7 @@ public class GeoIdentitySeederTests
             .Join(db.Permissions, rp => rp.PermissionId, p => p.Id, (rp, p) => p.Code)
             .ToListAsync();
         adminCodes.Should().Contain("users:read");
-        adminCodes.Should().HaveCount(30);
+        adminCodes.Should().HaveCount(31);
     }
 
     [Fact]
@@ -98,11 +98,11 @@ public class GeoIdentitySeederTests
         await GeoIdentitySeeder.SeedAsync(db, time);
 
         (await db.Organizations.CountAsync()).Should().Be(1);
-        (await db.Permissions.CountAsync()).Should().Be(31);
+        (await db.Permissions.CountAsync()).Should().Be(32);
         (await db.Roles.CountAsync()).Should().Be(5);
         (await db.Policies.CountAsync()).Should().Be(5);
         (await db.RolePermissions.CountAsync(rp => rp.RoleId == GeoIdentitySeeder.AdminRoleId))
-            .Should().Be(30);
+            .Should().Be(31);
     }
 
     [Fact]
@@ -275,7 +275,7 @@ public class GeoIdentitySeederTests
         role.IsBuiltIn.Should().BeTrue();
         (await CodesOfAsync(db, GeoIdentitySeeder.OrderSupervisorRoleId)).Should().BeEquivalentTo([
             "serviceorders:create", "serviceorders:read", "serviceorders:assign",
-            "serviceorders:complete", "serviceorders:cancel",
+            "serviceorders:complete", "serviceorders:cancel", "serviceorders:approve",
             "features:read", "reports:export", "projects:read",
         ]);
     }
@@ -345,7 +345,7 @@ public class GeoIdentitySeederTests
         await GeoIdentitySeeder.SeedAsync(db, new FakeTimeProvider());
 
         var permissions = await db.Permissions.ToListAsync();
-        permissions.Should().HaveCount(31);
+        permissions.Should().HaveCount(32);
         foreach (var permission in permissions)
         {
             permission.Description.Should().StartWith("permissions.",
@@ -521,5 +521,53 @@ public class GeoIdentitySeederTests
 
         (await db.RolePermissions.AnyAsync(rp => rp.RoleId == GeoIdentitySeeder.AdminRoleId && rp.Permission!.Code == "features:reference"))
             .Should().BeTrue();
+    }
+
+    // ── XD01-669: serviceorders:approve — FieldService's inspection, US catalog and ledger writes (XD01-655) ──
+
+    [Fact]
+    public async Task SeedAsync_ServiceOrdersApprove_IsSeededAndGrantedToTheAdministratorAndBothSupervisors()
+    {
+        using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        using var db = NewContext(connection);
+        await db.Database.EnsureCreatedAsync();
+
+        await GeoIdentitySeeder.SeedAsync(db, new FakeTimeProvider());
+
+        var permission = await db.Permissions.SingleAsync(p => p.Code == "serviceorders:approve");
+        permission.Resource.Should().Be("serviceorders");
+        permission.Action.Should().Be("approve");
+        permission.Description.Should().Be("permissions.serviceorders.approve");
+        var holders = await db.RolePermissions
+            .Where(rp => rp.PermissionId == permission.Id)
+            .Select(rp => rp.RoleId)
+            .ToListAsync();
+        holders.Should().BeEquivalentTo([
+            GeoIdentitySeeder.AdminRoleId, GeoIdentitySeeder.SupervisorRoleId, GeoIdentitySeeder.OrderSupervisorRoleId]);
+    }
+
+    [Fact]
+    public async Task SeedAsync_ExistingDatabaseWithoutServiceOrdersApprove_AddsThePermissionAndGrantsIt()
+    {
+        using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        using var db = NewContext(connection);
+        await db.Database.EnsureCreatedAsync();
+        await GeoIdentitySeeder.SeedAsync(db, new FakeTimeProvider());
+        var permission = await db.Permissions.SingleAsync(p => p.Code == "serviceorders:approve");
+        db.RolePermissions.RemoveRange(db.RolePermissions.Where(rp => rp.PermissionId == permission.Id));
+        db.Permissions.Remove(permission);
+        await db.SaveChangesAsync();
+
+        await GeoIdentitySeeder.SeedAsync(db, new FakeTimeProvider());
+
+        foreach (var roleId in new[] { GeoIdentitySeeder.AdminRoleId, GeoIdentitySeeder.SupervisorRoleId, GeoIdentitySeeder.OrderSupervisorRoleId })
+        {
+            (await CodesOfAsync(db, roleId)).Should().Contain("serviceorders:approve");
+        }
+
+        (await CodesOfAsync(db, GeoIdentitySeeder.TechnicianRoleId)).Should().NotContain("serviceorders:approve");
+        (await CodesOfAsync(db, GeoIdentitySeeder.ReadOnlyRoleId)).Should().NotContain("serviceorders:approve");
     }
 }
