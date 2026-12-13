@@ -193,7 +193,7 @@ scripts/maui-device-e2e.sh gps -15.7943 -47.8826 --seconds 90 &   # GNSS fixes w
 scripts/maui-device-e2e.sh camera-qr 'YT-000123'                  # the next photo is of this QR code
 scripts/maui-device-e2e.sh camera-image evidence.jpg              # … or of this image
 scripts/maui-device-e2e.sh camera-shoot                           # once the app opened the camera: shutter, then keep it
-scripts/maui-device-e2e.sh offline on                             # airplane mode and no adb reverse; `offline off` undoes both
+scripts/maui-device-e2e.sh offline on                             # airplane mode, no adb reverse, open connections closed; `offline off` undoes it
 ```
 
 - **What the app talks to**: the stack's gateway (`http://localhost:18090`) and identity provider
@@ -206,7 +206,10 @@ scripts/maui-device-e2e.sh offline on                             # airplane mod
 - **The emulator's trust store** is changed only in memory (tmpfs + bind mounts): a reboot restores it. The script then
   re-adds the CA (it checks the zygote's store first).
 - **Offline steps**: airplane mode alone does not cut the app off — `adb reverse` tunnels `localhost` over the adb
-  link — so `offline on` also removes the tunnels and `offline off` restores them. The script grants the app location
+  link — so `offline on` also removes the tunnels and `offline off` restores them. Removing a tunnel keeps the
+  connections it already carries, and the app's HTTP client reuses its pooled one, so an action right after would
+  still be sent: `offline on` closes the device's connections to 18085/18090 (`ss -K`, as root) and fails if any is
+  left (XD01-672). The script grants the app location
   and camera up front, so no system prompt stops a run.
 - **GNSS**: an AVD made with `hw.gps=no` acknowledges `adb emu geo fix` and drops it (`dumpsys location`: gps
   `last location=null`); `emulator` sets `hw.gps=yes`. The fix comes through the emulator's GNSS hardware, so the app's

@@ -39,8 +39,10 @@
 #                only the left 9/16 of a 4:3 image (its 960 x 1280 portrait still) — frame the subject there.
 # camera-qr      camera-image of a QR code of the text (deploy/test/device/QrImage.cs, framed for that crop).
 # camera-shoot   on the system camera an app opened for a photo, presses the shutter and confirms the photo.
-# offline on     airplane mode, and the adb reverse tunnels removed (they carry localhost over the adb link even in
-#                airplane mode); offline off reverses both.
+# offline on     airplane mode, the adb reverse tunnels removed (they carry localhost over the adb link even in
+#                airplane mode) and the device's open connections to the stack closed (XD01-672: removing a tunnel keeps
+#                the connections it already carries, which the app's HTTP client reuses); offline off restores the
+#                tunnels and leaves airplane mode.
 #
 # Options of prepare:
 #   --persona <username>   the persona to sign in as (default field-service-contractor; deploy/test/README.md)
@@ -479,12 +481,26 @@ cmd_camera_shoot() {
 }
 
 # ── offline ───────────────────────────────────────────────────────────────────────────────────────────────────────────
+# XD01-672: closes the device's TCP connections to the stack's ports (ss -K, as root) and fails if any is left — a
+# connection the app opened over a tunnel outlives the tunnel's removal, and its pooled client would still send.
+drop_stack_connections() {
+  local filter left
+  filter="( dport = :$idp_port or sport = :$idp_port or dport = :$gateway_port or sport = :$gateway_port )"
+  adb root >/dev/null 2>&1 || true
+  adb wait-for-device
+  [[ "$(adb shell id -u | tr -d '\r')" == 0 ]] || fail "offline: adb root is refused, so open connections can't be closed (use an emulator image with root)"
+  adb shell "ss -K -tn '$filter'" >/dev/null 2>&1 || true
+  left="$(adb shell "ss -tn '$filter'" | tr -d '\r' | awk 'NR > 1 && NF' | wc -l | tr -d ' ')"
+  [[ "$left" == 0 ]] || fail "offline: $left connection(s) to localhost:$idp_port/$gateway_port are still open on the device"
+}
+
 cmd_offline() {
   require_device
   if [[ "${positional[0]}" == on ]]; then
     adb shell cmd connectivity airplane-mode enable
     adb reverse --remove-all
-    log "offline: airplane mode on, adb reverse tunnels removed"
+    drop_stack_connections
+    log "offline: airplane mode on, adb reverse tunnels removed, open connections to the stack closed"
   else
     adb shell cmd connectivity airplane-mode disable
     step_reverse
