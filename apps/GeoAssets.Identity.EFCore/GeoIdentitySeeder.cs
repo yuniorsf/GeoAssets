@@ -175,6 +175,8 @@ public static class GeoIdentitySeeder
             P("serviceorders:assign",   "serviceorders", "assign",   "permissions.serviceorders.assign"),
             P("serviceorders:complete", "serviceorders", "complete", "permissions.serviceorders.complete"),
             P("serviceorders:cancel",   "serviceorders", "cancel",   "permissions.serviceorders.cancel"),
+            // XD01-669: signing off work and its money — FieldService's inspection, US catalog and ledger writes (XD01-655).
+            P("serviceorders:approve",  "serviceorders", "approve",  "permissions.serviceorders.approve"),
             P("features:read",          "features",      "read",     "permissions.features.read"),
             P("features:edit",          "features",      "edit",     "permissions.features.edit"),
             P("features:delete",        "features",      "delete",   "permissions.features.delete"),
@@ -229,7 +231,7 @@ public static class GeoIdentitySeeder
     {
         await AddRoleAsync(db, AdminRoleId,      "Administrator",   "Acceso completo al sistema",       isBuiltIn: true, ct,
             "serviceorders:create", "serviceorders:read", "serviceorders:assign",
-            "serviceorders:complete", "serviceorders:cancel",
+            "serviceorders:complete", "serviceorders:cancel", "serviceorders:approve",
             "features:read", "features:edit", "features:delete", "features:reference",
             "reports:export", "users:manage",
             "users:read", "users:edit", "roles:read", "roles:edit", "roles:delete", "permissions:read",
@@ -241,7 +243,7 @@ public static class GeoIdentitySeeder
 
         await AddRoleAsync(db, SupervisorRoleId, "Supervisor",      "Gestión de órdenes y supervisión", isBuiltIn: true, ct,
             "serviceorders:create", "serviceorders:read", "serviceorders:assign",
-            "serviceorders:complete", "serviceorders:cancel",
+            "serviceorders:complete", "serviceorders:cancel", "serviceorders:approve",
             "features:read", "features:edit", "reports:export",
             "projects:read", "projects:manage-providers", "projects:manage-asset-types",
             "projects:manage-layers", "projects:manage-view", "projects:rename")
@@ -249,7 +251,7 @@ public static class GeoIdentitySeeder
 
         await AddRoleAsync(db, OrderSupervisorRoleId, "OrderSupervisor", "Gestión de órdenes sin edición de activos", isBuiltIn: true, ct,
             "serviceorders:create", "serviceorders:read", "serviceorders:assign",
-            "serviceorders:complete", "serviceorders:cancel",
+            "serviceorders:complete", "serviceorders:cancel", "serviceorders:approve",
             "features:read", "reports:export",
             "projects:read")
             .ConfigureAwait(false);

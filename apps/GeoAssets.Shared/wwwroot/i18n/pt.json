@@ -786,6 +786,7 @@
   "permissions.serviceorders.assign": "Atribuir ordens a técnicos",
   "permissions.serviceorders.complete": "Marcar ordens como concluídas",
   "permissions.serviceorders.cancel": "Cancelar ordens de serviço",
+  "permissions.serviceorders.approve": "Aprovar e inspecionar trabalhos concluídos (catálogo e livro de US)",
   "permissions.features.read": "Ver ativos GIS",
   "permissions.features.edit": "Editar ativos GIS",
   "permissions.features.delete": "Excluir ativos GIS",
