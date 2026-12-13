@@ -49,6 +49,7 @@ public sealed class FieldServiceSyncApiTests : IAsyncLifetime, IDisposable
 
     private readonly SqliteConnection _connection = new("Data Source=:memory:");
     private readonly FakeGeoCoreClient _geoCoreClient = new();
+    private readonly FakeOrganizationScopedGeoCoreClient _scopedGeoCoreClient = new();
     private TestServer _server = null!;
 
     public async Task InitializeAsync()
@@ -72,6 +73,9 @@ public sealed class FieldServiceSyncApiTests : IAsyncLifetime, IDisposable
     {
         public readonly List<AssetMutationBatchRequestedEvent> AppliedBatches = [];
 
+        /// <summary>When set, <see cref="ExecuteAssetDeltaBatchAsync"/> throws it instead of applying the batch.</summary>
+        public Exception? Failure { get; set; }
+
         public Task<GeoFeature?> GetFeatureByIdAsync(string id, CancellationToken ct = default) =>
             Task.FromResult<GeoFeature?>(null);
 
@@ -86,6 +90,7 @@ public sealed class FieldServiceSyncApiTests : IAsyncLifetime, IDisposable
 
         public Task<AssetBatchAppliedEvent> ExecuteAssetDeltaBatchAsync(AssetMutationBatchRequestedEvent batch, CancellationToken ct = default)
         {
+            if (Failure is not null) return Task.FromException<AssetBatchAppliedEvent>(Failure);
             AppliedBatches.Add(batch);
             return Task.FromResult(AssetBatchAppliedEvent.Create(
                 batch.BatchId, batch.CatalogInstanceId, batch.OrganizationId, batch.RequestedByService, batch.PerformedByUserId,
@@ -122,6 +127,7 @@ public sealed class FieldServiceSyncApiTests : IAsyncLifetime, IDisposable
                     services.AddScoped<IServiceOrderRepository>(sp =>
                         new ValidatingServiceOrderRepository(new EFServiceOrderRepository(sp.GetRequiredService<ServiceOrderDbContext>())));
                     services.AddSingleton<IGeoCoreClient>(_geoCoreClient);
+                    services.AddSingleton<IOrganizationScopedGeoCoreClient>(_scopedGeoCoreClient);
                     services.AddSingleton(TimeProvider.System);
 
                     // XD01-328: the sync routes' cross-organization access, over mirrors left empty here — these
@@ -373,6 +379,7 @@ public sealed class FieldServiceSyncApiTests : IAsyncLifetime, IDisposable
     public async Task Push_NewPoleCensusInspection_CreatesOrderAndAppliesSlotOccupancyMutation()
     {
         var pole = new GeoFeature { Id = "pole-1", Properties = new() { AssetTypeId = "neutral-pole" } };
+        _scopedGeoCoreClient.Features["pole-1"] = pole;
         var order = new ServiceOrder
         {
             Id = "census-1",
@@ -399,6 +406,8 @@ public sealed class FieldServiceSyncApiTests : IAsyncLifetime, IDisposable
         results!.Should().ContainSingle(r => r.Id == "census-1" && r.Success);
 
         _geoCoreClient.AppliedBatches.Should().ContainSingle();
+        _geoCoreClient.AppliedBatches[0].OrganizationId.Should().Be(Guid.Empty, "a shared pole is written in the shared catalog (XD01-670)");
+        _scopedGeoCoreClient.FeatureCalls.Should().Equal((TenantA, "pole-1"));
         var mutation = _geoCoreClient.AppliedBatches[0].Mutations.Should().ContainSingle().Subject;
         mutation.FeatureId.Should().Be("pole-1");
         mutation.CustomAttributes["structuralCondition"].Should().Be("Fair");
@@ -418,6 +427,7 @@ public sealed class FieldServiceSyncApiTests : IAsyncLifetime, IDisposable
     [Fact]
     public async Task Push_SamePoleCensusTwiceWithOneKey_SecondIsADuplicate_ChangesNothing_AndSendsNoSecondBatch()
     {
+        VisiblePole("pole-of-census-2", owner: Guid.Empty);
         using var client = CreateClient(TenantA);
         var first = await client.PostAsJsonAsync(PushUri, new List<PushServiceOrderItem> { new(NewPoleCensus("census-2"), "idem-census-2") });
         (await first.Content.ReadFromJsonAsync<List<PushServiceOrderResult>>())!
@@ -444,6 +454,7 @@ public sealed class FieldServiceSyncApiTests : IAsyncLifetime, IDisposable
     [Fact]
     public async Task Push_SyncedPoleCensusWithAnotherKey_FollowsTheUpdatePath()
     {
+        VisiblePole("pole-of-census-3", owner: Guid.Empty);
         using var client = CreateClient(TenantA);
         await client.PostAsJsonAsync(PushUri, new List<PushServiceOrderItem> { new(NewPoleCensus("census-3"), "idem-census-3a") });
         var pulled = (await (await client.GetAsync(PullUri(DateTime.MinValue))).Content.ReadFromJsonAsync<List<ServiceOrder>>())!
@@ -459,6 +470,73 @@ public sealed class FieldServiceSyncApiTests : IAsyncLifetime, IDisposable
         stored.Attributes[FieldServiceSyncRestApiExtensions.LastPushIdempotencyKeyAttribute].Should().Be("idem-census-3b");
         _geoCoreClient.AppliedBatches.Should().ContainSingle();
     }
+
+    /// <summary>
+    /// XD01-670: a census of a pole another organization owns (a distributor's, visible to the census organization) is
+    /// written under that owner — the kernel applies a service caller's batch under the organization it names, and the
+    /// census organization's own catalog doesn't hold the pole.
+    /// </summary>
+    [Fact]
+    public async Task Push_NewPoleCensusOfAnotherOrganizationsPole_AddressesTheBatchToThePolesOwner()
+    {
+        VisiblePole("pole-of-census-4", owner: TenantB);
+        using var client = CreateClient(TenantA);
+
+        var response = await client.PostAsJsonAsync(PushUri, new List<PushServiceOrderItem> { new(NewPoleCensus("census-4"), "idem-census-4") });
+
+        (await response.Content.ReadFromJsonAsync<List<PushServiceOrderResult>>())!
+            .Should().ContainSingle(r => r.Id == "census-4" && r.Success);
+        _geoCoreClient.AppliedBatches.Should().ContainSingle().Which.OrganizationId.Should().Be(TenantB);
+        (await GetStoredAsync("census-4")).OrganizationId.Should().Be(TenantA, "the census itself stays the census organization's");
+    }
+
+    /// <summary>XD01-670: a pole the census organization can't see is never written; the census is still recorded and
+    /// the item answers why.</summary>
+    [Fact]
+    public async Task Push_NewPoleCensusOfAPoleNotVisible_RecordsTheCensus_SendsNoBatch_AndAnswersAPerItemError()
+    {
+        using var client = CreateClient(TenantA);
+
+        var response = await client.PostAsJsonAsync(PushUri, new List<PushServiceOrderItem> { new(NewPoleCensus("census-5"), "idem-census-5") });
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var result = (await response.Content.ReadFromJsonAsync<List<PushServiceOrderResult>>())!.Should().ContainSingle().Subject;
+        result.Success.Should().BeFalse();
+        result.Error.Should().Contain("Census recorded").And.Contain("not visible");
+        _geoCoreClient.AppliedBatches.Should().BeEmpty();
+        (await GetStoredAsync("census-5")).OrganizationId.Should().Be(TenantA);
+    }
+
+    /// <summary>XD01-670: a kernel that refuses the batch (or can't be reached) is that item's error — never a 500 for
+    /// the whole push — and the census stays recorded.</summary>
+    [Theory]
+    [InlineData(HttpStatusCode.NotFound)]
+    [InlineData(HttpStatusCode.ServiceUnavailable)]
+    public async Task Push_NewPoleCensusTheKernelRefuses_IsAPerItemError_NotAFailedPush(HttpStatusCode kernelStatus)
+    {
+        VisiblePole("pole-of-census-6", owner: Guid.Empty);
+        _geoCoreClient.Failure = new HttpRequestException("kernel refused", inner: null, kernelStatus);
+        var other = await SeedAsync(TenantA, "other-6", new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc));
+        other.Status = ServiceOrderStatus.Pending;
+        using var client = CreateClient(TenantA);
+
+        var response = await client.PostAsJsonAsync(PushUri, new List<PushServiceOrderItem>
+        {
+            new(NewPoleCensus("census-6"), "idem-census-6"),
+            new(other, "idem-other-6"),
+        });
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var results = (await response.Content.ReadFromJsonAsync<List<PushServiceOrderResult>>())!;
+        results.Should().HaveCount(2);
+        results[0].Success.Should().BeFalse();
+        results[0].Error.Should().Contain("Census recorded").And.Contain("write-back failed");
+        results[1].Success.Should().BeTrue("the rest of the push is still applied");
+        (await GetStoredAsync("census-6")).OrganizationId.Should().Be(TenantA);
+    }
+
+    private void VisiblePole(string id, Guid owner) =>
+        _scopedGeoCoreClient.Features[id] = new GeoFeature { Id = id, Properties = new() { AssetTypeId = "neutral-pole", OrganizationId = owner } };
 
     private static ServiceOrder NewPoleCensus(string id) => new()
     {
