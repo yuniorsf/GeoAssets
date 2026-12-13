@@ -288,3 +288,21 @@ is lost); the app draws under the system bars; shared panels show localization k
 | F3 | Pass after XD01-622 | The second transition answered 409 until the server returned the saved `RowVersion`. No checklist for plain field work; `CompletedAt` stays empty; nothing written to the order's action log (XD01-640). |
 | F4 | Blocked | The census needs a fix of 10 m or better (`GpsAccuracyGate`) within 15 m of the pole (`PoleCensusProximityGate`); this tablet's GNSS gave no fix at all in several outdoor tries, and its network location (13–20 m online, 100 m in airplane mode) is refused — the gate is right. The pole lookup itself needed XD01-626 (the kernel answered 401 without the user's token). Replayed from the Web instead: the same census pushed twice to `POST /api/field-service/sync/service-orders` with one idempotency key gave one order and one occupancy write, but the second push was applied as an update (`duplicate: false`) — a census's first push doesn't stamp its idempotency key (XD01-637). |
 | F5 | Pass after XD01-625 | First inspection: 200, 2 postings. A repeat with a stale `RowVersion`: 409. A repeat with the current one posted again until XD01-625. No inspect or catalog UI (XD01-645). |
+
+### Results — 2026-12-13 (emulator, unattended)
+
+The run that closes XD01-618. The device's GNSS works here, so F4 is no longer blocked. Each step was driven by
+`scripts/maui-device-e2e.sh` (setup above) and the WebView's DevTools, and checked in the stack's databases. Offline
+steps are airplane mode, with the tunnels removed and, since XD01-672, the app's open connections closed.
+
+| Device | Android | Build | Stack |
+|---|---|---|---|
+| Android Emulator, AVD `geoassets-api34` (`pixel_tablet`, arm64, google_apis, `hw.gps=yes`) | 14 | develop `5265168c`, then with XD01-670/671, Debug, E2E profile, `EmbedAssembliesIntoApk=true` | isolated E2E Compose stack (`geoassets-test`) |
+
+| # | Pass/Fail | Notes |
+|---|---|---|
+| F1 | Pass | Installed and signed in as `field-service-contractor` with no human step (XD01-656). |
+| F2 | Pass | The seeded CEMAR orders dispatched to the contractor (E2E-DEVICE-0001/0002, another organization's under its grant) are listed under *Field work* and open on the execution page. |
+| F3 | Pass | Worked offline: Accept & Depart, Confirm Arrival (GNSS at the pole), Start Work, Complete were each saved on the device. On reconnect one sync sent them in order: the server shows `Scheduled → Dispatched → EnRoute → OnSite → InProgress → Completed`, `CompletedAt` set, no 409. A measurement recorded offline reached the server the same way. A second off/on sent nothing: the order's `RowVersion` and the action log were unchanged, and only the sync's two reads went out. The page kept saying "it will be sent when you are back online" after the background sync had sent it (XD01-671, fixed). |
+| F4 | Pass after XD01-670 | Offline, a long press on `e2e-kernel-pole-001` on the map opens *Pole census* from the map's copy of the pole (XD01-668). The GNSS interlock passed and the census was queued. On reconnect it synced as one census order. The pole's write-back was first refused: the kernel answered 404 to a batch addressed to the contractor's organization for a shared pole, and the push failed with 500 (XD01-670). After the fix, the census wrote the pole's `occupants`, `structuralCondition`, `clearanceMeasurements` and `band500mmCompliant` into the shared catalog. A second off/on sent nothing new. |
+| F5 | Pass after XD01-669 | `cemar-operator` (Supervisor) got 403 until XD01-669 seeded `serviceorders:approve`; then the US catalog item was created (201). The completed order's BoQ lines were set in the database, because nothing writes them yet (XD01-673). Inspection answered 200: 1 posting, 3 US, R$ 37.50, order `Inspected`, its outbox message dispatched to the kernel. Repeating with the stale `RowVersion`, and again with the current one, answered 400 (`Inspected → Inspected`) and posted nothing. |
