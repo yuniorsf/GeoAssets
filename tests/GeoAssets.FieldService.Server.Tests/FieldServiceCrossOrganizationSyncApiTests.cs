@@ -124,6 +124,7 @@ public sealed class FieldServiceCrossOrganizationSyncApiTests : IAsyncLifetime, 
         services.AddScoped<IServiceOrderRepository>(sp =>
             new ValidatingServiceOrderRepository(new EFServiceOrderRepository(sp.GetRequiredService<ServiceOrderDbContext>())));
         services.AddSingleton<IGeoCoreClient>(new FakeGeoCoreClient());
+        services.AddSingleton<IOrganizationScopedGeoCoreClient>(new FakeOrganizationScopedGeoCoreClient());
         services.AddSingleton(TimeProvider.System);
 
         services.AddServiceOrderRules();

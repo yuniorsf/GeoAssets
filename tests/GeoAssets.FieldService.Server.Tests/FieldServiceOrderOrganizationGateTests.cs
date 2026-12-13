@@ -51,6 +51,7 @@ public sealed class FieldServiceOrderOrganizationGateTests : IAsyncLifetime, IDi
 
     private readonly SqliteConnection _connection = new("Data Source=:memory:");
     private readonly RecordingGeoCoreClient _geoCore = new();
+    private readonly FakeOrganizationScopedGeoCoreClient _scopedGeoCore = new();
     private readonly RecordingPortalClient _portal = new();
     private TestServer _server = null!;
 
@@ -132,6 +133,7 @@ public sealed class FieldServiceOrderOrganizationGateTests : IAsyncLifetime, IDi
                     // The ledger and postings stores live in FieldServiceDbContext since XD01-381, over the kernel context's connection.
                     services.AddFieldServicePersistence((options, connection) => options.UseSqlite(connection));
                     services.AddSingleton<IGeoCoreClient>(_geoCore);
+                    services.AddSingleton<IOrganizationScopedGeoCoreClient>(_scopedGeoCore);
                     services.AddSingleton<IContractorGovernancePortalClient>(_portal);
                     // As Program.cs registers it (XD01-328): the sync routes' cross-organization access, over empty mirrors.
                     services.AddServiceOrderRules();
@@ -315,6 +317,7 @@ public sealed class FieldServiceOrderOrganizationGateTests : IAsyncLifetime, IDi
     [Fact]
     public async Task XD01_332_PushNewPoleCensus_StatingNoOrganization_IsStoredUnderTheCallersOwnTenant()
     {
+        _scopedGeoCore.Features["pole-1"] = new GeoFeature { Id = "pole-1", Properties = new() { AssetTypeId = "neutral-pole", OrganizationId = TenantA } };
         using var asA = ClientOf(TenantA);
 
         var response = await asA.PostAsJsonAsync(PushUri, new List<PushServiceOrderItem> { new(Census("census-y", Guid.Empty), "idem-2") });

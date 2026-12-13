@@ -82,7 +82,8 @@ internal static class FieldServiceSyncRestApiExtensions
         routes.MapPost($"{prefix}/service-orders", async (
             HttpRequest req, IServiceOrderRepository repo, ITenantContext tenantContext,
             [FromServices] FieldServiceCrossOrganizationAccess crossOrganizationAccess,
-            IGeoCoreClient geoCoreClient, TimeProvider timeProvider, CancellationToken ct) =>
+            IGeoCoreClient geoCoreClient, [FromServices] IOrganizationScopedGeoCoreClient scopedGeoCoreClient,
+            TimeProvider timeProvider, CancellationToken ct) =>
         {
             var incoming = await JsonSerializer.DeserializeAsync<List<PushServiceOrderItem>>(req.Body, opts, ct).ConfigureAwait(false);
             if (incoming is null) return Results.BadRequest("Invalid service order batch.");
@@ -94,7 +95,8 @@ internal static class FieldServiceSyncRestApiExtensions
             var results = new List<PushServiceOrderResult>(incoming.Count);
             foreach (var item in incoming)
             {
-                results.Add(await PushOneAsync(item, repo, tenantContext, crossOrganizationAccess, geoCoreClient, timeProvider, ct).ConfigureAwait(false));
+                results.Add(await PushOneAsync(
+                    item, repo, tenantContext, crossOrganizationAccess, geoCoreClient, scopedGeoCoreClient, timeProvider, ct).ConfigureAwait(false));
             }
 
             return Results.Ok(results);
@@ -108,7 +110,8 @@ internal static class FieldServiceSyncRestApiExtensions
     private static async Task<PushServiceOrderResult> PushOneAsync(
         PushServiceOrderItem item, IServiceOrderRepository repo, ITenantContext tenantContext,
         FieldServiceCrossOrganizationAccess crossOrganizationAccess,
-        IGeoCoreClient geoCoreClient, TimeProvider timeProvider, CancellationToken ct)
+        IGeoCoreClient geoCoreClient, IOrganizationScopedGeoCoreClient scopedGeoCoreClient,
+        TimeProvider timeProvider, CancellationToken ct)
     {
         var order = item.Order;
         var existing = await repo.GetByIdAsync(order.Id, ct).ConfigureAwait(false);
@@ -123,7 +126,7 @@ internal static class FieldServiceSyncRestApiExtensions
         // census submission has none of, so this applies the mutation inline, best-effort, on
         // the sync path itself rather than reusing that unrelated pipeline.
         if (existing is null && string.Equals(order.OrderTypeId, PoleCensusOrderTypes.PoleCensusInspectionId, StringComparison.Ordinal))
-            return await PushNewPoleCensusAsync(item, repo, tenantContext, geoCoreClient, timeProvider, ct).ConfigureAwait(false);
+            return await PushNewPoleCensusAsync(item, repo, tenantContext, geoCoreClient, scopedGeoCoreClient, timeProvider, ct).ConfigureAwait(false);
 
         if (existing is null)
             return new PushServiceOrderResult(order.Id, Success: false, Error: "ServiceOrder not found.");
@@ -171,13 +174,18 @@ internal static class FieldServiceSyncRestApiExtensions
     /// AC's "synced submission updates the pole's slot occupancy in geo_entity". The order is
     /// still created even if the mutation fails (the census record itself is the primary
     /// artifact; the geo_entity projection is reported as a per-item error so the client can
-    /// retry just the projection without re-submitting the whole form). The census is stored with
+    /// retry just the projection without re-submitting the whole form). The batch is addressed to the pole's owner
+    /// (XD01-670): the pole is read as the census organization sees it (<see cref="IOrganizationScopedGeoCoreClient"/>)
+    /// and its own organization — none for a shared pole — is the one the kernel applies the batch under, so a census
+    /// writes only a pole its organization can see; a pole it can't, or a kernel that refuses or can't be reached, is
+    /// that per-item error, never a failed push. The census is stored with
     /// the push's idempotency key (XD01-637), so a replay of this first push is answered as a
     /// duplicate instead of being applied again as an update.
     /// </summary>
     private static async Task<PushServiceOrderResult> PushNewPoleCensusAsync(
         PushServiceOrderItem item, IServiceOrderRepository repo, ITenantContext tenantContext,
-        IGeoCoreClient geoCoreClient, TimeProvider timeProvider, CancellationToken ct)
+        IGeoCoreClient geoCoreClient, IOrganizationScopedGeoCoreClient scopedGeoCoreClient,
+        TimeProvider timeProvider, CancellationToken ct)
     {
         var pushed = item.Order;
         // XD01-332: a census is recorded under the caller's own tenant and no other — stamped
@@ -212,17 +220,53 @@ internal static class FieldServiceSyncRestApiExtensions
             return new PushServiceOrderResult(order.Id, Success: false, Error: $"Census recorded, but slot-occupancy projection failed: {ex.Message}");
         }
 
-        var batch = AssetMutationBatchRequestedEvent.Create(
-            catalogInstanceId: "default",
-            organizationId: order.OrganizationId,
-            requestedByService: "GeoAssets.FieldService.Server",
-            performedByUserId: order.CreatedBy,
-            mutations: [mutation],
-            timeProvider: timeProvider,
-            sourceOrderId: order.Id,
-            sourceOrderTypeId: order.OrderTypeId);
-
-        await geoCoreClient.ExecuteAssetDeltaBatchAsync(batch, ct).ConfigureAwait(false);
-        return new PushServiceOrderResult(order.Id, Success: true, Error: null);
+        return await WriteBackToPoleAsync(order, mutation, geoCoreClient, scopedGeoCoreClient, timeProvider, ct).ConfigureAwait(false);
     }
+
+    /// <summary>
+    /// Writes the census's slot occupancy onto its pole under the pole's owner (XD01-670): the pole as the census
+    /// organization sees it, its own organization (none for a shared pole) the one the batch names. A pole that
+    /// organization can't see, or a kernel that refuses or can't be reached, is the census item's error.
+    /// </summary>
+    private static async Task<PushServiceOrderResult> WriteBackToPoleAsync(
+        ServiceOrder order, AssetFeatureMutationItem mutation, IGeoCoreClient geoCoreClient,
+        IOrganizationScopedGeoCoreClient scopedGeoCoreClient, TimeProvider timeProvider, CancellationToken ct)
+    {
+        try
+        {
+            var pole = await scopedGeoCoreClient.GetFeatureAsync(order.OrganizationId, mutation.FeatureId, ct).ConfigureAwait(false);
+            if (pole is null)
+            {
+                return new PushServiceOrderResult(order.Id, Success: false,
+                    Error: $"Census recorded, but its pole '{mutation.FeatureId}' is not visible to the census organization; the slot occupancy was not written.");
+            }
+
+            var batch = AssetMutationBatchRequestedEvent.Create(
+                catalogInstanceId: "default",
+                organizationId: pole.Properties.OrganizationId,
+                requestedByService: "GeoAssets.FieldService.Server",
+                performedByUserId: order.CreatedBy,
+                mutations: [mutation],
+                timeProvider: timeProvider,
+                sourceOrderId: order.Id,
+                sourceOrderTypeId: order.OrderTypeId);
+
+            await geoCoreClient.ExecuteAssetDeltaBatchAsync(batch, ct).ConfigureAwait(false);
+            return new PushServiceOrderResult(order.Id, Success: true, Error: null);
+        }
+        catch (Exception ex) when (IsKernelFailure(ex, ct))
+        {
+            return new PushServiceOrderResult(order.Id, Success: false,
+                Error: $"Census recorded, but the slot-occupancy write-back failed: {ex.Message}");
+        }
+    }
+
+    /// <summary>The kernel refused the census's read or write (<see cref="HttpRequestException"/>, a 403's
+    /// <see cref="UnauthorizedAccessException"/>) or didn't answer in time — not the caller's own cancellation.</summary>
+    private static bool IsKernelFailure(Exception exception, CancellationToken ct) => exception switch
+    {
+        HttpRequestException or UnauthorizedAccessException => true,
+        OperationCanceledException => !ct.IsCancellationRequested,
+        _ => false,
+    };
 }

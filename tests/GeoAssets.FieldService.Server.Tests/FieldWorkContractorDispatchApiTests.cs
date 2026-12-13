@@ -110,6 +110,7 @@ public sealed class FieldWorkContractorDispatchApiTests : IAsyncLifetime, IDispo
             new EFServiceOrderRepository(sp.GetRequiredService<ServiceOrderDbContext>(), orderTypeRegistry: sp.GetRequiredService<OrderTypeRegistry>()),
             sp.GetRequiredService<OrderTypeRegistry>()));
         services.AddSingleton<IGeoCoreClient>(new FakeGeoCoreClient());
+        services.AddSingleton<IOrganizationScopedGeoCoreClient>(new FakeOrganizationScopedGeoCoreClient());
         services.AddSingleton(TimeProvider.System);
         services.AddSingleton<IFieldWorkTransitionGuard>(NullFieldWorkTransitionGuard.Instance);
 
