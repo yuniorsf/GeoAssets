@@ -28,7 +28,7 @@ public sealed partial class PoleCensusInspection : IDisposable
     [CascadingParameter] private Task<AuthenticationState>? AuthStateTask { get; set; }
 
     private GeoFeature? _pole;
-    private bool _lookupAttempted;
+    private PoleCensusPoleLookupOutcome? _lookup;
     private bool _interlockPassed;
     private bool _queued;
     private string? _lastExplanation;
@@ -51,9 +51,18 @@ public sealed partial class PoleCensusInspection : IDisposable
         var currentUser = await CurrentUserAccessor.GetCurrentUserAsync();
         _organizationId = currentUser?.OrganizationId ?? Guid.Empty;
 
-        _pole = await PoleCensusGateway.LookupPoleAsync(PoleId);
-        _lookupAttempted = true;
+        var lookup = await PoleCensusGateway.LookupPoleAsync(PoleId);
+        _pole = lookup.Pole;
+        _lookup = lookup.Outcome;
     }
+
+    private string LookupError => _lookup switch
+    {
+        PoleCensusPoleLookupOutcome.Unavailable =>
+            $"Pole '{PoleId}' can't be loaded: you are offline and the map doesn't hold it. Open the census from the pole on the map, or go back online.",
+        PoleCensusPoleLookupOutcome.Failed => $"Pole '{PoleId}' couldn't be looked up. Try again.",
+        _ => $"Pole '{PoleId}' was not found.",
+    };
 
     private async Task CheckInterlockAsync()
     {

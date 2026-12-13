@@ -412,9 +412,13 @@ internal static class MauiProgram
         builder.Services.AddScoped<MauiEvidenceCaptureGateway>();
     }
 
-    /// <summary>Pole census mobile workflow (XD01-260) — registers <see cref="MauiPoleCensusGateway"/>.</summary>
+    /// <summary>
+    /// Pole census mobile workflow (XD01-260) — registers <see cref="MauiPoleCensusGateway"/> and its pole lookup, which
+    /// falls back to the map's copy of the pole offline (<see cref="PoleCensusPoleLookup"/>, XD01-668).
+    /// </summary>
     private static void AddPoleCensus(MauiAppBuilder builder)
     {
+        builder.Services.AddScoped<PoleCensusPoleLookup>();
         builder.Services.AddScoped<MauiPoleCensusGateway>();
     }
 }
