@@ -1,6 +1,7 @@
 @page "/field-work/pole-census/{PoleId}"
 @layout GeoAssets.Shared.Components.Layout.MainLayout
 @attribute [Authorize]
+@using GeoAssets.MAUI.Services.FieldWork
 
 @* XD01-260: pole lookup (IGeoCoreClient), GPS/proximity hard interlock, structured capture
    against PoleSharingComplianceChecklistSchema, then local SQLite queuing — mirrors
@@ -12,17 +13,23 @@
 <div class="page-main">
     <h3>Pole Census Inspection</h3>
 
-    @if (_pole is null && _lookupAttempted)
+    @* XD01-668: every lookup ends — found (by the kernel, or offline from the map's copy), or a message. *@
+    @if (_lookup is null)
     {
-        <p class="checklist-error" style="color: var(--danger, #d20f39);">Pole '@PoleId' was not found.</p>
+        <p>Loading pole…</p>
     }
     else if (_pole is null)
     {
-        <p>Loading pole…</p>
+        <p class="checklist-error" style="color: var(--danger, #d20f39);" data-test="pole-lookup-error">@LookupError</p>
     }
     else
     {
         <p><strong>Pole:</strong> @_pole.Properties.Name (@_pole.Id)</p>
+
+        @if (_lookup == PoleCensusPoleLookupOutcome.FoundLocally)
+        {
+            <p class="small text-secondary" data-test="pole-offline-copy">Offline: using the map's copy of this pole.</p>
+        }
 
         @if (!string.IsNullOrEmpty(_lastExplanation))
         {

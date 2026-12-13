@@ -68,6 +68,9 @@
     <Compile Include="..\..\apps\GeoAssets.MAUI\Services\Navigation\UnsavedInputGuard.cs" Link="Linked\UnsavedInputGuard.cs" />
     <Compile Include="..\..\apps\GeoAssets.MAUI\Services\FieldWork\FieldWorkPoles.cs" Link="Linked\FieldWorkPoles.cs" />
     <Compile Include="..\..\apps\GeoAssets.MAUI\Services\FieldWork\PoleCensusFeatureLinkProvider.cs" Link="Linked\PoleCensusFeatureLinkProvider.cs" />
+    <Compile Include="..\..\apps\GeoAssets.MAUI\Services\FieldWork\PoleCensusPoleLookup.cs" Link="Linked\PoleCensusPoleLookup.cs" />
+    <Compile Include="..\..\apps\GeoAssets.MAUI\Services\FieldWork\PoleCensusPoleLookupResult.cs" Link="Linked\PoleCensusPoleLookupResult.cs" />
+    <Compile Include="..\..\apps\GeoAssets.MAUI\Services\FieldWork\PoleCensusPoleLookupOutcome.cs" Link="Linked\PoleCensusPoleLookupOutcome.cs" />
     <Compile Include="..\..\apps\GeoAssets.MAUI\Extensions\MauiMainLayoutServiceExtensions.cs" Link="Linked\MauiMainLayoutServiceExtensions.cs" />
     <Compile Include="..\..\apps\GeoAssets.MAUI\Services\Projects\NoProjectClient.cs" Link="Linked\NoProjectClient.cs" />
     <Compile Include="..\..\apps\GeoAssets.MAUI\Services\Projects\NoProjectSessionService.cs" Link="Linked\NoProjectSessionService.cs" />
