@@ -2,6 +2,7 @@ using FluentAssertions;
 using GeoAssets.IpBilling.Calculation;
 using GeoAssets.IpBilling.Models;
 using GeoAssets.IpBilling.Persistence;
+using GeoAssets.IpBilling.Recalculation;
 using GeoAssets.IpBilling.Repositories;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
@@ -48,6 +49,24 @@ public sealed class IpBillingPersistenceRegistrationTests : IDisposable
         sp.GetRequiredService<IDistribuidoraReader>().Should().BeSameAs(sp.GetRequiredService<IDistribuidoraRepository>());
         sp.GetRequiredService<IDistribuidoraLampWattageRepository>().Should().BeOfType<EFDistribuidoraLampWattageRepository>();
         sp.GetRequiredService<IDistribuidoraLampWattageReader>().Should().BeSameAs(sp.GetRequiredService<IDistribuidoraLampWattageRepository>());
+    }
+
+    [Fact]
+    public void Resolves_TheInspectionRecalculationPorts_WithOneStoreInstancePerScope()
+    {
+        using var scope = _provider.CreateScope();
+        var sp = scope.ServiceProvider;
+
+        var store = sp.GetRequiredService<IInspectionRecalculationStore>();
+        store.Should().BeOfType<EFInspectionRecalculationStore>();
+        sp.GetRequiredService<IInspectionPostingWindowWriter>().Should().BeSameAs(store);
+        sp.GetRequiredService<EFInspectionRecalculationStore>().Should().BeSameAs(store);
+        sp.GetRequiredService<IInspectionChartSources>().Should().BeOfType<InspectionChartSources>();
+        sp.GetRequiredService<IInspectionLineSource>().Should().BeOfType<InspectionLineSource>();
+        sp.GetRequiredService<IInspectionRecalculationService>().Should().BeOfType<InspectionRecalculationService>();
+
+        using var other = _provider.CreateScope();
+        other.ServiceProvider.GetRequiredService<IInspectionRecalculationStore>().Should().NotBeSameAs(store);
     }
 
     [Fact]

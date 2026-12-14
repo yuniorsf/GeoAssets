@@ -19,6 +19,7 @@ internal sealed class FaturamentoPostingRecordConfiguration
         b.Property(p => p.ResultingKwh).IsRequired().HasPrecision(14, 4);
         b.Property(p => p.PostedAt).IsRequired();
         b.Property(p => p.IsProvisional).IsRequired().HasDefaultValue(false);
+        b.Property(p => p.RetroactiveAnchorCompetencia).HasMaxLength(7); // "yyyy-MM"
 
         b.HasOne<MunicipioRecord>()
          .WithMany()

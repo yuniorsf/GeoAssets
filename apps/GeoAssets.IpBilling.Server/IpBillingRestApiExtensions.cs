@@ -77,6 +77,7 @@ internal static class IpBillingRestApiExtensions
         IpBillingOficioRestApiExtensions.MapOficioApi(group);
         IpBillingFaturamentoRestApiExtensions.MapFaturamentoApi(group);
         IpBillingDistribuidoraRestApiExtensions.MapDistribuidoraApi(group);
+        IpBillingInspectionRecalculationRestApiExtensions.MapInspectionRecalculationApi(group);
 
         return endpoints;
     }

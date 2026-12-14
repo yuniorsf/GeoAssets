@@ -2,6 +2,7 @@ using System.Globalization;
 using GeoAssets.Core.Interfaces;
 using GeoAssets.Core.Models;
 using GeoAssets.IpBilling.Calculation;
+using GeoAssets.IpBilling.Models;
 using GeoAssets.IpBilling.Repositories;
 using GeoAssets.IpBilling.Workflow;
 using GeoAssets.Workflow.Orders;
@@ -14,6 +15,7 @@ public sealed class OficioCalculationService(
     IMunicipioRepository municipioRepository,
     IOficioRepository oficioRepository,
     IInspectionLedgerPoster ledgerPoster,
+    IDistribuidoraReader distribuidoras,
     TimeProvider timeProvider) : IOficioCalculationService
 {
     public const string AttrAgregado = "oficioAgregado";
@@ -38,6 +40,15 @@ public sealed class OficioCalculationService(
         var (ibgeCode, competencia) = ReadOrderBillingMetadata(order);
         var municipio = await municipioRepository.GetByIbgeCodeAsync(ibgeCode, ct).ConfigureAwait(false)
             ?? throw new KeyNotFoundException($"Município with IBGE code '{ibgeCode}' not found.");
+
+        // XD01-320: from the Distribuidora's required-from competência, every row carries lamp detail.
+        await InspectionLampDetailGuard.EnsureAsync(
+            distribuidoras,
+            municipio,
+            competencia,
+            () => InspectionLampDetailGuard.MissingRows(
+                rows, r => r.LampCode is not null, r => r.CodigoInstalacao, r => r.OperationGroup.ToString()),
+            ct).ConfigureAwait(false);
 
         await EnsureHeaderExistsAsync(serviceOrderId, municipio.Id, competencia, numeroPrefeitura, ct).ConfigureAwait(false);
 
@@ -142,6 +153,8 @@ public sealed class OficioCalculationService(
             ?? throw new KeyNotFoundException($"Município with IBGE code '{ibgeCode}' not found.");
 
         var lines = await oficioRepository.GetLinesAsync(serviceOrderId, ct).ConfigureAwait(false);
+        await EnsureLampDetailBeforePostingAsync(order, municipio, competencia, lines, ct).ConfigureAwait(false);
+
         var entries = OficioKwhEntryMapper.ToEntries(lines);
 
         var now = timeProvider.GetUtcNow();
@@ -181,6 +194,23 @@ public sealed class OficioCalculationService(
             posting?.ExactPoints ?? 0,
             posting?.ProvisionalPoints ?? 0);
     }
+
+    /// <summary>
+    /// XD01-320: validation posts the money, so an order about to post is refused when its
+    /// Distribuidora requires lamp detail and a line has none, whenever its file was uploaded.
+    /// </summary>
+    private Task EnsureLampDetailBeforePostingAsync(
+        ServiceOrder order, Municipio municipio, string competencia, IReadOnlyList<OficioLine> lines, CancellationToken ct) =>
+        string.Equals(order.Status, IpBillingWorkflowGraph.Calculado, StringComparison.Ordinal)
+            ? InspectionLampDetailGuard.EnsureAsync(distribuidoras, municipio, competencia, () => MissingLampDetail(lines), ct)
+            : Task.CompletedTask;
+
+    private static List<InspectionLampDetailMissing> MissingLampDetail(IReadOnlyList<OficioLine> lines) =>
+        lines
+            .SelectMany(line => Enum.GetValues<OficioOperationGroup>()
+                .Where(g => g != OficioOperationGroup.Unspecified && OficioKwhEntryMapper.CountWithoutLampDetail(line, g) > 0)
+                .Select(g => new InspectionLampDetailMissing(null, line.CodigoInstalacao, g.ToString())))
+            .ToList();
 
     private static (int TotalAgregado, int TotalRetroativo) ReadCalculatedTotals(ServiceOrder order)
     {

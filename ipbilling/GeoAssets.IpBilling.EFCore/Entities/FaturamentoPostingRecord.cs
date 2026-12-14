@@ -22,4 +22,8 @@ internal sealed class FaturamentoPostingRecord
     public DateTimeOffset PostedAt { get; set; }
 
     public bool IsProvisional { get; set; }
+
+    public int? RetroactiveDays { get; set; }
+
+    public string? RetroactiveAnchorCompetencia { get; set; }
 }

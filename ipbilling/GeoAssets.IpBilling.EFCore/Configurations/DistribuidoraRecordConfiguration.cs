@@ -13,6 +13,7 @@ internal sealed class DistribuidoraRecordConfiguration : IEntityTypeConfiguratio
 
         b.Property(d => d.OrganizationId).IsRequired();
         b.Property(d => d.Name).IsRequired().HasMaxLength(256);
+        b.Property(d => d.LampDetailRequiredFrom).HasMaxLength(7); // "yyyy-MM"
 
         b.HasIndex(d => d.OrganizationId);
         b.HasIndex(d => d.Name);

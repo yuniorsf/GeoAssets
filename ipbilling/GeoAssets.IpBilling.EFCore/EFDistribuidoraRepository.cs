@@ -49,6 +49,7 @@ public sealed class EFDistribuidoraRepository(IpBillingDbContext db) : IDistribu
 
         existing.OrganizationId = distribuidora.OrganizationId;
         existing.Name           = distribuidora.Name;
+        existing.LampDetailRequiredFrom = distribuidora.LampDetailRequiredFrom;
     }
 
     public async Task DeleteAsync(Guid id, CancellationToken ct = default)

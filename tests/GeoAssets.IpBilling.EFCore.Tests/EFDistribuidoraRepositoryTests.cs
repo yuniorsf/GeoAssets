@@ -126,6 +126,30 @@ public class EFDistribuidoraRepositoryTests
     }
 
     [Fact]
+    public async Task LampDetailRequiredFrom_RoundTripsThroughAddAndUpdate_AndCanBeCleared()
+    {
+        using var fixture = new SqliteFixture();
+        var seeded = new Distribuidora { OrganizationId = Guid.NewGuid(), Name = "Enel SP", LampDetailRequiredFrom = "2026-01" };
+        var adder = new EFDistribuidoraRepository(fixture.Context);
+        await adder.AddAsync(seeded);
+        await adder.SaveChangesAsync();
+        (await new EFDistribuidoraRepository(fixture.NewContext()).GetByIdAsync(seeded.Id))!
+            .LampDetailRequiredFrom.Should().Be("2026-01");
+
+        var updater = new EFDistribuidoraRepository(fixture.NewContext());
+        await updater.UpdateAsync(new Distribuidora { Id = seeded.Id, OrganizationId = seeded.OrganizationId, Name = seeded.Name, LampDetailRequiredFrom = "2026-07" });
+        await updater.SaveChangesAsync();
+        (await new EFDistribuidoraRepository(fixture.NewContext()).GetByIdAsync(seeded.Id))!
+            .LampDetailRequiredFrom.Should().Be("2026-07");
+
+        var clearer = new EFDistribuidoraRepository(fixture.NewContext());
+        await clearer.UpdateAsync(new Distribuidora { Id = seeded.Id, OrganizationId = seeded.OrganizationId, Name = seeded.Name });
+        await clearer.SaveChangesAsync();
+        var page = await new EFDistribuidoraRepository(fixture.NewContext()).GetPageAsync(1, 10);
+        page.Items.Should().ContainSingle().Which.LampDetailRequiredFrom.Should().BeNull();
+    }
+
+    [Fact]
     public async Task UpdateAsync_UnknownId_IsANoOp()
     {
         using var fixture = new SqliteFixture();

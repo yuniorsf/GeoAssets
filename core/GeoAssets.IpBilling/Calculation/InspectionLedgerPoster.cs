@@ -1,4 +1,3 @@
-using System.Globalization;
 using GeoAssets.IpBilling.FaturamentoLedger;
 using GeoAssets.IpBilling.Levantamento;
 using GeoAssets.IpBilling.Models;
@@ -9,13 +8,13 @@ namespace GeoAssets.IpBilling.Calculation;
 /// <summary>
 /// Default implementation of <see cref="IInspectionLedgerPoster"/> (XD01-301).
 ///
-/// <para><b>Chart resolution.</b> Each <c>(lamp code, wattage)</c> named by a lamp detail is
-/// looked up in the município's Distribuidora chart first; when the Distribuidora has no such row
-/// — or the município has no Distribuidora — the global standard chart
-/// (<see cref="LampType"/>/<see cref="LampWattageOption"/>) is used. The standard watts-per-point
-/// for points without lamp detail is the arithmetic mean of <c>TotalBilledW</c> over the
-/// Distribuidora chart when it has rows, otherwise over the global standard chart, rounded with
-/// <see cref="IpEnergyMath.Round"/>. It is always computed, never hard-coded.</para>
+/// <para><b>Chart resolution.</b> <see cref="InspectionLampChartResolver"/>: each <c>(lamp code,
+/// wattage)</c> named by a lamp detail is looked up in the município's Distribuidora chart first;
+/// when the Distribuidora has no such row — or the município has no Distribuidora — the global
+/// standard chart (<see cref="LampType"/>/<see cref="LampWattageOption"/>) is used. The standard
+/// watts-per-point for points without lamp detail is the arithmetic mean of <c>TotalBilledW</c>
+/// over the Distribuidora chart when it has rows, otherwise over the global standard chart,
+/// rounded with <see cref="IpEnergyMath.Round"/>. It is always computed, never hard-coded.</para>
 ///
 /// <para><b>Retroactive period — how it is derived, and the assumption made.</b> A Fiscalização/
 /// Ofício line carries no date, so the back-billing window cannot come from the line itself. This
@@ -26,7 +25,8 @@ namespace GeoAssets.IpBilling.Calculation;
 /// competência)</c>, capped at <see cref="IpEnergyMath.RetroactiveCapDays"/> days
 /// (<see cref="InspectionKwhConverter.RetroactiveDays"/>). With no prior validated Levantamento
 /// there is nothing to retroact against and the retroactive kWh is zero (the same reasoning as
-/// Levantamento's code 30).</para>
+/// Levantamento's code 30). The window (<see cref="InspectionRetroactiveWindows"/>) is stored on
+/// the posting (XD01-320, <see cref="IInspectionPostingWindowWriter"/>).</para>
 ///
 /// <para>ASSUMPTION (flag for the business owner): the window ends at the <em>first</em> day of
 /// the competência, not its last day (Levantamento's default <c>asOf</c>). The monthly figure
@@ -45,7 +45,8 @@ public sealed class InspectionLedgerPoster(
     IFaturamentoRepository faturamentoRepository,
     IDistribuidoraLampWattageReader distribuidoraChart,
     ILampTypeRepository lampTypeRepository,
-    ILevantamentoRepository levantamentoRepository) : IInspectionLedgerPoster
+    ILevantamentoRepository levantamentoRepository,
+    IInspectionPostingWindowWriter windowWriter) : IInspectionLedgerPoster
 {
     public async Task<InspectionLedgerPosting> PostAsync(
         InspectionLedgerPostingRequest request, CancellationToken ct = default)
@@ -59,17 +60,18 @@ public sealed class InspectionLedgerPoster(
             return alreadyPosted;
         }
 
-        var chart = await ResolveChartAsync(municipio.DistribuidoraId, request.Entries, ct).ConfigureAwait(false);
+        var chart = await InspectionLampChartResolver
+            .ResolveAsync(distribuidoraChart, lampTypeRepository, municipio.DistribuidoraId, request.Entries, ct)
+            .ConfigureAwait(false);
 
-        var baseline = await levantamentoRepository
-            .GetMostRecentValidatedAsync(municipio.Id, request.Competencia, ct).ConfigureAwait(false);
-        DateOnly? anchor = baseline is null ? null : ParseCompetenciaStart(baseline.Competencia);
+        var window = await InspectionRetroactiveWindows
+            .ResolveAsync(levantamentoRepository, municipio.Id, request.Competencia, ct).ConfigureAwait(false);
 
         var conversion = InspectionKwhConverter.Convert(
             request.Entries,
             chart,
             DateTime.DaysInMonth(competenciaStart.Year, competenciaStart.Month),
-            InspectionKwhConverter.RetroactiveDays(anchor, competenciaStart));
+            window.Days);
 
         var faturamento = await ledgerService.AccumulateInspectionDeltaAsync(
             request.ServiceOrderId,
@@ -79,6 +81,11 @@ public sealed class InspectionLedgerPoster(
             request.PostedAt,
             conversion.IsProvisional,
             ct).ConfigureAwait(false);
+
+        // XD01-320: the window is stored with the posting, so a later recalculation with the
+        // Distribuidora's real chart keeps it and changes only the wattage.
+        await windowWriter
+            .RecordRetroactiveWindowAsync(request.ServiceOrderId, request.Competencia, window, ct).ConfigureAwait(false);
         await faturamentoRepository.SaveChangesAsync(ct).ConfigureAwait(false);
 
         return new InspectionLedgerPosting(
@@ -128,54 +135,6 @@ public sealed class InspectionLedgerPoster(
         ArgumentNullException.ThrowIfNull(request.Municipio);
         ArgumentNullException.ThrowIfNull(request.Entries);
 
-        return ParseCompetenciaStart(request.Competencia);
+        return InspectionRetroactiveWindows.ParseCompetenciaStart(request.Competencia);
     }
-
-    private async Task<InspectionLampChart> ResolveChartAsync(
-        Guid? distribuidoraId, IReadOnlyList<InspectionPointEntry> entries, CancellationToken ct)
-    {
-        var standardChart = (await lampTypeRepository.GetAllAsync(ct).ConfigureAwait(false))
-            .SelectMany(type => type.WattageOptions.Select(option => (type.Code, Option: option)))
-            .ToList();
-
-        var resolved = new Dictionary<(LampTypeCode Code, int WattageW), decimal>();
-        foreach (var entry in entries)
-        {
-            if (entry.LampCode is not { } code || entry.WattageW is not { } wattageW || resolved.ContainsKey((code, wattageW)))
-            {
-                continue;
-            }
-
-            var distribuidoraRow = distribuidoraId is { } id
-                ? await distribuidoraChart.FindAsync(id, code, wattageW, ct).ConfigureAwait(false)
-                : null;
-            if (distribuidoraRow is not null)
-            {
-                resolved[(code, wattageW)] = distribuidoraRow.TotalBilledW;
-                continue;
-            }
-
-            var standardRow = standardChart.FirstOrDefault(r => r.Code == code && r.Option.WattageW == wattageW).Option;
-            if (standardRow is not null)
-            {
-                resolved[(code, wattageW)] = standardRow.TotalBilledW;
-            }
-        }
-
-        var mean = distribuidoraId is { } chartOwnerId
-            ? await distribuidoraChart.GetMeanTotalBilledWAsync(chartOwnerId, ct).ConfigureAwait(false)
-            : null;
-        if (mean is null && standardChart.Count > 0)
-        {
-            mean = standardChart.Average(r => r.Option.TotalBilledW);
-        }
-
-        return new InspectionLampChart(resolved, mean is { } value ? IpEnergyMath.Round(value) : null);
-    }
-
-    private static DateOnly ParseCompetenciaStart(string competencia) =>
-        DateOnly.TryParseExact(
-            $"{competencia}-01", "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var start)
-            ? start
-            : throw new ArgumentException($"'{competencia}' is not a valid 'yyyy-MM' competência.", nameof(competencia));
 }

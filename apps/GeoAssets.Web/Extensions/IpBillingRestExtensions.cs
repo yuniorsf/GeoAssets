@@ -2,6 +2,7 @@ using GeoAssets.IpBilling.FaturamentoLedger;
 using GeoAssets.IpBilling.Fiscalizacao;
 using GeoAssets.IpBilling.Levantamento;
 using GeoAssets.IpBilling.Oficio;
+using GeoAssets.IpBilling.Recalculation;
 using GeoAssets.IpBilling.Repositories;
 using GeoAssets.Web.Services.IpBilling.Rest;
 using Microsoft.Extensions.Configuration;
@@ -60,6 +61,9 @@ internal static class IpBillingRestExtensions
 
         services.AddScoped<IFaturamentoRestClient>(sp =>
             new FaturamentoRestClient(CreateIpBillingClient(sp)));
+
+        services.AddScoped<IInspectionRecalculationRestClient>(sp =>
+            new InspectionRecalculationRestClient(CreateIpBillingClient(sp)));
 
         return services;
     }

@@ -56,6 +56,10 @@ namespace GeoAssets.IpBilling.Server.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
+                    b.Property<string>("LampDetailRequiredFrom")
+                        .HasMaxLength(7)
+                        .HasColumnType("character varying(7)");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(256)
@@ -71,6 +75,92 @@ namespace GeoAssets.IpBilling.Server.Migrations
                     b.HasIndex("OrganizationId");
 
                     b.ToTable("Distribuidoras", (string)null);
+                });
+
+            modelBuilder.Entity("GeoAssets.IpBilling.Persistence.Entities.FaturamentoPostingCorrectionRecord", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("AppliedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Competencia")
+                        .IsRequired()
+                        .HasMaxLength(7)
+                        .HasColumnType("character varying(7)");
+
+                    b.Property<decimal>("DifferenceKwh")
+                        .HasPrecision(14, 4)
+                        .HasColumnType("numeric(14,4)");
+
+                    b.Property<Guid>("DistribuidoraId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("MunicipioId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("NewAnchorCompetencia")
+                        .HasMaxLength(7)
+                        .HasColumnType("character varying(7)");
+
+                    b.Property<decimal>("NewKwh")
+                        .HasPrecision(14, 4)
+                        .HasColumnType("numeric(14,4)");
+
+                    b.Property<int>("NewRetroactiveDays")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("OldAnchorCompetencia")
+                        .HasMaxLength(7)
+                        .HasColumnType("character varying(7)");
+
+                    b.Property<decimal>("OldKwh")
+                        .HasPrecision(14, 4)
+                        .HasColumnType("numeric(14,4)");
+
+                    b.Property<int?>("OldRetroactiveDays")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("Outcome")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("PostingId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("RequestedBy")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
+                    b.Property<Guid>("RunId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ServiceOrderId")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<decimal?>("StandardWattsPerPoint")
+                        .HasPrecision(14, 4)
+                        .HasColumnType("numeric(14,4)");
+
+                    b.Property<Guid?>("SupersededByPostingId")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("WasProvisional")
+                        .HasColumnType("boolean");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PostingId");
+
+                    b.HasIndex("RunId");
+
+                    b.HasIndex("DistribuidoraId", "AppliedAt");
+
+                    b.ToTable("FaturamentoPostingCorrections", (string)null);
                 });
 
             modelBuilder.Entity("GeoAssets.IpBilling.Persistence.Entities.FaturamentoPostingRecord", b =>
@@ -105,6 +195,13 @@ namespace GeoAssets.IpBilling.Server.Migrations
                     b.Property<decimal>("ResultingKwh")
                         .HasPrecision(14, 4)
                         .HasColumnType("numeric(14,4)");
+
+                    b.Property<string>("RetroactiveAnchorCompetencia")
+                        .HasMaxLength(7)
+                        .HasColumnType("character varying(7)");
+
+                    b.Property<int?>("RetroactiveDays")
+                        .HasColumnType("integer");
 
                     b.Property<string>("ServiceOrderId")
                         .IsRequired()
@@ -748,6 +845,15 @@ namespace GeoAssets.IpBilling.Server.Migrations
                         .WithMany()
                         .HasForeignKey("DistribuidoraId")
                         .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("GeoAssets.IpBilling.Persistence.Entities.FaturamentoPostingCorrectionRecord", b =>
+                {
+                    b.HasOne("GeoAssets.IpBilling.Persistence.Entities.FaturamentoPostingRecord", null)
+                        .WithMany()
+                        .HasForeignKey("PostingId")
+                        .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });
 

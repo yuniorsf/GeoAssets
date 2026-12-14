@@ -4,6 +4,7 @@ using GeoAssets.IpBilling.Fiscalizacao;
 using GeoAssets.IpBilling.GrantSync;
 using GeoAssets.IpBilling.Levantamento;
 using GeoAssets.IpBilling.Oficio;
+using GeoAssets.IpBilling.Recalculation;
 using GeoAssets.IpBilling.Repositories;
 using GeoAssets.IpBilling.Resolution;
 using Microsoft.EntityFrameworkCore;
@@ -59,6 +60,11 @@ public static class IpBillingEFCoreServiceExtensions
         services.AddScoped<IDistribuidoraLampWattageRepository, EFDistribuidoraLampWattageRepository>();
         services.AddScoped<IDistribuidoraLampWattageReader>(
             sp => sp.GetRequiredService<IDistribuidoraLampWattageRepository>());
+        // XD01-320: inspection postings store their retroactive window; a Distribuidora's postings
+        // are recalculated with its lamp chart (preview, then apply under its row lock).
+        services.AddScoped<EFInspectionRecalculationStore>();
+        services.AddScoped<IInspectionRecalculationStore>(sp => sp.GetRequiredService<EFInspectionRecalculationStore>());
+        services.AddScoped<IInspectionPostingWindowWriter>(sp => sp.GetRequiredService<EFInspectionRecalculationStore>());
         services.AddScoped<IInspectionLedgerPoster, InspectionLedgerPoster>();
 
         services.AddScoped<IFiscalizacaoRepository, EFFiscalizacaoRepository>();
@@ -66,6 +72,10 @@ public static class IpBillingEFCoreServiceExtensions
 
         services.AddScoped<IOficioRepository, EFOficioRepository>();
         services.AddScoped<IOficioCalculationService, OficioCalculationService>();
+
+        services.AddScoped<IInspectionChartSources, InspectionChartSources>();
+        services.AddScoped<IInspectionLineSource, InspectionLineSource>();
+        services.AddScoped<IInspectionRecalculationService, InspectionRecalculationService>();
 
         return services;
     }
