@@ -197,6 +197,57 @@ public class OficioCalculationServiceTests
     }
 
     [Fact]
+    public async Task UploadAsync_DuplicateNumero_NamesTheMunicipioAndTheExistingOrder_WithoutRawIdsInItsMessage()
+    {
+        var (service, orderRepo, _) = NewService();
+        var first = NewOficioOrder("order-1", "2027-01");
+        first.Title = "Ofício de janeiro";
+        orderRepo.Seed(first);
+        orderRepo.Seed(NewOficioOrder("order-2", "2027-01"));
+        await service.UploadAsync("order-1", "OF-683", [new OficioWorkbookRow("INST-001", OficioOperationGroup.Inclusao, 1)]);
+
+        var act = async () => await service.UploadAsync("order-2", "OF-683", [new OficioWorkbookRow("INST-002", OficioOperationGroup.Inclusao, 1)]);
+
+        var ex = (await act.Should().ThrowAsync<DuplicateOficioNumeroException>()).Which;
+        ex.MunicipioName.Should().Be("Teste");
+        ex.ExistingOrderTitle.Should().Be("Ofício de janeiro");
+        ex.MunicipioId.Should().Be(MunicipioId, "the structured fields stay");
+        ex.NumeroPrefeitura.Should().Be("OF-683");
+        ex.ExistingServiceOrderId.Should().Be("order-1");
+        ex.Message.Should().Contain("Teste").And.Contain("Ofício de janeiro").And.Contain("OF-683");
+        ex.Message.Should().NotContain(MunicipioId.ToString()).And.NotContain("'order-1'");
+    }
+
+    [Fact]
+    public async Task UploadAsync_DuplicateNumero_AnExistingOrderWithoutATitle_FallsBackToItsIdInTheMessage()
+    {
+        var (service, orderRepo, _) = NewService();
+        orderRepo.Seed(NewOficioOrder("order-1", "2027-01"));
+        orderRepo.Seed(NewOficioOrder("order-2", "2027-01"));
+        await service.UploadAsync("order-1", "OF-683", [new OficioWorkbookRow("INST-001", OficioOperationGroup.Inclusao, 1)]);
+
+        var act = async () => await service.UploadAsync("order-2", "OF-683", [new OficioWorkbookRow("INST-002", OficioOperationGroup.Inclusao, 1)]);
+
+        var ex = (await act.Should().ThrowAsync<DuplicateOficioNumeroException>()).Which;
+        ex.ExistingOrderTitle.Should().BeNull();
+        ex.MunicipioName.Should().Be("Teste");
+        ex.Message.Should().Contain("order-1").And.Contain("Teste");
+        ex.Message.Should().NotContain(MunicipioId.ToString());
+    }
+
+    [Fact]
+    public void DuplicateOficioNumeroException_WithoutNames_KeepsTheIdBearingMessage()
+    {
+        var municipioId = Guid.NewGuid();
+
+        var ex = new DuplicateOficioNumeroException(municipioId, "OF-1", "order-9");
+
+        ex.MunicipioName.Should().BeNull();
+        ex.ExistingOrderTitle.Should().BeNull();
+        ex.Message.Should().Contain(municipioId.ToString()).And.Contain("order-9").And.Contain("OF-1");
+    }
+
+    [Fact]
     public async Task UploadAsync_SameOrderReuploadingSameNumero_DoesNotThrow()
     {
         var (service, orderRepo, _) = NewService();

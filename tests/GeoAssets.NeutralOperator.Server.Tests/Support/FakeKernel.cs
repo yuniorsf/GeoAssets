@@ -17,7 +17,7 @@ namespace GeoAssets.NeutralOperator.Server.Tests.Support;
 /// identity routes (<c>/api/identity/me</c>, <c>/api/identity/me/cross-org-entitlements</c>, <c>/api/identity/organization-grants/me</c>), the global target ledger
 /// (<c>/api/targets/ledger/{vertical}/{order}/reserve|release|commit|usages</c>), the asset types of each source
 /// (<c>/api/geoassets/asset-types</c>, the kernel's or — with <c>X-Tenant-Domain</c> — a silo's, XD01-566), the bootstrap
-/// registration PUTs and the identity sync feeds (<c>/api/identity/organization-grants|scoped-role-assignments/sync</c>,
+/// registration PUTs, the identity display names (<c>POST /api/identity/display-names</c>, XD01-683) and the identity sync feeds (<c>/api/identity/organization-grants|scoped-role-assignments/sync</c>,
 /// XD01-603), and keeps
 /// every request it received. A reservation takes the feature ids named in the selection's <c>featureIds</c> parameter, so a
 /// test decides what a "strategy" selects. Thread-safe: the host calls it from request threads and from its registration loop.
@@ -78,6 +78,12 @@ internal sealed class FakeKernel(IReadOnlyDictionary<string, TestIdentity> ident
     /// <summary>Makes both identity sync feeds answer 401 while true: the kernel refusing this host's service-caller token.</summary>
     public bool IdentitySyncRefused { get; set; }
 
+    /// <summary>
+    /// The organization names <c>POST /api/identity/display-names</c> answers (XD01-682/683); an organization not listed is
+    /// left out of the answer, as the kernel leaves out an id it cannot resolve.
+    /// </summary>
+    public ConcurrentDictionary<Guid, string> OrganizationNames { get; } = new();
+
     /// <summary>The asset type of every target a reservation adds; the TestKit's <c>"pole"</c> unless a test says otherwise.</summary>
     public string TargetAssetTypeId { get; set; } = "pole";
 
@@ -121,6 +127,8 @@ internal sealed class FakeKernel(IReadOnlyDictionary<string, TestIdentity> ident
             return IdentitySync(request, GrantSyncFeed, e => e.SequenceNumber);
         if (request.Method == HttpMethod.Get && string.Equals(request.Path, "/api/identity/scoped-role-assignments/sync", StringComparison.Ordinal))
             return IdentitySync(request, ScopedRoleSyncFeed, e => e.SequenceNumber);
+        if (request.Method == HttpMethod.Post && string.Equals(request.Path, "/api/identity/display-names", StringComparison.Ordinal))
+            return DisplayNames(request);
         if (request.Method == HttpMethod.Put && segments is ["api", "registry", "verticals", _, "order-types"]) return Registration();
         if (request.Method == HttpMethod.Put && segments is ["api", "identity", "verticals", _, "permissions"]) return Registration();
         if (request.Method == HttpMethod.Get && string.Equals(request.Path, "/api/geoassets/asset-types", StringComparison.Ordinal))
@@ -197,6 +205,22 @@ internal sealed class FakeKernel(IReadOnlyDictionary<string, TestIdentity> ident
         var after = long.Parse(query["after"] ?? "0", CultureInfo.InvariantCulture);
         var take = int.Parse(query["take"] ?? "500", CultureInfo.InvariantCulture);
         return Json(HttpStatusCode.OK, JsonSerializer.Serialize(feed.Where(e => sequenceOf(e) > after).OrderBy(sequenceOf).Take(take).ToList(), _web));
+    }
+
+    /// <summary>The kernel's display-name directory: the listed <see cref="OrganizationNames"/> of the request's organizations, no user names.</summary>
+    private HttpResponseMessage DisplayNames(RecordedRequest request)
+    {
+        var organizations = new Dictionary<Guid, string>();
+        if (request.Json.TryGetProperty("organizationIds", out var ids) && ids.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var id in ids.EnumerateArray().Select(e => e.GetGuid()))
+            {
+                if (OrganizationNames.TryGetValue(id, out var name)) organizations[id] = name;
+            }
+        }
+
+        return Json(HttpStatusCode.OK, JsonSerializer.Serialize(
+            new { users = new Dictionary<string, string>(StringComparer.Ordinal), organizations }, _web));
     }
 
     private HttpResponseMessage Registration() =>

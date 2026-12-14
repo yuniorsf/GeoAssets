@@ -1,3 +1,4 @@
+using GeoAssets.NeutralOperator.Application.Organizations;
 using GeoAssets.NeutralOperator.Domain.Occupancy;
 using GeoAssets.Core.Messaging;
 using GeoAssets.Core.Messaging.Events;
@@ -49,7 +50,10 @@ public sealed class SharedUseDispatchService : ISharedUseDispatchService, IShare
     private readonly IWorkflowUnitOfWork _unitOfWork;
     private readonly TimeProvider _timeProvider;
     private readonly ISharedUseFanOutTracer? _tracer;
+    private readonly IOrganizationNameReader _organizationNames;
 
+    /// <param name="organizationNames">Resolves the recipients' organizations to their names
+    /// (<see cref="SharedUseDispatchRecipient.OccupantOrganizationName"/>, XD01-683); without it they stay unresolved.</param>
     public SharedUseDispatchService(
         IServiceOrderRepository orders,
         OrderTypeRegistry orderTypes,
@@ -60,7 +64,8 @@ public sealed class SharedUseDispatchService : ISharedUseDispatchService, IShare
         IOutboxWriter outbox,
         IWorkflowUnitOfWork unitOfWork,
         TimeProvider timeProvider,
-        ISharedUseFanOutTracer? tracer = null)
+        ISharedUseFanOutTracer? tracer = null,
+        IOrganizationNameReader? organizationNames = null)
     {
         ArgumentNullException.ThrowIfNull(orders);
         ArgumentNullException.ThrowIfNull(orderTypes);
@@ -82,6 +87,7 @@ public sealed class SharedUseDispatchService : ISharedUseDispatchService, IShare
         _unitOfWork = unitOfWork;
         _timeProvider = timeProvider;
         _tracer = tracer;
+        _organizationNames = organizationNames ?? new NoOrganizationNameReader();
     }
 
     /// <summary>The causation id every notification of one parent's fan-out carries.</summary>
@@ -97,6 +103,8 @@ public sealed class SharedUseDispatchService : ISharedUseDispatchService, IShare
         SharedUsePaging.Check(page, pageSize);
         var (order, _, childType, plan) = await PlanAsync(orderId, principal, ct).ConfigureAwait(false);
         var newRecipients = plan.NewChildren.Count();
+        var recipients = SharedUsePaging.Slice(plan.Children, page, pageSize, child => new SharedUseDispatchRecipient(
+            child.OccupantOrganizationId, child.ChildOrderId, child.Targets.Count, child.AlreadyDispatched));
 
         return new SharedUseDispatchPreview
         {
@@ -113,8 +121,26 @@ public sealed class SharedUseDispatchService : ISharedUseDispatchService, IShare
             NewRecipientCount = newRecipients,
             BlockReason = plan.BlockReason,
             CanDispatch = plan.BlockReason is null && newRecipients > 0,
-            Recipients = SharedUsePaging.Slice(plan.Children, page, pageSize, child => new SharedUseDispatchRecipient(
-                child.OccupantOrganizationId, child.ChildOrderId, child.Targets.Count, child.AlreadyDispatched)),
+            Recipients = await NamedAsync(recipients, ct).ConfigureAwait(false),
+        };
+    }
+
+    /// <summary><paramref name="recipients"/> with their organizations' names, all resolved in one lookup.</summary>
+    private async Task<PagedResult<SharedUseDispatchRecipient>> NamedAsync(
+        PagedResult<SharedUseDispatchRecipient> recipients, CancellationToken ct)
+    {
+        if (recipients.Items.Count == 0) return recipients;
+
+        var names = await _organizationNames
+            .GetNamesAsync([.. recipients.Items.Select(r => r.OccupantOrganizationId).Distinct()], ct)
+            .ConfigureAwait(false);
+
+        return recipients with
+        {
+            Items = [.. recipients.Items.Select(r => r with
+            {
+                OccupantOrganizationName = names.TryGetValue(r.OccupantOrganizationId, out var name) ? name : null,
+            })],
         };
     }
 
@@ -271,7 +297,30 @@ public sealed class SharedUseDispatchService : ISharedUseDispatchService, IShare
             },
             _timeProvider);
 
-        return (order, parentType, childType, plan);
+        return (order, parentType, childType, WithPoleAliases(plan, targets));
+    }
+
+    /// <summary>
+    /// <paramref name="plan"/> with each skipped entry's <see cref="SharedUseSkippedEntry.PoleAlias"/> (XD01-683): the alias
+    /// of the first of <paramref name="targets"/> on its pole that has one.
+    /// </summary>
+    private static SharedUseDispatchPlan WithPoleAliases(SharedUseDispatchPlan plan, List<ServiceOrderTarget> targets)
+    {
+        if (plan.SkippedEntries.Count == 0) return plan;
+
+        var aliases = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var target in targets)
+        {
+            if (!string.IsNullOrWhiteSpace(target.Alias)) aliases.TryAdd(target.FeatureId, target.Alias);
+        }
+
+        return plan with
+        {
+            SkippedEntries = [.. plan.SkippedEntries.Select(entry => entry with
+            {
+                PoleAlias = aliases.TryGetValue(entry.PoleFeatureId, out var alias) ? alias : null,
+            })],
+        };
     }
 
     private async Task<IServiceOrder> AuthorizeAsync(string orderId, WorkflowPrincipal principal, CancellationToken ct)

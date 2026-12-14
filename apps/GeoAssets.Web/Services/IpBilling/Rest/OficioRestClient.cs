@@ -67,7 +67,11 @@ internal sealed class OficioRestClient(HttpClient http) : IOficioRestClient
             if (conflict is not null)
             {
                 throw new OficioDuplicateNumeroRejectedException(
-                    conflict.Message, conflict.MunicipioId, conflict.NumeroPrefeitura, conflict.ExistingServiceOrderId);
+                    conflict.Message, conflict.MunicipioId, conflict.NumeroPrefeitura, conflict.ExistingServiceOrderId)
+                {
+                    MunicipioName = conflict.MunicipioName,
+                    ExistingOrderTitle = conflict.ExistingOrderTitle,
+                };
             }
 
             response.EnsureSuccessStatusCode();
@@ -89,7 +93,12 @@ internal sealed class OficioRestClient(HttpClient http) : IOficioRestClient
     }
 
     private sealed record DuplicateNumeroBody(
-        string Message, Guid MunicipioId, string NumeroPrefeitura, string ExistingServiceOrderId);
+        string Message,
+        Guid MunicipioId,
+        string NumeroPrefeitura,
+        string ExistingServiceOrderId,
+        string? MunicipioName = null,
+        string? ExistingOrderTitle = null);
 
     private sealed record UploadErrorBody(string? Message, IReadOnlyList<OficioUploadRowError>? Errors);
 

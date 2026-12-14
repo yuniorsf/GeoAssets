@@ -17,4 +17,11 @@ public sealed record SharedUseSkippedEntry(
     Guid EntryId,
     int? SlotIndex,
     PoleAttachmentOccupantStatus Status,
-    SharedUseSkipReason Reason);
+    SharedUseSkipReason Reason)
+{
+    /// <summary>
+    /// The pole as people know it (XD01-683): the alias of the order's target on <see cref="PoleFeatureId"/>, else its
+    /// feature's name; null when it has neither.
+    /// </summary>
+    public string? PoleAlias { get; init; }
+}

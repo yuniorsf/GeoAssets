@@ -2,6 +2,7 @@ using GeoAssets.Core.Interfaces;
 using GeoAssets.Core.Messaging;
 using GeoAssets.Core.Providers;
 using GeoAssets.NeutralOperator.Application.Occupancy;
+using GeoAssets.NeutralOperator.Application.Organizations;
 using GeoAssets.NeutralOperator.Application.Occupancy.Saga;
 using GeoAssets.NeutralOperator.Application.SharedUse;
 using GeoAssets.NeutralOperator.Domain.Occupancy;
@@ -29,6 +30,8 @@ public static class NeutralOperatorServiceExtensions
     /// the order's source (XD01-566): the host's <see cref="ISourceAssetTypeReader"/> when it registers one (a host without a
     /// catalog of its own, which reads the kernel's or the silo's remotely), else its <see cref="IAssetProvider"/>'s — or is one of
     /// the deprecated <see cref="OrderOccupancyOptions.PoleAssetTypeIds"/> <paramref name="configure"/> may still name.
+    /// The views' organization names (XD01-683) come from the host's <see cref="IOrganizationNameReader"/> when it registers
+    /// one; without it they stay unresolved.
     /// </summary>
     public static IServiceCollection AddOrderOccupancyStaging(
         this IServiceCollection services,
@@ -50,7 +53,8 @@ public static class NeutralOperatorServiceExtensions
             sp.GetRequiredService<IOccupancyChangeSetWriter>(),
             sp.GetRequiredService<OrderOccupancyOptions>(),
             sp.GetService<TimeProvider>() ?? TimeProvider.System,
-            SourceAssetTypes(sp)));
+            SourceAssetTypes(sp),
+            sp.GetService<IOrganizationNameReader>()));
         services.TryAddScoped<IOrderOccupancyStagingService>(sp => sp.GetRequiredService<OrderOccupancyStagingService>());
 
         return services;
@@ -70,7 +74,8 @@ public static class NeutralOperatorServiceExtensions
     /// <see cref="SharedUseOrderTypes"/> in it), <see cref="ServiceOrderRules"/>,
     /// <see cref="IServiceOrderRepository"/>, both target ports, <see cref="IPoleOccupancyReader"/>,
     /// an <see cref="IOutboxWriter"/> and an <see cref="IWorkflowUnitOfWork"/> over the same stores.
-    /// An <see cref="ISharedUseFanOutTracer"/> is used when one is registered.
+    /// An <see cref="ISharedUseFanOutTracer"/> is used when one is registered, and so is an
+    /// <see cref="IOrganizationNameReader"/> for the recipients' names (XD01-683).
     /// </summary>
     public static IServiceCollection AddSharedUseDispatch(this IServiceCollection services)
     {
@@ -86,7 +91,8 @@ public static class NeutralOperatorServiceExtensions
             sp.GetRequiredService<IOutboxWriter>(),
             sp.GetRequiredService<IWorkflowUnitOfWork>(),
             sp.GetService<TimeProvider>() ?? TimeProvider.System,
-            sp.GetService<ISharedUseFanOutTracer>()));
+            sp.GetService<ISharedUseFanOutTracer>(),
+            sp.GetService<IOrganizationNameReader>()));
         services.TryAddScoped<ISharedUseDispatchService>(sp => sp.GetRequiredService<SharedUseDispatchService>());
         services.TryAddScoped<ISharedUseDispatchPlanReader>(sp => sp.GetRequiredService<SharedUseDispatchService>());
 

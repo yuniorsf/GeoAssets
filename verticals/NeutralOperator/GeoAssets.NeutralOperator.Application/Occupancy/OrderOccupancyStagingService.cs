@@ -1,3 +1,4 @@
+using GeoAssets.NeutralOperator.Application.Organizations;
 using GeoAssets.NeutralOperator.Domain.Occupancy;
 using GeoAssets.Core.Models;
 using GeoAssets.Workflow.Orders;
@@ -35,11 +36,14 @@ public sealed class OrderOccupancyStagingService : IOrderOccupancyStagingService
     private readonly OrderOccupancyOptions _options;
     private readonly TimeProvider _timeProvider;
     private readonly ISourceAssetTypeReader? _assetTypes;
+    private readonly IOrganizationNameReader _organizationNames;
 
     /// <param name="assetTypes">The asset types of each order's source catalog — the kernel's, or the order's silo's
     /// (<see cref="IServiceOrder.SourceTenantDomain"/>, XD01-566) — whose roles say which targets are poles
     /// (<see cref="OrderOccupancyOptions.PoleRole"/>, XD01-368). Without it only <see cref="OrderOccupancyOptions.PoleAssetTypeIds"/>
     /// are poles.</param>
+    /// <param name="organizationNames">Resolves the organizations a view carries to their names
+    /// (<see cref="TargetOccupancyView.OrganizationNames"/>, XD01-683); without it they stay unresolved.</param>
     public OrderOccupancyStagingService(
         IServiceOrderReader orders,
         OrderTypeRegistry orderTypes,
@@ -50,7 +54,8 @@ public sealed class OrderOccupancyStagingService : IOrderOccupancyStagingService
         IOccupancyChangeSetWriter changeSetWriter,
         OrderOccupancyOptions options,
         TimeProvider timeProvider,
-        ISourceAssetTypeReader? assetTypes = null)
+        ISourceAssetTypeReader? assetTypes = null,
+        IOrganizationNameReader? organizationNames = null)
     {
         ArgumentNullException.ThrowIfNull(orders);
         ArgumentNullException.ThrowIfNull(orderTypes);
@@ -72,6 +77,7 @@ public sealed class OrderOccupancyStagingService : IOrderOccupancyStagingService
         _options = options;
         _timeProvider = timeProvider;
         _assetTypes = assetTypes;
+        _organizationNames = organizationNames ?? new NoOrganizationNameReader();
     }
 
     public async Task<TargetOccupancyView> GetAsync(string orderId, string targetId, WorkflowPrincipal principal, CancellationToken ct)
@@ -209,26 +215,55 @@ public sealed class OrderOccupancyStagingService : IOrderOccupancyStagingService
             OrderId = target.OrderId,
             TargetId = target.Id,
             PoleFeatureId = target.FeatureId,
+            PoleAlias = target.Alias,
             PoleOwnerOrganizationId = target.OrganizationId,
             CurrentVersion = currentVersion,
             Current = current,
             Preview = current,
         };
-        if (staged is null) return view;
-
-        var warnings = new List<string>();
-        var isStale = staged.IsStaleAgainst(currentVersion);
-        if (isStale) warnings.Add(OccupancyProblemCodes.StaleBaseline);
-
-        var preview = Preview(live, staged, warnings);
-        return view with
+        if (staged is not null)
         {
-            Staged = OccupancyChangeSetView.From(staged),
-            BaselineVersion = staged.BaselineVersion,
-            IsBaselineStale = isStale,
-            Preview = preview,
-            Warnings = warnings,
-        };
+            var warnings = new List<string>();
+            var isStale = staged.IsStaleAgainst(currentVersion);
+            if (isStale) warnings.Add(OccupancyProblemCodes.StaleBaseline);
+
+            var preview = Preview(live, staged, warnings);
+            view = view with
+            {
+                Staged = OccupancyChangeSetView.From(staged),
+                BaselineVersion = staged.BaselineVersion,
+                IsBaselineStale = isStale,
+                Preview = preview,
+                Warnings = warnings,
+            };
+        }
+
+        var names = await _organizationNames.GetNamesAsync(OrganizationIds(view), ct).ConfigureAwait(false);
+        return view with { OrganizationNames = names };
+    }
+
+    /// <summary>Every organization <paramref name="view"/> carries: the pole owner and each occupant of its projections and staged changes.</summary>
+    private static HashSet<Guid> OrganizationIds(TargetOccupancyView view)
+    {
+        var ids = new HashSet<Guid> { view.PoleOwnerOrganizationId };
+        AddEntries(ids, view.Current);
+        AddEntries(ids, view.Preview);
+        foreach (var change in view.Staged?.Changes ?? [])
+        {
+            if (change.OccupantOrganizationId is { } occupant) ids.Add(occupant);
+        }
+
+        ids.Remove(Guid.Empty);
+        return ids;
+
+        static void AddEntries(HashSet<Guid> ids, OccupancyProjection? projection)
+        {
+            foreach (var entry in projection?.Entries ?? [])
+            {
+                ids.Add(entry.PoleOwnerOrganizationId);
+                if (entry.OccupantOrganizationId is { } occupant) ids.Add(occupant);
+            }
+        }
     }
 
     /// <summary>The pole with the staged changes applied, or null — and a warning — when they no longer apply.</summary>

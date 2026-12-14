@@ -88,7 +88,10 @@ public sealed class RestSharedUseDispatchClientAgainstServerTests
 
         skipped.TotalCount.Should().Be(1);
         skipped.Items.Should().Equal(
-            new SharedUseSkippedEntry(Pole(1), abandoned.Id, null, PoleAttachmentOccupantStatus.AbandonedDeadDrop, SharedUseSkipReason.NoActiveContract));
+            new SharedUseSkippedEntry(Pole(1), abandoned.Id, null, PoleAttachmentOccupantStatus.AbandonedDeadDrop, SharedUseSkipReason.NoActiveContract)
+            {
+                PoleAlias = "P-100", // XD01-683: the pole's target alias, carried across the REST boundary
+            });
         poles.Items.Should().Equal(Pole(2));
         poles.TotalCount.Should().Be(1);
         beyond.Items.Should().BeEmpty();

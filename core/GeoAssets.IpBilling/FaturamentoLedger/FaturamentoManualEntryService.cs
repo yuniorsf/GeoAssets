@@ -12,11 +12,19 @@ namespace GeoAssets.IpBilling.FaturamentoLedger;
 /// (one operator at a time correcting a billing record), not a hot path, so the added complexity
 /// of a database-level constraint/retry loop wasn't judged worth it. If this ever becomes a
 /// concurrent/multi-operator surface, revisit.
+/// <para>
+/// With <c>municipioRepository</c>, every answer names its municípios (XD01-683): the entries'
+/// <see cref="Faturamento.MunicipioName"/>/<see cref="Faturamento.MunicipioUf"/> and the skipped
+/// rows' <see cref="FaturamentoBatchSkip.MunicipioName"/>/<see cref="FaturamentoBatchSkip.MunicipioUf"/>,
+/// all of one request's municípios read in one <see cref="IMunicipioRepository.GetByIdsAsync"/>.
+/// Without it they stay null.
+/// </para>
 /// </remarks>
 public sealed class FaturamentoManualEntryService(
     IFaturamentoRepository faturamentoRepository,
     IFaturamentoLedgerService ledgerService,
-    TimeProvider timeProvider) : IFaturamentoManualEntryService
+    TimeProvider timeProvider,
+    IMunicipioRepository? municipioRepository = null) : IFaturamentoManualEntryService
 {
     private const string ReasonAlreadyPosted = "Faturamento já cadastrado";
     private const string ReasonNotFound = "Faturamento inexistente";
@@ -39,6 +47,9 @@ public sealed class FaturamentoManualEntryService(
         var result = await ledgerService.OverwriteManualEntryAsync(
             municipioId, competencia, kwhFaturado, performedBy ?? "system", timeProvider.GetUtcNow(), ct)
             .ConfigureAwait(false);
+        if (municipioRepository is not null)
+            await FaturamentoMunicipioNames.HydrateAsync([result], municipioRepository, ct).ConfigureAwait(false);
+
         await faturamentoRepository.SaveChangesAsync(ct).ConfigureAwait(false);
         return result;
     }
@@ -89,6 +100,15 @@ public sealed class FaturamentoManualEntryService(
                 item.MunicipioId, item.Competencia, item.KwhFaturado, performedBy ?? "system", postedAt, ct)
                 .ConfigureAwait(false);
             applied.Add(result);
+        }
+
+        if (municipioRepository is not null && (applied.Count > 0 || skipped.Count > 0))
+        {
+            var municipios = await FaturamentoMunicipioNames
+                .ReadAsync(municipioRepository, applied.Select(f => f.MunicipioId).Concat(skipped.Select(s => s.MunicipioId)), ct)
+                .ConfigureAwait(false);
+            FaturamentoMunicipioNames.Apply(applied, municipios);
+            skipped = [.. skipped.Select(skip => FaturamentoMunicipioNames.Named(skip, municipios))];
         }
 
         await faturamentoRepository.SaveChangesAsync(ct).ConfigureAwait(false);

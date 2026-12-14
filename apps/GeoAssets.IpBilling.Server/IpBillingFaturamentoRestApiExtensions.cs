@@ -88,15 +88,20 @@ internal static class IpBillingFaturamentoRestApiExtensions
             Guid municipioId,
             string? competencia,
             [FromServices] IFaturamentoRepository repo,
+            [FromServices] IMunicipioRepository municipios,
             CancellationToken ct) =>
         {
             if (!string.IsNullOrWhiteSpace(competencia))
             {
                 var item = await repo.GetByMunicipioAndCompetenciaAsync(municipioId, competencia, ct).ConfigureAwait(false);
-                return item is not null ? Results.Ok(new[] { item }) : Results.Ok(Array.Empty<object>());
+                if (item is null) return Results.Ok(Array.Empty<object>());
+
+                await FaturamentoMunicipioNames.HydrateAsync([item], municipios, ct).ConfigureAwait(false);
+                return Results.Ok(new[] { item });
             }
 
             var items = await repo.GetByMunicipioAsync(municipioId, ct).ConfigureAwait(false);
+            await FaturamentoMunicipioNames.HydrateAsync(items, municipios, ct).ConfigureAwait(false);
             return Results.Ok(items);
         });
     }
