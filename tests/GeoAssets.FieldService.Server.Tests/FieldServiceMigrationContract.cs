@@ -35,6 +35,7 @@ internal static class FieldServiceMigrationContract
     public const string OrderOrganizationInsertMigrationName = "AdmitOrderOrganizationPostingsUnderRowLevelSecurity";
     public const string FieldWorkPhotosMigrationName = "AddFieldWorkPhotos";
     public const string FieldWorkPhotoSlotMigrationName = "AddFieldWorkPhotoSlot";
+    public const string OrderUsCatalogCodesMigrationName = "AddOrderUsCatalogItemCodes";
     public const string FieldServiceModelMigrationName = "RemoveFieldServiceTablesFromKernelModel";
     public const string ServerDropMigrationName = "DropFieldServiceTablesFromKernel";
     public const string OccupancyMigrationName = "RemoveOccupancyFromKernelModel";
@@ -54,7 +55,7 @@ internal static class FieldServiceMigrationContract
     public const string OrderOrganizationInsertPolicyName = "order_organization_insert_policy";
 
     /// <summary>The chain's migrations in order, by name.</summary>
-    public static readonly string[] ChainNames = [BaselineName, OrderOrganizationInsertMigrationName, FieldWorkPhotosMigrationName, FieldWorkPhotoSlotMigrationName];
+    public static readonly string[] ChainNames = [BaselineName, OrderOrganizationInsertMigrationName, FieldWorkPhotosMigrationName, FieldWorkPhotoSlotMigrationName, OrderUsCatalogCodesMigrationName];
 
     /// <summary>The tables in the order the baseline's loops handle them: the last one is the one a stray copy must trip over.</summary>
     public static readonly string[] Tables = [Ledger, Catalog, Postings, Paving, Manholes];

@@ -39,9 +39,10 @@ public sealed class FieldServicePersistenceWiringTests
         fieldService.Database.IsNpgsql().Should().BeTrue();
         fieldService.Database.GetDbConnection().Should().BeSameAs(kernel.Database.GetDbConnection());
         fieldService.Database.GetMigrations().Select(id => id[(id.IndexOf('_', StringComparison.Ordinal) + 1)..])
-            .Should().Equal("AdoptFieldServiceTables", "AdmitOrderOrganizationPostingsUnderRowLevelSecurity", "AddFieldWorkPhotos", "AddFieldWorkPhotoSlot");
+            .Should().Equal("AdoptFieldServiceTables", "AdmitOrderOrganizationPostingsUnderRowLevelSecurity", "AddFieldWorkPhotos", "AddFieldWorkPhotoSlot", "AddOrderUsCatalogItemCodes");
         provider.GetRequiredService<IContractorUsLedgerRepository>().Should().BeOfType<EFContractorUsLedgerRepository>();
         provider.GetRequiredService<IUsCatalogRepository>().Should().BeOfType<EFUsCatalogRepository>();
+        provider.GetRequiredService<IOrderUsCatalogCodes>().Should().BeOfType<EFOrderUsCatalogCodes>();
         provider.GetRequiredService<IContractorUsPostingRepository>().Should().BeOfType<EFContractorUsPostingRepository>();
         provider.GetRequiredService<IPavingMeasurementRepository>().Should().BeOfType<EFPavingMeasurementRepository>();
         provider.GetRequiredService<IManholeAuditRepository>().Should().BeOfType<EFManholeAuditRepository>();

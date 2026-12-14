@@ -382,6 +382,10 @@ internal static class MauiProgram
         builder.Services.AddSingleton<IFieldWorkPhotoFiles, MauiFieldWorkPhotoFiles>();
         builder.Services.AddSingleton<ILocalEvidenceKeyStore, SqliteLocalEvidenceKeyStore>();
         builder.Services.AddScoped<FieldWorkEvidenceKeyCache>();
+        // XD01-674: each open order's US catalog item codes, fetched by sync so the BoQ picker works offline.
+        builder.Services.AddFieldWorkItemCodeClient(fieldServiceServerBaseUrl.TrimEnd('/') + "/api/field-service/orders");
+        builder.Services.AddSingleton<ILocalFieldWorkItemCodeStore, SqliteLocalFieldWorkItemCodeStore>();
+        builder.Services.AddScoped<FieldWorkItemCodeCache>();
         builder.Services.AddScoped<FieldWorkPhotoStager>();
         builder.Services.AddScoped<FieldWorkPhotoUploader>();
 

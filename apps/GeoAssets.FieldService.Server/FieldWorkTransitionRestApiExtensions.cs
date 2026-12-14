@@ -91,6 +91,7 @@ internal static class FieldWorkTransitionRestApiExtensions
         [FromServices] FieldServiceCrossOrganizationAccess access,
         OrderTypeRegistry orderTypeRegistry,
         IFieldWorkTransitionGuard guard,
+        IOrderUsCatalogCodes catalog,
         ICurrentUserAccessor currentUserAccessor,
         ServiceOrderDbContext db,
         TimeProvider timeProvider,
@@ -119,7 +120,7 @@ internal static class FieldWorkTransitionRestApiExtensions
         if (fieldWorkOrderType is null)
             return Results.BadRequest($"OrderType '{order.OrderTypeId}' is not registered.");
 
-        if (AnsweredBeforeMerging(order, request) is { } answered)
+        if (await AnsweredBeforeMergingAsync(order, request, catalog, timeProvider, ct).ConfigureAwait(false) is { } answered)
             return answered;
 
         var devicePoint = MergeRequest(order, request);
@@ -157,13 +158,40 @@ internal static class FieldWorkTransitionRestApiExtensions
         }
     }
 
-    /// <summary>A replay of the last action (a duplicate, XD01-651) or refused BoQ lines (XD01-673); <c>null</c> = go on.</summary>
-    private static IResult? AnsweredBeforeMerging(ServiceOrder order, FieldWorkTransitionRequest request)
+    /// <summary>
+    /// A replay of the last action (a duplicate, XD01-651) or refused BoQ lines (XD01-673, and since XD01-674 a code not in
+    /// effect today in the order organization's US catalog — <see cref="IOrderUsCatalogCodes"/>); <c>null</c> = go on.
+    /// </summary>
+    private static async Task<IResult?> AnsweredBeforeMergingAsync(
+        ServiceOrder order, FieldWorkTransitionRequest request, IOrderUsCatalogCodes catalog, TimeProvider timeProvider, CancellationToken ct)
     {
         if (IsReplayOfLastAction(order, request))
             return Results.Ok(FieldWorkTransitionResponse.FromDomain(order) with { Duplicate = true });
 
-        return BoqLinesRefusal(order, request) is { } refusal ? Results.BadRequest(refusal) : null;
+        if (BoqLinesRefusal(order, request) is { } refusal)
+            return Results.BadRequest(refusal);
+
+        return await UnknownItemCodesRefusalAsync(order, request, catalog, timeProvider, ct).ConfigureAwait(false) is { } unknown
+            ? Results.BadRequest(unknown)
+            : null;
+    }
+
+    /// <summary>
+    /// XD01-674: why acceptable BoQ lines still can't be taken — the item codes of theirs that are not in effect today in
+    /// the order organization's US catalog, named — or <c>null</c> when the request carries none or every code is known.
+    /// </summary>
+    private static async Task<string?> UnknownItemCodesRefusalAsync(
+        ServiceOrder order, FieldWorkTransitionRequest request, IOrderUsCatalogCodes catalog, TimeProvider timeProvider, CancellationToken ct)
+    {
+        if (request.Attributes is null || !request.Attributes.ContainsKey(ServiceOrderBoqAttributes.BoqLinesKey))
+            return null;
+
+        var codes = FieldWorkBoqLines.Read(request.Attributes).Select(line => line.ItemCode).ToList();
+        var unknown = await catalog.FindUnknownAsync(order.Id, order.OrganizationId, codes, timeProvider.GetUtcNow().UtcDateTime, ct)
+            .ConfigureAwait(false);
+        return unknown.Count == 0
+            ? null
+            : $"BoQ item code(s) not in this order's US catalog: {string.Join(", ", unknown)}.";
     }
 
     /// <summary>

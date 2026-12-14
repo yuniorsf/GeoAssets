@@ -33,6 +33,9 @@ namespace GeoAssets.Shared.Services.Offline;
 /// the pull leaves an order with photos still to upload as it is on the device too; after the pull the open field-work
 /// orders' evidence keys are fetched (<see cref="FieldWorkEvidenceKeyCache"/>) so their photos can be signed offline; and
 /// last, the uploaded photos of every order whose actions all went through are removed from the device.
+///
+/// XD01-674: with the evidence keys, the open field-work orders' US catalog item codes are fetched
+/// (<see cref="FieldWorkItemCodeCache"/>) so the BoQ picker offers them offline.
 /// </summary>
 public sealed class MauiSyncGateway(
     ILocalServiceOrderStore localStore,
@@ -42,9 +45,23 @@ public sealed class MauiSyncGateway(
     TimeProvider timeProvider,
     FieldWorkActionReplayer? actionReplayer = null,
     FieldWorkPhotoUploader? photoUploader = null,
-    FieldWorkEvidenceKeyCache? evidenceKeys = null)
+    FieldWorkEvidenceKeyCache? evidenceKeys = null,
+    FieldWorkItemCodeCache? itemCodes = null)
 {
     private static readonly JsonSerializerOptions _opts = GeoJsonSerializer.Options;
+
+    /// <summary>The evidence keys (XD01-652) and catalog item codes (XD01-674) of the device's open field-work orders.</summary>
+    private async Task RefreshOrderCachesAsync(CancellationToken ct)
+    {
+        if (evidenceKeys is null && itemCodes is null)
+            return;
+
+        var orders = await localStore.GetAllAsync(ct).ConfigureAwait(false);
+        if (evidenceKeys is not null)
+            await evidenceKeys.RefreshAsync(orders, ct).ConfigureAwait(false);
+        if (itemCodes is not null)
+            await itemCodes.RefreshAsync(orders, ct).ConfigureAwait(false);
+    }
 
     public async Task<SyncResult> SyncAsync(CancellationToken ct = default)
     {
@@ -115,8 +132,7 @@ public sealed class MauiSyncGateway(
 
         await cursorStore.SetLastSyncedUtcAsync(timeProvider.GetUtcNow().UtcDateTime, ct).ConfigureAwait(false);
 
-        if (evidenceKeys is not null)
-            await evidenceKeys.RefreshAsync(await localStore.GetAllAsync(ct).ConfigureAwait(false), ct).ConfigureAwait(false);
+        await RefreshOrderCachesAsync(ct).ConfigureAwait(false);
         if (photoUploader is not null)
             await photoUploader.CleanUpAsync(withActions, ct).ConfigureAwait(false);
 

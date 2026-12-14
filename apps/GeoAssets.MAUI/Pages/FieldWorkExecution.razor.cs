@@ -19,6 +19,7 @@ public sealed partial class FieldWorkExecution : IDisposable
     [Inject] private OfflineSyncCoordinator Sync { get; set; } = default!;
     [Inject] private TimeProvider TimeProvider { get; set; } = default!;
     [Inject] private ICurrentUserAccessor CurrentUserAccessor { get; set; } = default!;
+    [Inject] private FieldWorkItemCodeCache ItemCodes { get; set; } = default!;
 
 
     [CascadingParameter] private Task<AuthenticationState>? AuthStateTask { get; set; }
@@ -43,6 +44,9 @@ public sealed partial class FieldWorkExecution : IDisposable
     // XD01-673: a BoQ line being added (an item code already on the order replaces its quantity).
     private string _boqItemCode = string.Empty;
     private decimal _boqQuantity;
+
+    // XD01-674: the order's US catalog codes the picker offers (as the device last fetched them; the server checks each).
+    private IReadOnlyList<UsCatalogItemCode> _itemCodes = [];
 
     // Electrical APR checklist fields — SafetyChecklistSchemas.ElectricalAprSchema's required booleans.
     private bool _circuitDeenergized;
@@ -72,8 +76,12 @@ public sealed partial class FieldWorkExecution : IDisposable
         {
             var user = await CurrentUserAccessor.GetCurrentUserAsync();
             _otherOwner = ServiceOrderOwnership.OtherOwnerOf(_order, user?.OrganizationId ?? Guid.Empty);
+            _itemCodes = await ItemCodes.GetAsync(_order.Id);
         }
     }
+
+    private string? DescriptionOf(string itemCode) =>
+        _itemCodes.FirstOrDefault(c => string.Equals(c.ItemCode, itemCode, StringComparison.Ordinal))?.Description;
 
     private bool IsElectricalChecklistComplete() =>
         _circuitDeenergized && _lockoutTagoutApplied && _voltageAbsenceVerified && _groundingApplied
