@@ -17,6 +17,12 @@ public sealed record TargetOccupancyView
     public required string TargetId { get; init; }
     public required string PoleFeatureId { get; init; }
 
+    /// <summary>
+    /// The pole as people know it (XD01-683): the target's alias, else its feature's name (<c>ServiceOrderTarget.Alias</c>);
+    /// null when it has neither.
+    /// </summary>
+    public string? PoleAlias { get; init; }
+
     /// <summary>The organization that owns the pole: the order's, and the caller's own.</summary>
     public required Guid PoleOwnerOrganizationId { get; init; }
 
@@ -53,4 +59,11 @@ public sealed record TargetOccupancyView
     /// <see cref="OccupancyProblemCodes.InvalidChange"/> when it no longer applies. Empty otherwise.
     /// </summary>
     public IReadOnlyList<string> Warnings { get; init; } = [];
+
+    /// <summary>
+    /// The names of the organizations this view carries (XD01-683) — <see cref="PoleOwnerOrganizationId"/> and every
+    /// occupant organization of <see cref="Current"/>, <see cref="Staged"/> and <see cref="Preview"/> — resolved in one
+    /// lookup; an organization the lookup could not resolve is absent. Never persisted.
+    /// </summary>
+    public IReadOnlyDictionary<Guid, string>? OrganizationNames { get; init; }
 }

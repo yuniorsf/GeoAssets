@@ -41,12 +41,12 @@ public abstract partial class SharedUseDispatchContractTests
         skipped.TotalCount.Should().Be(5);
         skipped.Items.Should().BeEquivalentTo(
         [
-            new SharedUseSkippedEntry("pole-1", clandestine.Id, 2, PoleAttachmentOccupantStatus.ClandestineUnauthorized, SharedUseSkipReason.NoActiveContract),
-            new SharedUseSkippedEntry("pole-1", unidentified.Id, 3, PoleAttachmentOccupantStatus.AuthorizedContracted, SharedUseSkipReason.UnknownOrganization),
-            new SharedUseSkippedEntry("pole-1", ownersOwn.Id, 4, PoleAttachmentOccupantStatus.AuthorizedContracted, SharedUseSkipReason.PoleOwner),
-            new SharedUseSkippedEntry("pole-2", reservation.Id, 1, PoleAttachmentOccupantStatus.ActiveReservation, SharedUseSkipReason.NoActiveContract),
-            new SharedUseSkippedEntry("pole-2", abandonedBeyondSlots.Id, null, PoleAttachmentOccupantStatus.AbandonedDeadDrop, SharedUseSkipReason.NoActiveContract),
-        ]);
+            new SharedUseSkippedEntry("pole-1", clandestine.Id, 2, PoleAttachmentOccupantStatus.ClandestineUnauthorized, SharedUseSkipReason.NoActiveContract) { PoleAlias = "B-pole-1" },
+            new SharedUseSkippedEntry("pole-1", unidentified.Id, 3, PoleAttachmentOccupantStatus.AuthorizedContracted, SharedUseSkipReason.UnknownOrganization) { PoleAlias = "B-pole-1" },
+            new SharedUseSkippedEntry("pole-1", ownersOwn.Id, 4, PoleAttachmentOccupantStatus.AuthorizedContracted, SharedUseSkipReason.PoleOwner) { PoleAlias = "B-pole-1" },
+            new SharedUseSkippedEntry("pole-2", reservation.Id, 1, PoleAttachmentOccupantStatus.ActiveReservation, SharedUseSkipReason.NoActiveContract) { PoleAlias = "B-pole-2" },
+            new SharedUseSkippedEntry("pole-2", abandonedBeyondSlots.Id, null, PoleAttachmentOccupantStatus.AbandonedDeadDrop, SharedUseSkipReason.NoActiveContract) { PoleAlias = "B-pole-2" },
+        ], "XD01-683: each skipped entry names its pole by its target's alias");
         skipped.Items.Select(e => e.PoleFeatureId).Should().BeInAscendingOrder(StringComparer.Ordinal);
 
         var unnotifiable = await harness.Plans.GetUnnotifiablePolesAsync("ord-1", 1, 50, Dispatcher(harness), CancellationToken.None);

@@ -15,6 +15,12 @@ public sealed class OficioDuplicateNumeroRejectedException : Exception
     public string NumeroPrefeitura { get; } = string.Empty;
     public string ExistingServiceOrderId { get; } = string.Empty;
 
+    /// <summary>The município's name, as the server's 409 body names it (XD01-683); null when it didn't.</summary>
+    public string? MunicipioName { get; init; }
+
+    /// <summary>The title of the order that holds the número, as the server's 409 body names it (XD01-683); null when it didn't.</summary>
+    public string? ExistingOrderTitle { get; init; }
+
     public OficioDuplicateNumeroRejectedException(
         string message, Guid municipioId, string numeroPrefeitura, string existingServiceOrderId)
         : base(message)

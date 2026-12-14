@@ -50,7 +50,7 @@ public sealed class OficioCalculationService(
                 rows, r => r.LampCode is not null, r => r.CodigoInstalacao, r => r.OperationGroup.ToString()),
             ct).ConfigureAwait(false);
 
-        await EnsureHeaderExistsAsync(serviceOrderId, municipio.Id, competencia, numeroPrefeitura, ct).ConfigureAwait(false);
+        await EnsureHeaderExistsAsync(serviceOrderId, municipio, competencia, numeroPrefeitura, ct).ConfigureAwait(false);
 
         var lines = OficioWorkbookMapper.ToLines(serviceOrderId, rows);
         await oficioRepository.ReplaceLinesAsync(serviceOrderId, lines, ct).ConfigureAwait(false);
@@ -95,7 +95,7 @@ public sealed class OficioCalculationService(
         // Calculate may run without a prior UploadAsync (defensive, mirrors Fiscalização) — in
         // that case no número is known yet, so none is claimed here. The normal flow claims the
         // número during UploadAsync, which runs the duplicate-guard check.
-        await EnsureHeaderExistsAsync(serviceOrderId, municipio.Id, competencia, numeroPrefeitura: null, ct).ConfigureAwait(false);
+        await EnsureHeaderExistsAsync(serviceOrderId, municipio, competencia, numeroPrefeitura: null, ct).ConfigureAwait(false);
 
         var lines = OficioWorkbookMapper.ToLines(serviceOrderId, rows);
         foreach (var line in lines)
@@ -269,8 +269,9 @@ public sealed class OficioCalculationService(
     }
 
     private async Task EnsureHeaderExistsAsync(
-        string serviceOrderId, Guid municipioId, string competencia, string? numeroPrefeitura, CancellationToken ct)
+        string serviceOrderId, Municipio municipio, string competencia, string? numeroPrefeitura, CancellationToken ct)
     {
+        var municipioId = municipio.Id;
         if (await oficioRepository.GetHeaderAsync(serviceOrderId, ct).ConfigureAwait(false) is not null) return;
 
         if (!string.IsNullOrWhiteSpace(numeroPrefeitura))
@@ -278,7 +279,13 @@ public sealed class OficioCalculationService(
             var existing = await oficioRepository.GetHeaderByNumeroAsync(municipioId, numeroPrefeitura, ct).ConfigureAwait(false);
             if (existing is not null && !string.Equals(existing.ServiceOrderId, serviceOrderId, StringComparison.Ordinal))
             {
-                throw new DuplicateOficioNumeroException(municipioId, numeroPrefeitura, existing.ServiceOrderId);
+                // XD01-683: named, so the rejection never reads as raw ids — the município is loaded, the order one read.
+                var existingOrder = await orderRepository.GetByIdAsync(existing.ServiceOrderId, ct).ConfigureAwait(false);
+                throw new DuplicateOficioNumeroException(municipioId, numeroPrefeitura, existing.ServiceOrderId)
+                {
+                    MunicipioName = string.IsNullOrWhiteSpace(municipio.Name) ? null : municipio.Name,
+                    ExistingOrderTitle = string.IsNullOrWhiteSpace(existingOrder?.Title) ? null : existingOrder.Title,
+                };
             }
         }
 

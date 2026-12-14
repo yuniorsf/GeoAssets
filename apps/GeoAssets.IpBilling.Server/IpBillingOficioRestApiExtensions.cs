@@ -31,8 +31,14 @@ internal static class IpBillingOficioRestApiExtensions
 
     internal sealed record OficioSupersedeRequest(string? PerformedBy);
 
+    /// <summary>The 409 body of a duplicate número, with the município's name and the existing order's title (XD01-683).</summary>
     internal sealed record DuplicateNumeroResponse(
-        string Message, Guid MunicipioId, string NumeroPrefeitura, string ExistingServiceOrderId);
+        string Message,
+        Guid MunicipioId,
+        string NumeroPrefeitura,
+        string ExistingServiceOrderId,
+        string? MunicipioName = null,
+        string? ExistingOrderTitle = null);
 
     public static void MapOficioApi(RouteGroupBuilder group)
     {
@@ -85,7 +91,8 @@ internal static class IpBillingOficioRestApiExtensions
             }
             catch (DuplicateOficioNumeroException ex)
             {
-                return Results.Conflict(new DuplicateNumeroResponse(ex.Message, ex.MunicipioId, ex.NumeroPrefeitura, ex.ExistingServiceOrderId));
+                return Results.Conflict(new DuplicateNumeroResponse(
+                    ex.Message, ex.MunicipioId, ex.NumeroPrefeitura, ex.ExistingServiceOrderId, ex.MunicipioName, ex.ExistingOrderTitle));
             }
             catch (InvalidOperationException ex)
             {

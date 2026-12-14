@@ -8,8 +8,8 @@ namespace GeoAssets.NeutralOperator.Server.Tests.Support;
 /// <summary>Writes pole occupancy into the host's database through the vertical's own store, as the pole owner.</summary>
 internal static class OccupancySeed
 {
-    /// <summary>Records <paramref name="occupants"/> on the contracted slots of <paramref name="pole"/>, owned by <paramref name="owner"/>.</summary>
-    public static async Task OccupyAsync(string connectionString, Guid owner, string pole, params Guid[] occupants)
+    /// <summary>Records <paramref name="occupants"/> on the contracted slots of <paramref name="pole"/>, owned by <paramref name="owner"/>; a null occupant is unidentified.</summary>
+    public static async Task OccupyAsync(string connectionString, Guid owner, string pole, params Guid?[] occupants)
     {
         await using var db = new NeutralOperatorDbContext(
             new DbContextOptionsBuilder<NeutralOperatorDbContext>().UseNpgsql(connectionString, NeutralOperatorDbContext.ConfigureMigrations).Options,

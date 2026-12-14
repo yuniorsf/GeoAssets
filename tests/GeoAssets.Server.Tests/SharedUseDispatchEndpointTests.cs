@@ -141,7 +141,7 @@ public sealed class SharedUseDispatchEndpointTests
         byEntry[unidentifiedBeyondSlots.Id].GetProperty("reason").GetInt32().Should().Be((int)SharedUseSkipReason.UnknownOrganization);
         byEntry[unidentifiedBeyondSlots.Id].TryGetProperty("slotIndex", out _).Should().BeFalse("an entry beyond the regulated slots has no slot");
         items.SelectMany(item => item.EnumerateObject().Select(member => member.Name)).Distinct(StringComparer.Ordinal)
-            .Should().BeSubsetOf(["poleFeatureId", "entryId", "slotIndex", "status", "reason"], "a skipped entry says where and why, never who");
+            .Should().BeSubsetOf(["poleFeatureId", "poleAlias", "entryId", "slotIndex", "status", "reason"], "a skipped entry says where (XD01-683: by its pole's alias too) and why, never who");
 
         poles.GetProperty("items").Strings().Should().Equal(Pole(2), Pole(3));
         poles.GetProperty("totalCount").GetInt32().Should().Be(2);

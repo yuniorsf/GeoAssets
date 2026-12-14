@@ -9,4 +9,11 @@ public sealed record SharedUseDispatchRecipient(
     Guid OccupantOrganizationId,
     string ChildOrderId,
     int PoleCount,
-    bool AlreadyDispatched);
+    bool AlreadyDispatched)
+{
+    /// <summary>
+    /// The occupant organization's name (XD01-683), resolved with every other recipient of the page in one lookup; null
+    /// when it could not be resolved. Never persisted.
+    /// </summary>
+    public string? OccupantOrganizationName { get; init; }
+}

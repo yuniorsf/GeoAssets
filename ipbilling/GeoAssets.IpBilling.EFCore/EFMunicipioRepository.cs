@@ -34,6 +34,17 @@ public sealed class EFMunicipioRepository(IpBillingDbContext db) : IMunicipioRep
         return await ToDomainAsync(records, ct).ConfigureAwait(false);
     }
 
+    /// <summary>The municípios of <paramref name="ids"/> in one query (XD01-683), with their grant-sync status like every read.</summary>
+    public async Task<IReadOnlyList<Municipio>> GetByIdsAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(ids);
+        if (ids.Count == 0) return [];
+
+        var distinct = ids.Distinct().ToList();
+        var records = await db.Municipios.Where(m => distinct.Contains(m.Id)).ToListAsync(ct).ConfigureAwait(false);
+        return await ToDomainAsync(records, ct).ConfigureAwait(false);
+    }
+
     public async Task AddAsync(Municipio municipio, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(municipio);

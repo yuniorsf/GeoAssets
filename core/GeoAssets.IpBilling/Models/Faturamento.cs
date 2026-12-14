@@ -25,4 +25,13 @@ public sealed class Faturamento
     public decimal KwhFaturado { get; set; }
 
     public DateTimeOffset CreatedAt { get; set; }
+
+    /// <summary>
+    /// The município's name (XD01-683), filled by the responses that serve this entry — one batch read of the municípios per
+    /// response — so a reader never shows <see cref="MunicipioId"/>; null when not resolved. Never persisted.
+    /// </summary>
+    public string? MunicipioName { get; set; }
+
+    /// <summary>The município's state code (XD01-683), filled with <see cref="MunicipioName"/>; null when not resolved. Never persisted.</summary>
+    public string? MunicipioUf { get; set; }
 }

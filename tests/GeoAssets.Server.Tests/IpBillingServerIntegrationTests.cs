@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Security.Claims;
+using System.Text.Json;
 using FluentAssertions;
 using GeoAssets.Core.Interfaces;
 using GeoAssets.Core.Models;
@@ -648,6 +649,163 @@ public sealed class IpBillingServerIntegrationTests
         queryResp.EnsureSuccessStatusCode();
         var queried = await queryResp.Content.ReadFromJsonAsync<List<Faturamento>>();
         queried.Should().ContainSingle(f => f.KwhFaturado == 777m);
+    }
+
+    // ── XD01-683: the responses name the município and the existing order instead of their ids ──
+
+    private static readonly Guid SaoPauloId = Guid.Parse("11111111-1111-1111-1111-111111111111");
+
+    private static async Task<(TestServer Core, TestServer IpBilling, HttpClient Client)> StartFaturamentoHostAsync()
+    {
+        var coreServer = await BuildCoreServerAsync(new TestAssetProvider());
+        var coreHttpClient = coreServer.CreateClient();
+        coreHttpClient.BaseAddress = new Uri(coreServer.BaseAddress, "api/geoassets/");
+        var ipBillingServer = await BuildIpBillingServerAsync(
+            coreHttpClient, new StubTransformerResolver(new Dictionary<(string, string), Guid>()));
+        return (coreServer, ipBillingServer, ipBillingServer.CreateClient());
+    }
+
+    [Fact]
+    public async Task OficioUpload_DuplicateNumero_ConflictBodyNamesTheMunicipioAndTheExistingOrder_WithoutRawIdsInItsMessage()
+    {
+        using var coreServer = await BuildCoreServerAsync(new TestAssetProvider());
+        using var coreHttpClient = coreServer.CreateClient();
+        coreHttpClient.BaseAddress = new Uri(coreServer.BaseAddress, "api/geoassets/");
+        var rawRows = new List<IReadOnlyList<string?>>
+        {
+            new string?[] { "Código de Instalação", "Grupo de Operação", "Quantidade" },
+            new string?[] { "INST-001", "1", "5" },
+        };
+        using var ipBillingServer = await BuildIpBillingServerAsync(
+            coreHttpClient, new StubTransformerResolver(new Dictionary<(string, string), Guid>()), new StubWorkbookReader(rawRows));
+        using var ipBillingClient = ipBillingServer.CreateClient();
+
+        async Task<ServiceOrder> CreateOrderAsync(string title)
+        {
+            var resp = await ipBillingClient.PostAsJsonAsync(
+                new Uri("/api/ip-billing/orders", UriKind.Relative),
+                new IpBillingRestApiExtensions.CreateOrderRequest(IpBillingOrderTypes.OficioId, title, "3550308", "2026-03", null, "tester"));
+            return (await resp.Content.ReadFromJsonAsync<ServiceOrder>())!;
+        }
+
+        var first = await CreateOrderAsync("Ofício de março");
+        using var upload1 = new MultipartFormDataContent { { new ByteArrayContent([0x01]), "file", "oficio1.xlsx" } };
+        (await ipBillingClient.PostAsync(
+            new Uri($"/api/ip-billing/oficio/{first.Id}/upload?numeroPrefeitura=OF-2026-683", UriKind.Relative), upload1))
+            .EnsureSuccessStatusCode();
+
+        var second = await CreateOrderAsync("Ofício corretivo");
+        using var upload2 = new MultipartFormDataContent { { new ByteArrayContent([0x01]), "file", "oficio2.xlsx" } };
+        var conflict = await ipBillingClient.PostAsync(
+            new Uri($"/api/ip-billing/oficio/{second.Id}/upload?numeroPrefeitura=OF-2026-683", UriKind.Relative), upload2);
+
+        conflict.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        using var body = JsonDocument.Parse(await conflict.Content.ReadAsStringAsync());
+        var root = body.RootElement;
+        root.GetProperty("municipioName").GetString().Should().Be("São Paulo");
+        root.GetProperty("existingOrderTitle").GetString().Should().Be("Ofício de março");
+        root.GetProperty("municipioId").GetGuid().Should().Be(SaoPauloId, "the structured fields stay");
+        root.GetProperty("numeroPrefeitura").GetString().Should().Be("OF-2026-683");
+        root.GetProperty("existingServiceOrderId").GetString().Should().Be(first.Id);
+        var message = root.GetProperty("message").GetString();
+        message.Should().Contain("São Paulo").And.Contain("Ofício de março");
+        message.Should().NotContain(SaoPauloId.ToString()).And.NotContain(first.Id);
+    }
+
+    [Fact]
+    public async Task FaturamentoManualEntryAndConsulta_NameTheMunicipio()
+    {
+        var (core, ipBilling, client) = await StartFaturamentoHostAsync();
+        using var _ = core;
+        using var __ = ipBilling;
+        using var ___ = client;
+
+        var created = await client.PostAsJsonAsync(
+            new Uri("/api/ip-billing/faturamentos/manual-entry", UriKind.Relative),
+            new IpBillingFaturamentoRestApiExtensions.ManualEntryRequest(SaoPauloId, "2026-03", 500m, "operator-1"));
+        created.StatusCode.Should().Be(HttpStatusCode.Created);
+        using (var createdBody = JsonDocument.Parse(await created.Content.ReadAsStringAsync()))
+        {
+            createdBody.RootElement.GetProperty("municipioName").GetString().Should().Be("São Paulo");
+            createdBody.RootElement.GetProperty("municipioUf").GetString().Should().Be("SP");
+        }
+
+        var consulta = await client.GetAsync(
+            new Uri($"/api/ip-billing/faturamentos/{SaoPauloId}/consulta?competencia=2026-03", UriKind.Relative));
+        consulta.EnsureSuccessStatusCode();
+        var byCompetencia = await consulta.Content.ReadFromJsonAsync<List<Faturamento>>();
+        byCompetencia.Should().ContainSingle().Which.MunicipioName.Should().Be("São Paulo");
+
+        var all = await client.GetAsync(new Uri($"/api/ip-billing/faturamentos/{SaoPauloId}/consulta", UriKind.Relative));
+        all.EnsureSuccessStatusCode();
+        var everyCompetencia = await all.Content.ReadFromJsonAsync<List<Faturamento>>();
+        everyCompetencia.Should().ContainSingle().Which.MunicipioUf.Should().Be("SP");
+    }
+
+    [Fact]
+    public async Task FaturamentoBatchLoad_NamesTheMunicipioOfAppliedRowsAndSkips_AndLeavesAnUnknownOneUnnamed()
+    {
+        var (core, ipBilling, client) = await StartFaturamentoHostAsync();
+        using var _ = core;
+        using var __ = ipBilling;
+        using var ___ = client;
+        (await client.PostAsJsonAsync(
+            new Uri("/api/ip-billing/faturamentos/manual-entry", UriKind.Relative),
+            new IpBillingFaturamentoRestApiExtensions.ManualEntryRequest(SaoPauloId, "2026-03", 100m, "seed")))
+            .EnsureSuccessStatusCode();
+        var unknown = Guid.NewGuid();
+
+        var batch = await client.PostAsJsonAsync(
+            new Uri("/api/ip-billing/faturamentos/batch-load", UriKind.Relative),
+            new IpBillingFaturamentoRestApiExtensions.BatchRequest(
+                [
+                    new FaturamentoBatchItem(SaoPauloId, "2026-03", 999m),
+                    new FaturamentoBatchItem(SaoPauloId, "2026-04", 200m),
+                    new FaturamentoBatchItem(unknown, "2026-03", 300m),
+                ],
+                "batch-operator"));
+        batch.EnsureSuccessStatusCode();
+
+        using var body = JsonDocument.Parse(await batch.Content.ReadAsStringAsync());
+        var skipped = body.RootElement.GetProperty("skipped").EnumerateArray().Single();
+        skipped.GetProperty("municipioId").GetGuid().Should().Be(SaoPauloId);
+        skipped.GetProperty("municipioName").GetString().Should().Be("São Paulo");
+        skipped.GetProperty("municipioUf").GetString().Should().Be("SP");
+        var applied = body.RootElement.GetProperty("applied").EnumerateArray().ToList();
+        applied.Single(f => f.GetProperty("municipioId").GetGuid() == SaoPauloId)
+            .GetProperty("municipioName").GetString().Should().Be("São Paulo");
+        var unnamed = applied.Single(f => f.GetProperty("municipioId").GetGuid() == unknown);
+        (unnamed.TryGetProperty("municipioName", out var name) ? name.GetString() : null).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task FaturamentoRecarga_NamesTheMunicipioOfAppliedRows_AndLeavesAnUnknownSkipUnnamed()
+    {
+        var (core, ipBilling, client) = await StartFaturamentoHostAsync();
+        using var _ = core;
+        using var __ = ipBilling;
+        using var ___ = client;
+        (await client.PostAsJsonAsync(
+            new Uri("/api/ip-billing/faturamentos/manual-entry", UriKind.Relative),
+            new IpBillingFaturamentoRestApiExtensions.ManualEntryRequest(SaoPauloId, "2026-03", 100m, "seed")))
+            .EnsureSuccessStatusCode();
+        var unknown = Guid.NewGuid();
+
+        var recarga = await client.PostAsJsonAsync(
+            new Uri("/api/ip-billing/faturamentos/recarga", UriKind.Relative),
+            new IpBillingFaturamentoRestApiExtensions.BatchRequest(
+                [new FaturamentoBatchItem(SaoPauloId, "2026-03", 777m), new FaturamentoBatchItem(unknown, "2026-03", 1m)],
+                "recarga-operator"));
+        recarga.EnsureSuccessStatusCode();
+
+        var result = await recarga.Content.ReadFromJsonAsync<FaturamentoBatchResult>();
+        var applied = result!.Applied.Should().ContainSingle().Which;
+        applied.MunicipioName.Should().Be("São Paulo");
+        applied.MunicipioUf.Should().Be("SP");
+        var skipped = result.Skipped.Should().ContainSingle().Which;
+        skipped.MunicipioId.Should().Be(unknown);
+        skipped.MunicipioName.Should().BeNull();
+        skipped.MunicipioUf.Should().BeNull();
     }
 
     // ── XD01-301: Fiscalização/Ofício validation posts points→kWh to the Faturamento ledger ──

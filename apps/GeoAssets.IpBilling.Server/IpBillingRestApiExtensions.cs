@@ -2,6 +2,7 @@ using System.Security.Claims;
 using GeoAssets.Core.Interfaces;
 using GeoAssets.Identity.Authentication;
 using GeoAssets.IpBilling.Calculation;
+using GeoAssets.IpBilling.FaturamentoLedger;
 using GeoAssets.IpBilling.GrantSync;
 using GeoAssets.IpBilling.Models;
 using GeoAssets.IpBilling.Repositories;
@@ -126,9 +127,11 @@ internal static class IpBillingRestApiExtensions
         group.MapGet("/faturamentos/{municipioId:guid}", async (
             Guid municipioId,
             [FromServices] IFaturamentoRepository repo,
+            [FromServices] IMunicipioRepository municipios,
             CancellationToken ct) =>
         {
             var items = await repo.GetByMunicipioAsync(municipioId, ct).ConfigureAwait(false);
+            await FaturamentoMunicipioNames.HydrateAsync(items, municipios, ct).ConfigureAwait(false);
             return Results.Ok(items);
         });
     }

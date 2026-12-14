@@ -239,15 +239,17 @@ public sealed class OrderOccupancyStagingServiceTests
             OrderId = OrderId,
             TargetId = TargetId(),
             PoleFeatureId = Pole,
+            PoleAlias = "P-100",
             PoleOwnerOrganizationId = OrgA,
             CurrentVersion = 0,
             Current = OccupancyProjection.Empty,
             Preview = OccupancyProjection.Empty,
-        });
+        }, options => options.Excluding(v => v.OrganizationNames));
         view.Staged.Should().BeNull();
         view.BaselineVersion.Should().BeNull();
         view.IsBaselineStale.Should().BeFalse();
         view.Warnings.Should().BeEmpty();
+        view.OrganizationNames.Should().BeNullOrEmpty("XD01-683: without a name reader no organization is named");
     }
 
     [Fact]

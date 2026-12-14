@@ -1,12 +1,16 @@
 using GeoAssets.Identity.Authorization.Modules;
 using GeoAssets.NeutralOperator.Application.SharedUse;
 using GeoAssets.NeutralOperator.Application.Occupancy;
+using GeoAssets.NeutralOperator.Application.Organizations;
+using GeoAssets.NeutralOperator.Modules.Organizations;
 using GeoAssets.Workflow.Registry;
 using GeoAssets.Hosting.Abstractions;
 using GeoAssets.NeutralOperator.Application;
 using GeoAssets.NeutralOperator.Persistence;
 using GeoAssets.Workflow.Orders;
 using GeoAssets.Workflow.Hosting;
+using GeoAssets.Identity.Directory;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace GeoAssets.NeutralOperator.Modules;
 
@@ -49,6 +53,11 @@ public sealed class NeutralOperatorModule : IGeoAssetsModule
 
         // The ISP tenant role bundle, seeded by the kernel's identity seeding (XD01-377).
         services.AddSingleton<IModulePermissionContributor, NeutralOperatorPermissionContributor>();
+
+        // The organization names of the occupancy views and the shared-use recipients (XD01-683), from the host's identity
+        // directory — the kernel's display names on NeutralOperator.Server (AddKernelServiceCallerClients), none without one.
+        services.TryAddScoped<IOrganizationNameReader>(sp => new DirectoryOrganizationNameReader(
+            sp.GetService<IIdentityDisplayNameDirectory>() ?? new NoIdentityDisplayNameDirectory()));
 
         // Staged occupancy changes on an order's targets (XD01-315); a target is a pole when its asset type carries the
         // occupiable-support role (XD01-368) — see OrderOccupancyHostExtensions.
