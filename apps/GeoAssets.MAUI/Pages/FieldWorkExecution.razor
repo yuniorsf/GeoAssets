@@ -89,6 +89,20 @@
                     <input class="form-control form-control-sm" style="max-width: 6rem" placeholder="Unit" @bind="_measurementUnit" />
                     <button class="btn btn-sm btn-outline-primary" disabled="@_busy" @onclick="RecordMeasurementAsync">Record measurement</button>
                 </div>
+                @* XD01-673: the US items executed, posted against the client's catalog when the supervisor inspects. *@
+                <h4 class="mt-3">Bill of quantities</h4>
+                @foreach (var line in FieldWorkBoqLines.Read(_order.Attributes))
+                {
+                    <div class="small d-flex align-items-center gap-2" data-test="boq-line">
+                        <span>@line.ItemCode × @line.Quantity</span>
+                        <button class="btn btn-sm btn-link text-danger p-0" disabled="@_busy" @onclick="() => RemoveBoqLineAsync(line.ItemCode)">Remove</button>
+                    </div>
+                }
+                <div class="d-flex flex-wrap gap-2 mt-2">
+                    <input class="form-control form-control-sm" style="max-width: 12rem" placeholder="Item code" maxlength="@FieldWorkBoqLines.MaxItemCodeLength" @bind="_boqItemCode" />
+                    <input class="form-control form-control-sm" style="max-width: 8rem" type="number" step="any" min="0" placeholder="Quantity" @bind="_boqQuantity" />
+                    <button class="btn btn-sm btn-outline-primary" disabled="@_busy" @onclick="SetBoqLineAsync">Add line</button>
+                </div>
                 break;
 
             case FieldWorkStatus.Suspended:
