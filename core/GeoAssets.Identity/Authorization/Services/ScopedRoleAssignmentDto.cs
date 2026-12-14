@@ -19,4 +19,11 @@ public sealed record ScopedRoleAssignmentDto(
     Guid      RoleId,
     string    RoleName,
     string?   AssignedBy,
-    DateTime  AssignedAt);
+    DateTime  AssignedAt)
+{
+    /// <summary>
+    /// The display name of the user <see cref="AssignedBy"/> names, resolved by the route that serves the assignment
+    /// (XD01-682); null when it names no user.
+    /// </summary>
+    public string? AssignedByDisplayName { get; init; }
+}

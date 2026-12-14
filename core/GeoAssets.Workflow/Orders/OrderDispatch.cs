@@ -27,4 +27,14 @@ public sealed record OrderDispatch(
     /// Only meaningful when <see cref="ActorKind"/> is <see cref="ActorKind.Agent"/>.
     /// </summary>
     public string? AgentInvocationId { get; init; }
+
+    /// <summary>
+    /// The name of <see cref="TargetId"/> — a user's display name for a <see cref="DispatchTargetType.User"/>, an
+    /// organization's name for a <see cref="DispatchTargetType.Organization"/>, null for any other target — resolved by the
+    /// route that serves the order (XD01-682). Never persisted.
+    /// </summary>
+    public string? TargetDisplayName { get; init; }
+
+    /// <summary>The display name of <see cref="DispatchedBy"/>, resolved like <see cref="TargetDisplayName"/> (XD01-682).</summary>
+    public string? DispatchedByName { get; init; }
 }

@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text.RegularExpressions;
 using GeoAssets.Infrastructure.Observability;
 using GeoAssets.IpBilling.GrantSync;
+using GeoAssets.IpBilling.Repositories;
 using Microsoft.Extensions.Options;
 
 namespace GeoAssets.IpBilling.Server;
@@ -83,6 +84,7 @@ internal sealed partial class MunicipioGrantSyncDispatcher : BackgroundService
         {
             var store = scope.ServiceProvider.GetRequiredService<IMunicipioGrantSyncStore>();
             var provisioning = scope.ServiceProvider.GetRequiredService<MunicipioProvisioningService>();
+            var municipios = scope.ServiceProvider.GetService<IMunicipioRepository>();
 
             var claimed = await store
                 .ClaimDueAsync(_options.BatchSize, _options.LeaseDuration, _workerId, ct)
@@ -91,7 +93,7 @@ internal sealed partial class MunicipioGrantSyncDispatcher : BackgroundService
             foreach (var item in claimed)
             {
                 ct.ThrowIfCancellationRequested();
-                await DispatchAsync(store, provisioning, item, ct).ConfigureAwait(false);
+                await DispatchAsync(store, provisioning, municipios, item, ct).ConfigureAwait(false);
             }
 
             return claimed.Count;
@@ -102,8 +104,17 @@ internal sealed partial class MunicipioGrantSyncDispatcher : BackgroundService
     /// Sends one change: a revoke revokes its key; a sync revokes the old key first when the IBGE code or the Distribuidora
     /// moved under the link, then upserts the new grant (revoking the previous Prefeitura's when it changed).
     /// </summary>
+    internal static Task ApplyAsync(
+        MunicipioProvisioningService provisioning, MunicipioGrantChange change, string requestedBy, CancellationToken ct) =>
+        ApplyAsync(provisioning, change, requestedBy, municipioName: null, ct);
+
+    /// <summary>
+    /// <see cref="ApplyAsync(MunicipioProvisioningService, MunicipioGrantChange, string, CancellationToken)"/>, a sync's
+    /// grant carrying <paramref name="municipioName"/> as its scope's name (XD01-682).
+    /// </summary>
     internal static async Task ApplyAsync(
-        MunicipioProvisioningService provisioning, MunicipioGrantChange change, string requestedBy, CancellationToken ct)
+        MunicipioProvisioningService provisioning, MunicipioGrantChange change, string requestedBy, string? municipioName,
+        CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(provisioning);
         ArgumentNullException.ThrowIfNull(change);
@@ -132,6 +143,7 @@ internal sealed partial class MunicipioGrantSyncDispatcher : BackgroundService
         await provisioning
             .SyncGrantAsync(
                 change.IbgeCode,
+                municipioName,
                 change.DistribuidoraOrganizationId,
                 change.PrefeituraOrganizationId,
                 previousPrefeitura,
@@ -188,7 +200,8 @@ internal sealed partial class MunicipioGrantSyncDispatcher : BackgroundService
     }
 
     private async Task DispatchAsync(
-        IMunicipioGrantSyncStore store, MunicipioProvisioningService provisioning, MunicipioGrantSyncWorkItem item, CancellationToken ct)
+        IMunicipioGrantSyncStore store, MunicipioProvisioningService provisioning, IMunicipioRepository? municipios,
+        MunicipioGrantSyncWorkItem item, CancellationToken ct)
     {
         using var activity = _tracer.StartActivity("IpBilling.MunicipioGrantSync");
         activity?.SetTag("ipbilling.municipio.id", item.Change.MunicipioId.ToString("D"));
@@ -197,7 +210,11 @@ internal sealed partial class MunicipioGrantSyncDispatcher : BackgroundService
 
         try
         {
-            await ApplyAsync(provisioning, item.Change, item.RequestedBy, ct).ConfigureAwait(false);
+            // XD01-682: a sync names the grant's scope after the município as it stands now.
+            var municipioName = item.Change.Kind == MunicipioGrantSyncKind.Revoke || municipios is null
+                ? null
+                : (await municipios.GetByIdAsync(item.Change.MunicipioId, ct).ConfigureAwait(false))?.Name;
+            await ApplyAsync(provisioning, item.Change, item.RequestedBy, municipioName, ct).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {

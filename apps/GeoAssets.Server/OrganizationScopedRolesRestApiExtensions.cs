@@ -63,7 +63,9 @@ public static class OrganizationScopedRolesRestApiExtensions
             var assignments = await s.Users.GetRoleAssignmentsOnOrganizationAsync(orgId, ct).ConfigureAwait(false);
             var names = await OrganizationNamesAsync(s.Organizations, ct).ConfigureAwait(false);
             return Results.Json(
-                assignments.Select(a => ToDto(a, a.User, names)).OrderBy(a => a.UserDisplayName, StringComparer.CurrentCultureIgnoreCase),
+                await WithAssignerNamesAsync(
+                    [.. assignments.Select(a => ToDto(a, a.User, names)).OrderBy(a => a.UserDisplayName, StringComparer.CurrentCultureIgnoreCase)],
+                    s, ct).ConfigureAwait(false),
                 _opts);
         }).RequireAuthorization("users:read");
 
@@ -76,7 +78,10 @@ public static class OrganizationScopedRolesRestApiExtensions
 
             var assignments = await s.Users.GetScopedRoleAssignmentsAsync(id, ct).ConfigureAwait(false);
             var names = await OrganizationNamesAsync(s.Organizations, ct).ConfigureAwait(false);
-            return Results.Json(assignments.Where(a => MaySee(ctx, user, a)).Select(a => ToDto(a, user, names)), _opts);
+            return Results.Json(
+                await WithAssignerNamesAsync([.. assignments.Where(a => MaySee(ctx, user, a)).Select(a => ToDto(a, user, names))], s, ct)
+                    .ConfigureAwait(false),
+                _opts);
         }).RequireAuthorization("users:read");
     }
 
@@ -138,7 +143,8 @@ public static class OrganizationScopedRolesRestApiExtensions
         var assignment = (await s.Users.GetRoleAssignmentsOnOrganizationAsync(orgId, ct).ConfigureAwait(false))
             .First(a => a.UserId == user.Id && a.RoleId == role.Id);
         var dto = ToDto(assignment, assignment.User, await OrganizationNamesAsync(s.Organizations, ct).ConfigureAwait(false));
-        return Results.Json(dto, _opts, statusCode: existed ? StatusCodes.Status200OK : StatusCodes.Status201Created);
+        var named = (await WithAssignerNamesAsync([dto], s, ct).ConfigureAwait(false))[0];
+        return Results.Json(named, _opts, statusCode: existed ? StatusCodes.Status200OK : StatusCodes.Status201Created);
     }
 
     // ── Eligibility ──────────────────────────────────────────────────────────
@@ -178,7 +184,10 @@ public static class OrganizationScopedRolesRestApiExtensions
             if (await RefuseUnlessAdministratorAsync(ctx, orgId, s.Organizations, ct).ConfigureAwait(false) is { } refusal) return refusal;
 
             var grants = await s.Grants.GetActiveGrantsIssuedByAsync(orgId, s.Time.GetUtcNow().UtcDateTime, ct).ConfigureAwait(false);
-            return Results.Json(grants.Where(g => g.GranteeOrganizationId != orgId).Select(OrganizationGrantDto.FromModel), _opts);
+            var issued = grants.Where(g => g.GranteeOrganizationId != orgId).Select(OrganizationGrantDto.FromModel).ToList();
+            return Results.Json(
+                await IdentityDtoDisplayNames.WithNamesAsync(issued, IdentityDtoDisplayNames.DirectoryOf(s.Services), ct).ConfigureAwait(false),
+                _opts);
         }).RequireAuthorization("users:read");
     }
 
@@ -242,6 +251,11 @@ public static class OrganizationScopedRolesRestApiExtensions
         return organizations.ToDictionary(o => o.Id, o => o.Name);
     }
 
+    /// <summary>The assignments with their assigners' display names, resolved in one lookup (XD01-682).</summary>
+    private static Task<IReadOnlyList<ScopedRoleAssignmentDto>> WithAssignerNamesAsync(
+        IReadOnlyList<ScopedRoleAssignmentDto> assignments, ScopedRoleServices s, CancellationToken ct) =>
+        IdentityDtoDisplayNames.WithNamesAsync(assignments, IdentityDtoDisplayNames.DirectoryOf(s.Services), ct);
+
     private static ScopedRoleAssignmentDto ToDto(UserRole assignment, AppUser user, Dictionary<Guid, string> organizationNames)
     {
         var organizationId = assignment.OrganizationId.GetValueOrDefault();
@@ -274,5 +288,6 @@ public static class OrganizationScopedRolesRestApiExtensions
         IRoleRepository              Roles,
         IOrganizationRepository      Organizations,
         IOrganizationGrantRepository Grants,
-        TimeProvider                 Time);
+        TimeProvider                 Time,
+        IServiceProvider             Services);
 }

@@ -28,6 +28,7 @@ using GeoAssets.NeutralOperator.Application.Bss;
 using GeoAssets.NeutralOperator.Application.Leasing.Settlement;
 using GeoAssets.NeutralOperator.Persistence;
 using GeoAssets.Workflow.Messaging.Protobuf;
+using GeoAssets.Workflow.Rest;
 using GeoAssets.Workflow.Orders;
 using GeoAssets.Workflow.Persistence;
 using GeoAssets.Workflow.Persistence.Outbox;
@@ -237,6 +238,9 @@ builder.Services.AddScoped<IIntegrationEventPublisher, GeoCoreBridgeEventPublish
 // Who the caller is, as the kernel answers it for the caller's own forwarded token (XD01-579): GET {root}/api/identity/me,
 // the kernel's root being GeoCoreServer:BaseUrl without its /api/geoassets.
 builder.Services.AddKernelIdentity(KernelRootAddress.FromGeoCoreBaseUrl(coreServerBaseUrl));
+// XD01-682: the display names of the orders the mobile sync pulls, resolved by the kernel's POST api/identity/display-names
+// as GeoAssets.ServiceCaller.
+builder.Services.AddKernelIdentityDisplayNames(KernelRootAddress.FromGeoCoreBaseUrl(coreServerBaseUrl).ToString());
 // XD01-655: the RequireAuthorization("…") permission policies of the financial routes (FieldServicePermissions), evaluated
 // against that answer.
 builder.Services.AddGeoPermissionPolicies();

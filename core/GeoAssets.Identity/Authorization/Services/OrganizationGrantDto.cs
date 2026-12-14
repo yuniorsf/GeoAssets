@@ -32,6 +32,24 @@ public sealed record OrganizationGrantDto(
     /// </summary>
     public string Source { get; init; } = OrganizationGrantSources.Service;
 
+    /// <summary>
+    /// <see cref="OrganizationGrant.ScopeName"/> (XD01-682): the human-readable name of <see cref="ScopeId"/> its issuer
+    /// stored with the grant; null when none was given.
+    /// </summary>
+    public string? ScopeName { get; init; }
+
+    /// <summary>The name of <see cref="GranteeOrganizationId"/>, resolved by the route that serves the grant (XD01-682); not stored.</summary>
+    public string? GranteeOrganizationName { get; init; }
+
+    /// <summary>The name of <see cref="ResourceOrganizationId"/>, resolved by the route that serves the grant (XD01-682); not stored.</summary>
+    public string? ResourceOrganizationName { get; init; }
+
+    /// <summary>
+    /// The display name of the user <see cref="GrantedBy"/> names, resolved by the route that serves the grant (XD01-682);
+    /// null when it names a service rather than a user. Not stored.
+    /// </summary>
+    public string? GrantedByDisplayName { get; init; }
+
     public static OrganizationGrantDto FromModel(OrganizationGrant grant)
     {
         ArgumentNullException.ThrowIfNull(grant);
@@ -42,6 +60,7 @@ public sealed record OrganizationGrantDto(
             RequiresScopedRole = grant.RequiresScopedRole,
             OrderTypeIds = [.. grant.OrderTypeIds],
             Source = grant.Source,
+            ScopeName = grant.ScopeName,
         };
     }
 }

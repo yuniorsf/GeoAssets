@@ -126,7 +126,9 @@ public class OrderActionContractTests
         log.PerformedBy.Should().Be("user-1");
         log.Comment.Should().Be("note");
         log.ResultingStatus.Should().Be("Pending");
-        JsonSerializer.Serialize(log, Web).Should().Be(payload);
+        log.PerformedByName.Should().BeNull();
+        JsonSerializer.Serialize(log, Web).Should().Be(
+            payload[..^1] + ""","performedByName":null}""", "XD01-682 only appends the display name, unresolved here");
     }
 
     [Fact]

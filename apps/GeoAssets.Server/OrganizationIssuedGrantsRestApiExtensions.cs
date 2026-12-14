@@ -66,7 +66,7 @@ public static class OrganizationIssuedGrantsRestApiExtensions
                 var result = await s.Grants
                     .IssueAsync(orgId, request with { Rules = rules }, OrganizationScopedRolesRestApiExtensions.AssignedBy(ctx), ct)
                     .ConfigureAwait(false);
-                return Answer(result, StatusCodes.Status201Created);
+                return await AnswerAsync(result, StatusCodes.Status201Created, s, ct).ConfigureAwait(false);
             }
             catch (OrganizationGrantKeyConflictException)
             {
@@ -88,14 +88,15 @@ public static class OrganizationIssuedGrantsRestApiExtensions
             var rules = Normalized(request.Rules);
             var existing = await s.GrantRepository.GetByIdAsync(grantId, ct).ConfigureAwait(false);
             if (existing is null || existing.ResourceOrganizationId != orgId)
-                return Answer(new IssuedGrantResult(IssuedGrantOutcome.NotFound, null), StatusCodes.Status200OK);
+                return await AnswerAsync(new IssuedGrantResult(IssuedGrantOutcome.NotFound, null), StatusCodes.Status200OK, s, ct)
+                    .ConfigureAwait(false);
             if (rules.FindProblem(existing.ResourceType) is { } problem)
                 return Problem(StatusCodes.Status400BadRequest, IssuedGrantProblems.Invalid, problem);
             if (await FindRulesProblemAsync(rules, s, ct).ConfigureAwait(false) is { } rulesProblem)
                 return Problem(StatusCodes.Status400BadRequest, IssuedGrantProblems.Invalid, rulesProblem);
 
             var result = await s.Grants.UpdateAsync(orgId, grantId, rules, ct).ConfigureAwait(false);
-            return Answer(result, StatusCodes.Status200OK);
+            return await AnswerAsync(result, StatusCodes.Status200OK, s, ct).ConfigureAwait(false);
         }).RequireAuthorization(IssueGrantsPermission);
 
     private static void MapRevoke(IEndpointRouteBuilder routes, string prefix) =>
@@ -107,7 +108,9 @@ public static class OrganizationIssuedGrantsRestApiExtensions
                     .ConfigureAwait(false) is { } refusal) return refusal;
 
             var result = await s.Grants.RevokeAsync(orgId, grantId, ct).ConfigureAwait(false);
-            return result.Outcome == IssuedGrantOutcome.Revoked ? Results.NoContent() : Answer(result, StatusCodes.Status200OK);
+            return result.Outcome == IssuedGrantOutcome.Revoked
+                ? Results.NoContent()
+                : await AnswerAsync(result, StatusCodes.Status200OK, s, ct).ConfigureAwait(false);
         }).RequireAuthorization(IssueGrantsPermission);
 
     /// <summary>The rules with their expiry in UTC (an expiry without a zone is taken as UTC).</summary>
@@ -142,6 +145,20 @@ public static class OrganizationIssuedGrantsRestApiExtensions
         return null;
     }
 
+    /// <summary>
+    /// <see cref="Answer"/>, the grant it answers with carrying its organizations' and granter's names (XD01-682).
+    /// </summary>
+    private static async Task<IResult> AnswerAsync(IssuedGrantResult result, int successStatus, IssuedGrantServices s, CancellationToken ct)
+    {
+        if (result.Outcome is IssuedGrantOutcome.NotFound or IssuedGrantOutcome.Exists or IssuedGrantOutcome.ServiceOwned)
+            return Answer(result, successStatus);
+
+        var grant = await IdentityDtoDisplayNames
+            .WithNamesAsync(OrganizationGrantDto.FromModel(result.Grant!), IdentityDtoDisplayNames.DirectoryOf(s.Services), ct)
+            .ConfigureAwait(false);
+        return Results.Json(grant, _opts, statusCode: successStatus);
+    }
+
     private static IResult Answer(IssuedGrantResult result, int successStatus) => result.Outcome switch
     {
         IssuedGrantOutcome.NotFound => Problem(StatusCodes.Status404NotFound, IssuedGrantProblems.NotFound,
@@ -168,5 +185,6 @@ public static class OrganizationIssuedGrantsRestApiExtensions
         IPermissionRepository          Permissions,
         IRoleRepository                Roles,
         IssuedOrganizationGrantService Grants,
-        TimeProvider                   Time);
+        TimeProvider                   Time,
+        IServiceProvider               Services);
 }

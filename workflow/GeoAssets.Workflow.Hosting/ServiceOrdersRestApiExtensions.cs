@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Microsoft.Extensions.Options;
 using GeoAssets.Core.Services;
+using GeoAssets.Identity.Directory;
 using GeoAssets.Workflow.Orders;
 using GeoAssets.Workflow.Persistence;
 using GeoAssets.Workflow.Rules;
@@ -89,12 +90,20 @@ public static partial class ServiceOrdersRestApiExtensions
     /// </summary>
     private static async Task<IResult> ListAsync(
         Task<IReadOnlyList<IServiceOrder>> query, ServiceOrderRules rules,
-        ServerWorkflowPrincipalFactory principalFactory, JsonSerializerOptions opts, CancellationToken ct)
+        ServerWorkflowPrincipalFactory principalFactory, IServiceProvider services, JsonSerializerOptions opts, CancellationToken ct)
     {
         var orders = await query.ConfigureAwait(false);
-        return Results.Json(
-            await ServiceOrderRouteAccess.KeepReadableAsync(orders, rules, principalFactory, ct).ConfigureAwait(false), opts);
+        var readable = await ServiceOrderRouteAccess.KeepReadableAsync(orders, rules, principalFactory, ct).ConfigureAwait(false);
+        await ServiceOrderDisplayNames.HydrateAsync(readable, DisplayNameDirectory(services), ct).ConfigureAwait(false);
+        return Results.Json(readable, opts);
     }
+
+    /// <summary>
+    /// The host's <see cref="IIdentityDisplayNameDirectory"/> the read routes resolve their orders' display names through
+    /// (XD01-682); <see cref="NoIdentityDisplayNameDirectory"/> on a host that registers none.
+    /// </summary>
+    private static IIdentityDisplayNameDirectory DisplayNameDirectory(IServiceProvider services) =>
+        services.GetService<IIdentityDisplayNameDirectory>() ?? new NoIdentityDisplayNameDirectory();
 
     /// <summary>The orders of <paramref name="query"/> in <paramref name="status"/>; all of them when no status is given.</summary>
     private static async Task<IReadOnlyList<IServiceOrder>> InStatusAsync(Task<IReadOnlyList<IServiceOrder>> query, string? status)
@@ -116,11 +125,12 @@ public static partial class ServiceOrdersRestApiExtensions
     {
         var crossOrganization = services.GetService<ICrossOrganizationServiceOrderReader>();
         if (crossOrganization is null)
-            return await ListAsync(repo.GetAllAsync(ct), rules, principalFactory, opts, ct).ConfigureAwait(false);
+            return await ListAsync(repo.GetAllAsync(ct), rules, principalFactory, services, opts, ct).ConfigureAwait(false);
 
         var own = await repo.GetAllAsync(ct).ConfigureAwait(false);
         var principal = await principalFactory.CreateAsync(ct).ConfigureAwait(false);
         var orders = await GrantedServiceOrderList.ComposeAsync(own, crossOrganization, rules, principal, ct).ConfigureAwait(false);
+        await ServiceOrderDisplayNames.HydrateAsync(orders, DisplayNameDirectory(services), ct).ConfigureAwait(false);
         return Results.Json(orders, opts);
     }
 
@@ -132,44 +142,44 @@ public static partial class ServiceOrdersRestApiExtensions
             ListAllAsync(repo, rules, principalFactory, services, opts, ct)).RequireAuthorization(ReadPolicy);
 
         routes.MapGet($"{prefix}/service-orders/roots", (
-            IServiceOrderRepository repo, ServiceOrderRules rules, ServerWorkflowPrincipalFactory principalFactory, CancellationToken ct) =>
-            ListAsync(repo.GetRootsAsync(ct), rules, principalFactory, opts, ct)).RequireAuthorization(ReadPolicy);
+            IServiceOrderRepository repo, ServiceOrderRules rules, ServerWorkflowPrincipalFactory principalFactory, IServiceProvider services, CancellationToken ct) =>
+            ListAsync(repo.GetRootsAsync(ct), rules, principalFactory, services, opts, ct)).RequireAuthorization(ReadPolicy);
 
         routes.MapGet($"{prefix}/service-orders/{{id}}/children", (
-            string id, IServiceOrderRepository repo, ServiceOrderRules rules, ServerWorkflowPrincipalFactory principalFactory, CancellationToken ct) =>
-            ListAsync(repo.GetChildrenAsync(id, ct), rules, principalFactory, opts, ct)).RequireAuthorization(ReadPolicy);
+            string id, IServiceOrderRepository repo, ServiceOrderRules rules, ServerWorkflowPrincipalFactory principalFactory, IServiceProvider services, CancellationToken ct) =>
+            ListAsync(repo.GetChildrenAsync(id, ct), rules, principalFactory, services, opts, ct)).RequireAuthorization(ReadPolicy);
     }
 
     private static void MapServiceOrderFilteredLists(IEndpointRouteBuilder routes, string prefix, JsonSerializerOptions opts)
     {
         routes.MapGet($"{prefix}/service-orders/by-status/{{status}}", (
-            string status, IServiceOrderRepository repo, ServiceOrderRules rules, ServerWorkflowPrincipalFactory principalFactory, CancellationToken ct) =>
-            ListAsync(repo.GetByStatusAsync(status, ct), rules, principalFactory, opts, ct)).RequireAuthorization(ReadPolicy);
+            string status, IServiceOrderRepository repo, ServiceOrderRules rules, ServerWorkflowPrincipalFactory principalFactory, IServiceProvider services, CancellationToken ct) =>
+            ListAsync(repo.GetByStatusAsync(status, ct), rules, principalFactory, services, opts, ct)).RequireAuthorization(ReadPolicy);
 
         routes.MapGet($"{prefix}/service-orders/by-assignee/{{userId}}", (
-            string userId, IServiceOrderRepository repo, ServiceOrderRules rules, ServerWorkflowPrincipalFactory principalFactory, CancellationToken ct) =>
-            ListAsync(repo.GetByAssigneeAsync(userId, ct), rules, principalFactory, opts, ct)).RequireAuthorization(ReadPolicy);
+            string userId, IServiceOrderRepository repo, ServiceOrderRules rules, ServerWorkflowPrincipalFactory principalFactory, IServiceProvider services, CancellationToken ct) =>
+            ListAsync(repo.GetByAssigneeAsync(userId, ct), rules, principalFactory, services, opts, ct)).RequireAuthorization(ReadPolicy);
 
         routes.MapGet($"{prefix}/service-orders/by-creator/{{userId}}", (
-            string userId, IServiceOrderRepository repo, ServiceOrderRules rules, ServerWorkflowPrincipalFactory principalFactory, CancellationToken ct) =>
-            ListAsync(repo.GetByCreatorAsync(userId, ct), rules, principalFactory, opts, ct)).RequireAuthorization(ReadPolicy);
+            string userId, IServiceOrderRepository repo, ServiceOrderRules rules, ServerWorkflowPrincipalFactory principalFactory, IServiceProvider services, CancellationToken ct) =>
+            ListAsync(repo.GetByCreatorAsync(userId, ct), rules, principalFactory, services, opts, ct)).RequireAuthorization(ReadPolicy);
 
         // XD01-365: an optional ?status= narrows the type's orders to one state (e.g. the tenant portal's flagged notices).
         routes.MapGet($"{prefix}/service-orders/by-order-type/{{orderTypeId}}", (
             string orderTypeId, string? status, IServiceOrderRepository repo, ServiceOrderRules rules,
-            ServerWorkflowPrincipalFactory principalFactory, CancellationToken ct) =>
-            ListAsync(InStatusAsync(repo.GetByOrderTypeAsync(orderTypeId, ct), status), rules, principalFactory, opts, ct))
+            ServerWorkflowPrincipalFactory principalFactory, IServiceProvider services, CancellationToken ct) =>
+            ListAsync(InStatusAsync(repo.GetByOrderTypeAsync(orderTypeId, ct), status), rules, principalFactory, services, opts, ct))
             .RequireAuthorization(ReadPolicy);
 
         routes.MapGet($"{prefix}/service-orders/by-date-range", (
             DateTime from, DateTime to, IServiceOrderRepository repo, ServiceOrderRules rules,
-            ServerWorkflowPrincipalFactory principalFactory, CancellationToken ct) =>
-            ListAsync(repo.GetByDateRangeAsync(from, to, ct), rules, principalFactory, opts, ct)).RequireAuthorization(ReadPolicy);
+            ServerWorkflowPrincipalFactory principalFactory, IServiceProvider services, CancellationToken ct) =>
+            ListAsync(repo.GetByDateRangeAsync(from, to, ct), rules, principalFactory, services, opts, ct)).RequireAuthorization(ReadPolicy);
 
         routes.MapGet($"{prefix}/service-orders/dispatched-to/{{targetId}}", (
             string targetId, DispatchTargetType targetType, IServiceOrderRepository repo, ServiceOrderRules rules,
-            ServerWorkflowPrincipalFactory principalFactory, CancellationToken ct) =>
-            ListAsync(repo.GetDispatchedToAsync(targetId, targetType, ct), rules, principalFactory, opts, ct)).RequireAuthorization(ReadPolicy);
+            ServerWorkflowPrincipalFactory principalFactory, IServiceProvider services, CancellationToken ct) =>
+            ListAsync(repo.GetDispatchedToAsync(targetId, targetType, ct), rules, principalFactory, services, opts, ct)).RequireAuthorization(ReadPolicy);
     }
 
     /// <summary>
@@ -180,20 +190,26 @@ public static partial class ServiceOrdersRestApiExtensions
     {
         routes.MapGet($"{prefix}/service-orders/{{id}}", async (
             string id, IServiceOrderRepository repo, ServiceOrderRules rules,
-            ServerWorkflowPrincipalFactory principalFactory, CancellationToken ct) =>
+            ServerWorkflowPrincipalFactory principalFactory, IServiceProvider services, CancellationToken ct) =>
         {
             var order = await ServiceOrderRouteAccess.FindReadableAsync(id, repo, rules, principalFactory, ct).ConfigureAwait(false);
-            return order is null ? Results.NotFound() : Results.Json(order, opts);
+            if (order is null) return Results.NotFound();
+
+            await ServiceOrderDisplayNames.HydrateAsync([order], DisplayNameDirectory(services), ct).ConfigureAwait(false);
+            return Results.Json(order, opts);
         }).RequireAuthorization(ReadPolicy);
 
         routes.MapGet($"{prefix}/service-orders/{{id}}/parent", async (
             string id, IServiceOrderRepository repo, ServiceOrderRules rules,
-            ServerWorkflowPrincipalFactory principalFactory, CancellationToken ct) =>
+            ServerWorkflowPrincipalFactory principalFactory, IServiceProvider services, CancellationToken ct) =>
         {
             var parent = await ServiceOrderRouteAccess
                 .KeepIfReadableAsync(await repo.GetParentAsync(id, ct).ConfigureAwait(false), rules, principalFactory, ct)
                 .ConfigureAwait(false);
-            return parent is null ? Results.NotFound() : Results.Json(parent, opts);
+            if (parent is null) return Results.NotFound();
+
+            await ServiceOrderDisplayNames.HydrateAsync([parent], DisplayNameDirectory(services), ct).ConfigureAwait(false);
+            return Results.Json(parent, opts);
         }).RequireAuthorization(ReadPolicy);
     }
 

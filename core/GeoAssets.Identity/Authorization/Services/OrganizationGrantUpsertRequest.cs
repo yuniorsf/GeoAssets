@@ -29,6 +29,12 @@ public sealed record OrganizationGrantUpsertRequest(
     /// </summary>
     public IReadOnlyList<string> OrderTypeIds { get; init; } = [];
 
+    /// <summary>
+    /// <c>OrganizationGrant.ScopeName</c> (XD01-682): the human-readable name of the key's scope, at most
+    /// <c>OrganizationGrant.ScopeNameMaxLength</c> characters. Null (the default when absent) keeps the name the grant has.
+    /// </summary>
+    public string? ScopeName { get; init; }
+
     /// <summary>Why this request can't be applied, or null when it can.</summary>
     public string? FindProblem()
     {
@@ -38,6 +44,8 @@ public sealed record OrganizationGrantUpsertRequest(
         if (AllowedActions.Any(string.IsNullOrWhiteSpace)) return "allowedActions must not contain a blank permission code.";
         if (RequiredRole is not null && string.IsNullOrWhiteSpace(RequiredRole)) return "requiredRole, when given, must not be blank.";
         if (string.IsNullOrWhiteSpace(GrantedBy)) return "grantedBy is required.";
+        if (ScopeName is { Length: > Models.OrganizationGrant.ScopeNameMaxLength })
+            return $"scopeName must be at most {Models.OrganizationGrant.ScopeNameMaxLength} characters.";
         if (OrderTypeIds is null) return "orderTypeIds, when given, must be a list.";
         if (OrderTypeIds.Any(string.IsNullOrWhiteSpace)) return "orderTypeIds must not contain a blank order type id.";
         if (OrderTypeIds.Count > 0 && !string.Equals(Key.ResourceType, ServiceOrderResourceType, StringComparison.Ordinal))

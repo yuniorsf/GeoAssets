@@ -42,7 +42,7 @@ public class OrganizationGrantSourceMigrationTests : IAsyncLifetime
     {
         await using var db = await NewContextOnEmptyDatabaseAsync();
         var migrator = db.GetService<IMigrator>();
-        var (target, previous) = TargetAndPrevious(db);
+        var (_, previous) = TargetAndPrevious(db);
 
         await migrator.MigrateAsync(previous);
         await db.Database.ExecuteSqlAsync(
@@ -53,7 +53,9 @@ public class OrganizationGrantSourceMigrationTests : IAsyncLifetime
             VALUES (gen_random_uuid(), {Bimbo}, {Coelba}, NULL, '2927408', '["features:read"]', NULL, 'ipbilling-sync', now(), true, false, '[]')
             """);
 
-        await migrator.MigrateAsync(target);
+        // Up to the chain's head, not just this migration: the repository reads through the current model, whose later
+        // columns (ScopeName, XD01-682) must exist; none of the later migrations touches Source.
+        await migrator.MigrateAsync();
 
         (await QueryAsync(db, ColumnSql)).Should().Equal("Source:character varying:NO");
         var grant = (await new EFOrganizationGrantRepository(db, TimeProvider.System).GetActiveGrantsAsync(Bimbo, Coelba))

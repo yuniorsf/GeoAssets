@@ -15,7 +15,8 @@ namespace GeoAssets.Workflow.SlaGuard;
 ///
 /// An order whose stamped (category, setting) pair isn't covered by <paramref name="engine"/>'s
 /// configured matrix is skipped (can't be evaluated), not counted as a false breach or a false
-/// clean — <see cref="SlaGuardEngine.ComputeDeadline"/> throws for exactly this case.
+/// clean — <see cref="SlaGuardEngine.ComputeDeadline"/> throws for exactly this case. Each breach carries its order's
+/// title and organization name (XD01-682) for display.
 /// </summary>
 public sealed class SlaBreachQueryService(
     IServiceOrderReader orders,
@@ -53,7 +54,11 @@ public sealed class SlaBreachQueryService(
             if (breach is null)
                 continue;
 
-            breaches.Add(breach);
+            breaches.Add(breach with
+            {
+                OrderTitle = string.IsNullOrWhiteSpace(order.Title) ? null : order.Title,
+                OrganizationName = order.OrganizationName,
+            });
             byCategory[category] = byCategory.GetValueOrDefault(category) + 1;
         }
 

@@ -349,6 +349,10 @@ namespace GeoAssets.Server.Migrations
                         .HasMaxLength(128)
                         .HasColumnType("character varying(128)");
 
+                    b.Property<string>("ScopeName")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
                     b.Property<string>("Source")
                         .IsRequired()
                         .HasMaxLength(32)
