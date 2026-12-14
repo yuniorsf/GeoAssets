@@ -1,0 +1,32 @@
+@inherits GeoAssets.Shared.Components.Localization.LocalizedComponentBase
+
+@if (HasValue)
+{
+    <span class="entity-id-badge-host">
+        <button type="button"
+                class="@CssClass"
+                title="@L.GetString("common.copyIdTooltip", Value!.Trim())"
+                aria-label="@(AriaLabel ?? L["common.copyId"])"
+                @onclick="CopyAsync"
+                @onclick:stopPropagation="true">
+            @if (Mode == CopyableIdMode.Compact)
+            {
+                <span class="entity-id-badge-text">@ShortText</span>
+            }
+            @if (_copied)
+            {
+                <svg class="entity-id-badge-icon" aria-hidden="true" focusable="false" viewBox="0 0 16 16" width="12" height="12">
+                    <path d="M2.5 8.5l3.5 3.5 7.5-8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+            }
+            else
+            {
+                <svg class="entity-id-badge-icon" aria-hidden="true" focusable="false" viewBox="0 0 16 16" width="12" height="12">
+                    <rect x="5.5" y="5.5" width="8" height="9" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.5" />
+                    <path d="M10.5 3.5V3a1.5 1.5 0 0 0-1.5-1.5H4A1.5 1.5 0 0 0 2.5 3v7A1.5 1.5 0 0 0 4 11.5h.5" fill="none" stroke="currentColor" stroke-width="1.5" />
+                </svg>
+            }
+        </button>
+        <span class="visually-hidden" role="status" aria-live="polite">@(_copied ? L["common.copied"] : null)</span>
+    </span>
+}

@@ -1,0 +1,20 @@
+@inherits GeoAssets.Shared.Components.Localization.LocalizedComponentBase
+
+<span class="entity-identity">
+    @if (HasLabel)
+    {
+        <span class="entity-identity-label">@Label</span>
+    }
+    else
+    {
+        <span class="entity-identity-fallback">@FallbackText</span>
+    }
+    @if (!string.IsNullOrWhiteSpace(SecondaryText))
+    {
+        <span class="entity-identity-secondary">@SecondaryText</span>
+    }
+    @if (ShowId && !string.IsNullOrWhiteSpace(Id))
+    {
+        <CopyableIdBadge Value="@Id" Mode="@IdMode" />
+    }
+</span>

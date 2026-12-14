@@ -16,7 +16,7 @@ public static class PanelStateServiceExtensions
     /// <see cref="ICurrentMapContext"/>, <see cref="IPendingDrawTypeState"/>,
     /// <see cref="IMapSelectionSet"/>, <see cref="MapLayerDisplayService"/>,
     /// <see cref="IMapOrderFocus"/>, <see cref="OrderTargetMapStates"/>, <see cref="ReferenceLayerService"/>,
-    /// <see cref="IMapTileAccessProvider"/>, <see cref="LayerScopeWorkspace"/>) that let panel-type
+    /// <see cref="IMapTileAccessProvider"/>, <see cref="LayerScopeWorkspace"/>, <see cref="IClipboardService"/>) that let panel-type
     /// menu items and map-drawing components become self-sufficient via DI instead of receiving
     /// bespoke parameters from whatever page hosts them (XD01-84).
     /// Called from both <c>Program.cs</c> (Web) and <c>MauiProgram.cs</c>.
@@ -67,6 +67,10 @@ public static class PanelStateServiceExtensions
         // "GeoAssetsServer" named HttpClient (Web and MAUI register it); resolved only when the drawer opens.
         services.TryAddScoped<IAttributeClassificationClient>(sp => new RestAttributeClassificationClient(sp.GetRequiredService<IHttpClientFactory>()));
         services.TryAddScoped<ILayerCatalogWriter>(sp => new LayerCatalogWriter(sp.GetRequiredService<IHttpClientFactory>()));
+
+        // The copyable ID badges' clipboard (XD01-681): the browser's unless the host registered its own first
+        // (MAUI: MauiClipboardService, the platform clipboard).
+        services.TryAddScoped<IClipboardService, BrowserClipboardService>();
 
         return services;
     }
