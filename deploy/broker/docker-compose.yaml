@@ -15,6 +15,18 @@ services:
     platform: linux/amd64
     container_name: geoasset-servicebus-sql
     restart: unless-stopped
+    # The emulator drops and recreates its databases (Sb*) on every start. A SQL Server stopped while it was creating one
+    # leaves that database's files behind, unknown to it, and every later emulator start then fails with error 5170
+    # ("Cannot create file ... because it already exists") (XD01-676). So those files — never the system databases' —
+    # are removed before SQL Server starts; then the image's own entrypoint and command run as before.
+    entrypoint:
+      - /bin/sh
+      - -c
+      - rm -f /var/opt/mssql/data/Sb*.mdf /var/opt/mssql/data/Sb*.ldf && exec /opt/mssql/bin/permissions_check.sh "$$@"
+      - servicebus-sql
+    command: ["/opt/mssql/bin/sqlservr"]
+    # Emulated on Apple Silicon, SQL Server often needs more than Docker's default 10 s to shut down cleanly.
+    stop_grace_period: 60s
     # The SQL Server "sa" password (MSSQL_SA_PASSWORD) comes from deploy/broker/.env, which must exist (.env.example).
     env_file:
       - path: .env

@@ -36,6 +36,8 @@ NeutralOperator.Server then start only once it is healthy.
 - **`servicebus-sql`** (container `geoasset-servicebus-sql`): the SQL Server the emulator stores its entities in. It is
   published for `linux/amd64` only, so on Apple Silicon it runs emulated, which makes it slower to start and costs about
   2 GB of the Docker VM's memory.
+  On every start it first removes the emulator's own database files (`Sb*.mdf`/`Sb*.ldf`), which the emulator recreates
+  anyway, and it is given 60 s to stop cleanly (see *Emulator restart-loops with error 5170* below).
 - **`servicebus-emulator`** (container `geoasset-servicebus`): AMQP on `servicebus-emulator:5672` on `geoassets_default`,
   and `127.0.0.1:5672` / `127.0.0.1:5300` (health) on the host.
 - **`servicebus-ready`**: a one-shot job. The emulator image has no shell, so Compose can't run a healthcheck inside it.
@@ -62,6 +64,22 @@ The emulator logs no client connections. To see that a host is connected, count 
 `docker exec geoasset-server bash -c "awk '\$3 ~ /:1628\$/ && \$4==\"01\"' /proc/net/tcp /proc/net/tcp6 | wc -l"`
 (`1628` is 5672 in hex). A Service Bus saga consumer configured with a topic but no subscription of its own refuses to
 start the host (`IntegrationConsumerHostExtensions`).
+
+### Emulator restart-loops with error 5170
+
+On every start the emulator drops and recreates its databases, `SbGatewayDatabase` and `SbMessageContainerDatabase00001`.
+If SQL Server is stopped while it creates one, that database's files stay on disk, unknown to SQL Server. Every emulator
+start then fails, and `docker logs geoasset-servicebus` shows `Cannot create file
+'/var/opt/mssql/data/SbMessageContainerDatabase00001.mdf' because it already exists` (Error Number 5170) (XD01-676).
+`servicebus-sql` removes those files whenever it starts, so restart it. The emulator, restarting on its own, then comes up:
+
+```bash
+docker compose -f deploy/broker/docker-compose.yaml restart servicebus-sql
+```
+
+After any restart of `servicebus-sql`, the emulator's first attempt logs `Unable to open the physical file
+".../SbGatewayDatabase.mdf"` (Error Number 5120), because that database's files were just removed. It retries by itself and
+is up about 30 s after the restart.
 
 ## Limits of the emulator
 
