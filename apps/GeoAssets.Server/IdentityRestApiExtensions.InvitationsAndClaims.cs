@@ -38,17 +38,21 @@ public static partial class IdentityRestApiExtensions
         // every authenticated caller (anyone not mid-onboarding), not an error — a 404 shows up
         // as a browser-logged network error regardless of how gracefully the client handles it.
         routes.MapGet($"{prefix}/invitations/me", async (
-            IPendingInvitationRepository invitationRepo, IGeoAuthorizationService authService) =>
+            IPendingInvitationRepository invitationRepo, IGeoAuthorizationService authService, IServiceProvider services,
+            CancellationToken ct) =>
         {
-            var ctx = await authService.GetAuthorizationContextAsync().ConfigureAwait(false);
-            var invitation = await invitationRepo.GetByExternalObjectIdAsync(ctx.User.ExternalObjectId).ConfigureAwait(false);
-            return Results.Json(invitation is null ? null : ToDto(invitation), _opts);
+            var ctx = await authService.GetAuthorizationContextAsync(ct).ConfigureAwait(false);
+            var invitation = await invitationRepo.GetByExternalObjectIdAsync(ctx.User.ExternalObjectId, ct).ConfigureAwait(false);
+            return Results.Json(
+                invitation is null ? null : (await InvitationsWithNamesAsync([invitation], services, ct).ConfigureAwait(false))[0],
+                _opts);
         });
 
-        routes.MapGet($"{prefix}/invitations", async (IPendingInvitationRepository invitationRepo) =>
+        routes.MapGet($"{prefix}/invitations", async (
+            IPendingInvitationRepository invitationRepo, IServiceProvider services, CancellationToken ct) =>
         {
-            var invitations = await invitationRepo.GetAllPendingAsync().ConfigureAwait(false);
-            return Results.Json(invitations.Select(ToDto), _opts);
+            var invitations = await invitationRepo.GetAllPendingAsync(ct).ConfigureAwait(false);
+            return Results.Json(await InvitationsWithNamesAsync(invitations, services, ct).ConfigureAwait(false), _opts);
         }).RequireAuthorization("users:read");
     }
 
@@ -76,6 +80,14 @@ public static partial class IdentityRestApiExtensions
             await invitationRepo.AddAsync(invitation).ConfigureAwait(false);
             await invitationRepo.SaveChangesAsync().ConfigureAwait(false);
 
+            // XD01-682: the inviter is the caller, whose name is already at hand.
+            var created = ToDto(invitation) with
+            {
+                InvitedByDisplayName = string.IsNullOrWhiteSpace(ctx.User.DisplayName)
+                    ? string.IsNullOrWhiteSpace(ctx.User.Email) ? null : ctx.User.Email
+                    : ctx.User.DisplayName,
+            };
+
             // The account and PendingInvitation row above must not be rolled back if the email
             // fails to send — an admin can still see the invitation in the pending list and
             // resend/handle it manually. Surface the partial failure with a distinct status
@@ -87,10 +99,10 @@ public static partial class IdentityRestApiExtensions
             }
             catch
             {
-                return Results.Json(ToDto(invitation), _opts, statusCode: StatusCodes.Status202Accepted);
+                return Results.Json(created, _opts, statusCode: StatusCodes.Status202Accepted);
             }
 
-            return Results.Json(ToDto(invitation), _opts, statusCode: StatusCodes.Status201Created);
+            return Results.Json(created, _opts, statusCode: StatusCodes.Status201Created);
         }).RequireAuthorization("users:edit");
     }
 

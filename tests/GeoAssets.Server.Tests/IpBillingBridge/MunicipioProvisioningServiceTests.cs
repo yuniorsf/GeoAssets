@@ -235,4 +235,49 @@ public sealed class MunicipioProvisioningServiceTests
 
         return act.Should().ThrowAsync<HttpRequestException>();
     }
+
+    // ── The município's name as the grant's scope name (XD01-682) ─────────────
+
+    [Fact]
+    public async Task SyncGrantAsync_WithTheMunicipiosName_SendsItAsTheGrantsScopeName_Trimmed()
+    {
+        var (service, client) = Create();
+
+        await service.SyncGrantAsync(IbgeCode, "  São Paulo  ", Distribuidora, PrefeituraA, previousPrefeituraOrganizationId: null, "admin@test");
+
+        client.Upserts.Should().ContainSingle().Which.ScopeName.Should().Be("São Paulo");
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public async Task SyncGrantAsync_WithoutAName_SendsNoScopeName_SoTheGrantKeepsItsOwn(string? municipioName)
+    {
+        var (service, client) = Create();
+
+        await service.SyncGrantAsync(IbgeCode, municipioName, Distribuidora, PrefeituraA, previousPrefeituraOrganizationId: null, "admin@test");
+
+        client.Upserts.Should().ContainSingle().Which.ScopeName.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task SyncGrantAsync_WithANameLongerThanTheKernelKeeps_CutsItToTheLimit()
+    {
+        var (service, client) = Create();
+
+        await service.SyncGrantAsync(IbgeCode, new string('m', 300), Distribuidora, PrefeituraA, previousPrefeituraOrganizationId: null, "admin@test");
+
+        client.Upserts.Should().ContainSingle().Which.ScopeName.Should().HaveLength(256);
+    }
+
+    [Fact]
+    public async Task SyncGrantAsync_WithoutTheNameArgument_SendsNoScopeName()
+    {
+        var (service, client) = Create();
+
+        await service.SyncGrantAsync(IbgeCode, Distribuidora, PrefeituraA, previousPrefeituraOrganizationId: null, "admin@test");
+
+        client.Upserts.Should().ContainSingle().Which.ScopeName.Should().BeNull();
+    }
 }

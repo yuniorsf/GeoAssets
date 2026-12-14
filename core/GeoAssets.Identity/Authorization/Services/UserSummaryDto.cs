@@ -13,4 +13,8 @@ public sealed record UserSummaryDto(
     string Email,
     string DisplayName,
     bool   IsActive,
-    Guid?  OrganizationId);
+    Guid?  OrganizationId)
+{
+    /// <summary>The name of <see cref="OrganizationId"/>, resolved by the route that serves the user (XD01-682).</summary>
+    public string? OrganizationName { get; init; }
+}

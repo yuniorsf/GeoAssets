@@ -11,10 +11,18 @@ public sealed record IssuedGrantCreateRequest(
     string?               ScopeId,
     IssuedGrantRules      Rules)
 {
+    /// <summary>
+    /// <c>OrganizationGrant.ScopeName</c> (XD01-682): the human-readable name of <see cref="ScopeId"/>, at most
+    /// <c>OrganizationGrant.ScopeNameMaxLength</c> characters; optional.
+    /// </summary>
+    public string? ScopeName { get; init; }
+
     /// <summary>Why this request can't create a grant issued by <paramref name="resourceOrganizationId"/>, or null when it can.</summary>
     public string? FindProblem(Guid resourceOrganizationId)
     {
         if (Rules is null) return "rules are required.";
+        if (ScopeName is { Length: > Models.OrganizationGrant.ScopeNameMaxLength })
+            return $"scopeName must be at most {Models.OrganizationGrant.ScopeNameMaxLength} characters.";
         return Key(resourceOrganizationId).FindProblem() ?? Rules.FindProblem(ResourceType);
     }
 

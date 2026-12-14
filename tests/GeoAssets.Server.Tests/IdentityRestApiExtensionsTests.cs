@@ -2462,4 +2462,51 @@ public class IdentityRestApiExtensionsTests
         claimRepo.RemovedAllForUserId.Should().Be(caller.Id);
         claimRepo.SaveChangesCalled.Should().BeTrue();
     }
+
+    // ── Display names (XD01-682) ─────────────────────────────────────────────
+
+    [Fact]
+    public async Task Users_List_CarriesEachUsersOrganizationName()
+    {
+        var coelba = new Organization { Id = Guid.NewGuid(), Name = "COELBA", Slug = "coelba", CreatedAt = DateTime.UnixEpoch };
+        var member = NewUser("member@example.com");
+        member.OrganizationId = coelba.Id;
+        var loner = NewUser("loner@example.com");
+        var userRepo = new FakeAdminUserRepository(
+            new Dictionary<Guid, AppUser> { [member.Id] = member, [loner.Id] = loner }, new Dictionary<Guid, List<AppRole>>());
+        using var server = await BuildAdminServerAsync(
+            userRepo, new FakeAdminRoleRepository(new Dictionary<Guid, AppRole>(), new Dictionary<Guid, List<AppPermission>>()),
+            new FakeAdminPermissionRepository([]), new FakePermissionAuthorizationService("users:read"),
+            orgRepo: new FakeAdminOrganizationRepository(new Dictionary<Guid, Organization> { [coelba.Id] = coelba }, new Dictionary<Guid, List<AppUser>>()));
+        using var client = AuthenticatedClient(server);
+
+        var dtos = await client.GetFromJsonAsync<List<UserSummaryDto>>("/api/identity/users");
+
+        dtos!.Single(d => d.Id == member.Id).OrganizationName.Should().Be("COELBA");
+        dtos!.Single(d => d.Id == loner.Id).OrganizationName.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Users_GetById_CarriesItsOrganizationName_AndItsRoleNames()
+    {
+        var coelba = new Organization { Id = Guid.NewGuid(), Name = "COELBA", Slug = "coelba", CreatedAt = DateTime.UnixEpoch };
+        var user = NewUser();
+        user.OrganizationId = coelba.Id;
+        var supervisor = NewRole("Supervisor", isBuiltIn: true);
+        var viewer = NewRole("Viewer");
+        var userRepo = new FakeAdminUserRepository(
+            new Dictionary<Guid, AppUser> { [user.Id] = user },
+            new Dictionary<Guid, List<AppRole>> { [user.Id] = [supervisor, viewer] });
+        using var server = await BuildAdminServerAsync(
+            userRepo, new FakeAdminRoleRepository(new Dictionary<Guid, AppRole>(), new Dictionary<Guid, List<AppPermission>>()),
+            new FakeAdminPermissionRepository([]), new FakePermissionAuthorizationService("users:read"),
+            orgRepo: new FakeAdminOrganizationRepository(new Dictionary<Guid, Organization> { [coelba.Id] = coelba }, new Dictionary<Guid, List<AppUser>>()));
+        using var client = AuthenticatedClient(server);
+
+        var dto = await client.GetFromJsonAsync<UserDetailDto>($"/api/identity/users/{user.Id}");
+
+        dto!.OrganizationName.Should().Be("COELBA");
+        dto.RoleNames.Should().Equal("Supervisor", "Viewer");
+        dto.RoleIds.Should().Equal(supervisor.Id, viewer.Id);
+    }
 }

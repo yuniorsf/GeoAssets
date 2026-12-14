@@ -32,7 +32,7 @@ internal static class MunicipioGrantsRestApiExtensions
             try
             {
                 await provisioning.SyncGrantAsync(
-                    req.IbgeCode, req.DistribuidoraOrganizationId, req.PrefeituraOrganizationId,
+                    req.IbgeCode, req.MunicipioName, req.DistribuidoraOrganizationId, req.PrefeituraOrganizationId,
                     req.PreviousPrefeituraOrganizationId, req.GrantedBy, ct).ConfigureAwait(false);
             }
             catch (ArgumentException ex)

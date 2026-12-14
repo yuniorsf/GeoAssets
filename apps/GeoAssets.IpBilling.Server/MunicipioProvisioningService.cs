@@ -26,8 +26,25 @@ internal sealed class MunicipioProvisioningService(IOrganizationGrantClient gran
     /// leaves a matching grant unchanged). If the Prefeitura link changed to a different organization (or was cleared), the
     /// previous organization's grant for this município is revoked (deactivated — the kernel never hard-deletes a grant).
     /// </summary>
+    public Task SyncGrantAsync(
+        string ibgeCode,
+        Guid distribuidoraOrganizationId,
+        Guid? prefeituraOrganizationId,
+        Guid? previousPrefeituraOrganizationId,
+        string grantedBy,
+        CancellationToken ct = default) =>
+        SyncGrantAsync(
+            ibgeCode, municipioName: null, distribuidoraOrganizationId, prefeituraOrganizationId,
+            previousPrefeituraOrganizationId, grantedBy, ct);
+
+    /// <summary>
+    /// <see cref="SyncGrantAsync(string, Guid, Guid?, Guid?, string, CancellationToken)"/>, the grant carrying
+    /// <paramref name="municipioName"/> as the name of its scope (XD01-682), so the kernel's grant lists show the município
+    /// by name; null (or blank) keeps the name the grant already has.
+    /// </summary>
     public async Task SyncGrantAsync(
         string ibgeCode,
+        string? municipioName,
         Guid distribuidoraOrganizationId,
         Guid? prefeituraOrganizationId,
         Guid? previousPrefeituraOrganizationId,
@@ -52,7 +69,10 @@ internal sealed class MunicipioProvisioningService(IOrganizationGrantClient gran
                 [IpBillingReadAction],
                 RequiredRole: null,
                 ExpiresAt: null,
-                grantedBy),
+                grantedBy)
+            {
+                ScopeName = ScopeNameOf(municipioName),
+            },
             ct).ConfigureAwait(false);
     }
 
@@ -64,6 +84,15 @@ internal sealed class MunicipioProvisioningService(IOrganizationGrantClient gran
         ArgumentException.ThrowIfNullOrWhiteSpace(ibgeCode);
         if (prefeituraOrganizationId is Guid orgId)
             await grants.RevokeAsync(Key(orgId, distribuidoraOrganizationId, ibgeCode), ct).ConfigureAwait(false);
+    }
+
+    /// <summary>The município's name as a grant's scope name: trimmed, cut to the kernel's limit; null when blank.</summary>
+    private static string? ScopeNameOf(string? municipioName)
+    {
+        if (string.IsNullOrWhiteSpace(municipioName)) return null;
+
+        var name = municipioName.Trim();
+        return name.Length > OrganizationGrant.ScopeNameMaxLength ? name[..OrganizationGrant.ScopeNameMaxLength] : name;
     }
 
     private static OrganizationGrantKey Key(Guid granteeOrganizationId, Guid resourceOrganizationId, string ibgeCode) =>

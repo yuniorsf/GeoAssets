@@ -45,6 +45,7 @@ public sealed class IssuedOrganizationGrantService(IOrganizationGrantRepository 
             ResourceOrganizationId = key.ResourceOrganizationId,
             ResourceType = key.ResourceType,
             ScopeId = key.ScopeId,
+            ScopeName = request.ScopeName,
             AllowedActions = [.. rules.AllowedActions],
             RequiredRole = rules.RequiredRole,
             RequiresScopedRole = rules.RequiresScopedRole,

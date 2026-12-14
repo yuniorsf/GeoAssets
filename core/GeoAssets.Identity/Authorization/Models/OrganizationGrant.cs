@@ -33,6 +33,15 @@ public sealed class OrganizationGrant
     /// </summary>
     public string? ScopeId { get; set; }
 
+    /// <summary>The most characters <see cref="ScopeName"/> may hold.</summary>
+    public const int ScopeNameMaxLength = 256;
+
+    /// <summary>
+    /// The human-readable name of <see cref="ScopeId"/> its issuer gave it (XD01-682) — e.g. the município's name for a
+    /// município's scope — shown in place of the bare id. Null when none was given; never matched against anything.
+    /// </summary>
+    public string? ScopeName { get; set; }
+
     /// <summary>
     /// Permission codes (matching <see cref="AppPermission.Code"/> format, e.g.
     /// "serviceorders:view") the grantee organization is allowed to perform on the

@@ -10,4 +10,8 @@ internal sealed record MunicipioGrantSyncRequest(
     Guid DistribuidoraOrganizationId,
     Guid? PrefeituraOrganizationId,
     Guid? PreviousPrefeituraOrganizationId,
-    string GrantedBy);
+    string GrantedBy)
+{
+    /// <summary>The município's name, stored as the grant's scope name (XD01-682); optional.</summary>
+    public string? MunicipioName { get; init; }
+}

@@ -49,7 +49,8 @@ public sealed record ServiceOrderTarget
 
     /// <summary>
     /// The feature's value for the policy's <see cref="OrderTargetPolicy.AliasAttributeKey"/>
-    /// when it was added; null when the policy has no alias key or the feature has no such value.
+    /// when it was added; when the policy has no alias key or the feature has no such value, the
+    /// feature's name (<c>GeoFeatureProperties.Name</c>, XD01-682); null when that is blank too.
     /// </summary>
     public string? Alias { get; init; }
 

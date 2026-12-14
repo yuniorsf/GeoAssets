@@ -50,6 +50,21 @@ public interface IServiceOrder : IOrgOwnedResource
     string? AssignedTo  { get; }
 
     /// <summary>
+    /// The display name of <see cref="CreatedBy"/>, resolved by the route that serves the order (XD01-682); null when it
+    /// names no known user or the host resolves no names. Never persisted.
+    /// </summary>
+    string? CreatedByName => null;
+
+    /// <summary>The display name of <see cref="AssignedTo"/>, resolved like <see cref="CreatedByName"/> (XD01-682).</summary>
+    string? AssignedToName => null;
+
+    /// <summary>
+    /// The name of the order's organization (<see cref="IOrgOwnedResource.OrganizationId"/>), resolved like
+    /// <see cref="CreatedByName"/> (XD01-682).
+    /// </summary>
+    string? OrganizationName => null;
+
+    /// <summary>
     /// The distributor silo whose features the order's targets are (its tenant domain, e.g. <c>coelba.local</c>), or null
     /// for the kernel's (ADR-003 D1, XD01-519). Fixed at creation. Null for an implementation that predates it.
     /// </summary>

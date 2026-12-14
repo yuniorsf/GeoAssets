@@ -64,10 +64,11 @@ public static partial class IdentityRestApiExtensions
 
     private static void MapGroupMembers(IEndpointRouteBuilder routes, string prefix)
     {
-        routes.MapGet($"{prefix}/groups/{{id}}/members", async (Guid id, IGroupRepository groupRepo) =>
+        routes.MapGet($"{prefix}/groups/{{id}}/members", async (
+            Guid id, IGroupRepository groupRepo, IServiceProvider services, CancellationToken ct) =>
         {
-            var members = await groupRepo.GetMembersAsync(id).ConfigureAwait(false);
-            return Results.Json(members.Select(ToSummaryDto), _opts);
+            var members = await groupRepo.GetMembersAsync(id, ct).ConfigureAwait(false);
+            return Results.Json(await SummariesAsync(members, services, ct).ConfigureAwait(false), _opts);
         }).RequireAuthorization("groups:read");
 
         routes.MapPost($"{prefix}/groups/{{id}}/members/{{userId}}", async (

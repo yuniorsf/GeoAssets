@@ -6,6 +6,7 @@ using GeoAssets.Identity.Authorization.EFCore.Repositories;
 using GeoAssets.Identity.Authorization.Models;
 using GeoAssets.Identity.Authorization.Repositories;
 using GeoAssets.Identity.Authorization.Services;
+using GeoAssets.Identity.Directory;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
@@ -47,6 +48,9 @@ internal sealed class OrganizationGrantsHarness : IAsyncDisposable
 
     public FakeTimeProvider Time { get; } = new(new DateTimeOffset(2026, 11, 20, 12, 0, 0, TimeSpan.Zero));
 
+    /// <summary>The directory the grant answers are named through (XD01-682); none when unset. Set before <see cref="StartAsync"/>.</summary>
+    public IIdentityDisplayNameDirectory? DisplayNames { get; set; }
+
     public async Task StartAsync()
     {
         await _connection.OpenAsync();
@@ -69,6 +73,7 @@ internal sealed class OrganizationGrantsHarness : IAsyncDisposable
                         var repository = new EFOrganizationGrantRepository(sp.GetRequiredService<GeoIdentityDbContext>(), sp.GetRequiredService<TimeProvider>());
                         return DecorateRepository?.Invoke(repository) ?? repository;
                     });
+                    if (DisplayNames is not null) services.AddSingleton(DisplayNames);
                     services.AddScoped<OrganizationGrantService>();
                 });
                 webHost.Configure(app =>

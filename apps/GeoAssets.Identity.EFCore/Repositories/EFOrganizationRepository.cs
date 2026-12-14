@@ -16,6 +16,16 @@ public sealed class EFOrganizationRepository(GeoIdentityDbContext db) : IOrganiz
     public async Task<IReadOnlyList<Organization>> GetAllAsync(CancellationToken ct = default)
         => await db.Organizations.ToListAsync(ct).ConfigureAwait(false);
 
+    public async Task<IReadOnlyList<Organization>> GetByIdsAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(ids);
+        if (ids.Count == 0)
+            return [];
+
+        var distinct = ids.Distinct().ToList();
+        return await db.Organizations.AsNoTracking().Where(o => distinct.Contains(o.Id)).ToListAsync(ct).ConfigureAwait(false);
+    }
+
     public async Task<IReadOnlyList<AppUser>> GetUsersAsync(Guid organizationId, CancellationToken ct = default)
         => await db.Users.Where(u => u.OrganizationId == organizationId).ToListAsync(ct).ConfigureAwait(false);
 

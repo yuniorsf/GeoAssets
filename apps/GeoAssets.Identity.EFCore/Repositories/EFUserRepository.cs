@@ -31,6 +31,27 @@ public sealed class EFUserRepository(GeoIdentityDbContext db, TimeProvider timeP
     public async Task<IReadOnlyList<AppUser>> GetByOrganizationAsync(Guid organizationId, CancellationToken ct = default)
         => await db.Users.Where(u => u.OrganizationId == organizationId).ToListAsync(ct).ConfigureAwait(false);
 
+    public async Task<IReadOnlyList<AppUser>> GetByIdsAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(ids);
+        if (ids.Count == 0)
+            return [];
+
+        var distinct = ids.Distinct().ToList();
+        return await db.Users.AsNoTracking().Where(u => distinct.Contains(u.Id)).ToListAsync(ct).ConfigureAwait(false);
+    }
+
+    /// <summary>One query, matching each e-mail exactly as <see cref="GetByEmailAsync"/> does.</summary>
+    public async Task<IReadOnlyList<AppUser>> GetByEmailsAsync(IReadOnlyCollection<string> emails, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(emails);
+        var distinct = emails.Where(e => !string.IsNullOrWhiteSpace(e)).Distinct(StringComparer.Ordinal).ToList();
+        if (distinct.Count == 0)
+            return [];
+
+        return await db.Users.AsNoTracking().Where(u => distinct.Contains(u.Email)).ToListAsync(ct).ConfigureAwait(false);
+    }
+
     public async Task<IReadOnlyList<AppRole>> GetRolesAsync(Guid userId, CancellationToken ct = default)
         => await db.UserRoles
             .Where(ur => ur.UserId == userId && ur.OrganizationId == null)

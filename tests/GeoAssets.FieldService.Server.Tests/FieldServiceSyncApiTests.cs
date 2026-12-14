@@ -8,6 +8,7 @@ using GeoAssets.Core.Messaging.Events;
 using GeoAssets.Core.Models;
 using GeoAssets.FieldService.Server;
 using GeoAssets.Identity.Authentication;
+using GeoAssets.Identity.Directory;
 using GeoAssets.NeutralOperator.Application;
 using GeoAssets.Workflow;
 using GeoAssets.Workflow.Orders;
@@ -50,6 +51,7 @@ public sealed class FieldServiceSyncApiTests : IAsyncLifetime, IDisposable
     private readonly SqliteConnection _connection = new("Data Source=:memory:");
     private readonly FakeGeoCoreClient _geoCoreClient = new();
     private readonly FakeOrganizationScopedGeoCoreClient _scopedGeoCoreClient = new();
+    private readonly RecordingDisplayNameDirectory _displayNames = new();
     private TestServer _server = null!;
 
     public async Task InitializeAsync()
@@ -128,6 +130,7 @@ public sealed class FieldServiceSyncApiTests : IAsyncLifetime, IDisposable
                         new ValidatingServiceOrderRepository(new EFServiceOrderRepository(sp.GetRequiredService<ServiceOrderDbContext>())));
                     services.AddSingleton<IGeoCoreClient>(_geoCoreClient);
                     services.AddSingleton<IOrganizationScopedGeoCoreClient>(_scopedGeoCoreClient);
+                    services.AddSingleton<IIdentityDisplayNameDirectory>(_displayNames);
                     services.AddSingleton(TimeProvider.System);
 
                     // XD01-328: the sync routes' cross-organization access, over mirrors left empty here — these
@@ -174,7 +177,8 @@ public sealed class FieldServiceSyncApiTests : IAsyncLifetime, IDisposable
     }
 
     /// <summary>Seeds one ServiceOrder directly through the repository (bypassing HTTP — see class doc comment) under the given tenant, with the given CreatedAt/UpdatedAt.</summary>
-    private async Task<ServiceOrder> SeedAsync(Guid organizationId, string id, DateTime createdAt, DateTime? updatedAt = null, string status = ServiceOrderStatus.Draft)
+    private async Task<ServiceOrder> SeedAsync(
+        Guid organizationId, string id, DateTime createdAt, DateTime? updatedAt = null, string status = ServiceOrderStatus.Draft, string createdBy = "tester")
     {
         using var scope = _server.Services.CreateScope();
         var repo = scope.ServiceProvider.GetRequiredService<IServiceOrderRepository>();
@@ -184,7 +188,7 @@ public sealed class FieldServiceSyncApiTests : IAsyncLifetime, IDisposable
             Id = id,
             Title = $"Order {id}",
             OrderTypeId = "type-a",
-            CreatedBy = "tester",
+            CreatedBy = createdBy,
             Status = status,
             OrganizationId = organizationId,
             CreatedAt = createdAt,
@@ -219,6 +223,25 @@ public sealed class FieldServiceSyncApiTests : IAsyncLifetime, IDisposable
         response.StatusCode.Should().Be(HttpStatusCode.OK);
         var orders = await response.Content.ReadFromJsonAsync<List<ServiceOrder>>();
         orders!.Select(o => o.Id).Should().BeEquivalentTo(["new-order"]);
+    }
+
+    [Fact]
+    public async Task Pull_NamesTheOrdersCreatorAndOrganization_ThroughOneDirectoryCall()
+    {
+        await SeedAsync(TenantA, "named-1", new DateTime(2026, 6, 1, 0, 0, 0, DateTimeKind.Utc), createdBy: RecordingDisplayNameDirectory.Ada);
+        await SeedAsync(TenantA, "named-2", new DateTime(2026, 6, 2, 0, 0, 0, DateTimeKind.Utc), createdBy: RecordingDisplayNameDirectory.Ada);
+        await SeedAsync(TenantA, "by-a-system", new DateTime(2026, 6, 3, 0, 0, 0, DateTimeKind.Utc));
+        _displayNames.Organizations[TenantA] = "Tenant A";
+
+        using var client = CreateClient(TenantA);
+        var orders = await (await client.GetAsync(PullUri(new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc))))
+            .Content.ReadFromJsonAsync<List<ServiceOrder>>();
+
+        orders!.Single(o => string.Equals(o.Id, "named-1", StringComparison.Ordinal)).CreatedByName.Should().Be("Ada Lovelace");
+        orders!.Single(o => string.Equals(o.Id, "named-2", StringComparison.Ordinal)).CreatedByName.Should().Be("Ada Lovelace");
+        orders!.Single(o => string.Equals(o.Id, "by-a-system", StringComparison.Ordinal)).CreatedByName.Should().BeNull();
+        orders!.Should().OnlyContain(o => string.Equals(o.OrganizationName, "Tenant A", StringComparison.Ordinal));
+        _displayNames.Requests.Should().Be(1);
     }
 
     [Fact]
@@ -583,5 +606,26 @@ public sealed class FieldServiceSyncApiTests : IAsyncLifetime, IDisposable
     {
         _server.Dispose();
         _connection.Dispose();
+    }
+
+    /// <summary>XD01-682: names one user and the organizations a test adds, and counts the lookups.</summary>
+    private sealed class RecordingDisplayNameDirectory : IIdentityDisplayNameDirectory
+    {
+        public const string Ada = "a0a0a0a0-0000-4000-8000-000000000682";
+
+        public Dictionary<Guid, string> Organizations { get; } = [];
+
+        public int Requests { get; private set; }
+
+        public Task<IdentityDisplayNames> ResolveAsync(IdentityDisplayNameRequest request, CancellationToken ct = default)
+        {
+            Requests++;
+            var users = request.UserIds
+                .Where(id => string.Equals(id, Ada, StringComparison.OrdinalIgnoreCase))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(id => id, _ => "Ada Lovelace", StringComparer.OrdinalIgnoreCase);
+            var organizations = request.OrganizationIds.Where(Organizations.ContainsKey).ToDictionary(id => id, id => Organizations[id]);
+            return Task.FromResult(new IdentityDisplayNames(users, organizations));
+        }
     }
 }

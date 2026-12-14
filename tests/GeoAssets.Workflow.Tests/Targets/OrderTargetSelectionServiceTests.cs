@@ -481,19 +481,19 @@ public sealed class OrderTargetSelectionServiceTests
     // ── SEL-B13 / SEL-B14: alias and position ─────────────────────────────────
 
     [Fact]
-    public async Task SEL_B13_Alias_IsThePolicysAliasAttributeOfTheFeature_OrNullWhenTheFeatureHasNone()
+    public async Task SEL_B13_Alias_IsThePolicysAliasAttributeOfTheFeature_OrItsNameWhenTheFeatureHasNone()
     {
         using var fixture = new SelectionServiceFixture(answer: [Pole("p-1", "P-0001"), Pole("p-2", plate: null)]);
         await fixture.SeedOrderAsync();
 
         await fixture.Sut.ApplyAsync(FenceRequest(), Admin, CancellationToken.None);
 
-        fixture.Stored("p-1").Alias.Should().Be("P-0001");
-        fixture.Stored("p-2").Alias.Should().BeNull();
+        fixture.Stored("p-1").Alias.Should().Be("P-0001", "the policy's attribute wins over the feature's name");
+        fixture.Stored("p-2").Alias.Should().Be("p-2", "XD01-682: without the attribute the feature's name is the alias");
     }
 
     [Fact]
-    public async Task SEL_B13_Alias_IsNullWhenThePolicyNamesNoAliasAttribute_AndIsCutToWhatTheStoreAccepts()
+    public async Task SEL_B13_Alias_IsTheFeaturesNameWhenThePolicyNamesNoAliasAttribute_AndIsCutToWhatTheStoreAccepts()
     {
         using var withoutKey = new SelectionServiceFixture(Policy(aliasAttributeKey: null), answer: [Pole("p-1", "P-0001")]);
         await withoutKey.SeedOrderAsync();
@@ -503,8 +503,38 @@ public sealed class OrderTargetSelectionServiceTests
         await withoutKey.Sut.ApplyAsync(FenceRequest(), Admin, CancellationToken.None);
         await longAlias.Sut.ApplyAsync(FenceRequest(), Admin, CancellationToken.None);
 
-        withoutKey.Store.Snapshot().Single().Alias.Should().BeNull();
+        withoutKey.Store.Snapshot().Single().Alias.Should().Be("p-1");
         longAlias.Store.Snapshot().Single().Alias.Should().HaveLength(OrderTargetSelectionService.MaxAliasLength);
+    }
+
+    [Fact]
+    public async Task SEL_B13_Alias_FromAFeaturesName_IsCutToWhatTheStoreAccepts_AndNullWhenTheNameIsBlank()
+    {
+        var longName = Pole("p-long", plate: null);
+        longName.Properties.Name = new string('n', 300);
+        var blankName = Pole("p-blank", plate: null);
+        blankName.Properties.Name = "   ";
+        var emptyName = Pole("p-empty", plate: null);
+        emptyName.Properties.Name = "";
+        using var fixture = new SelectionServiceFixture(Policy(aliasAttributeKey: null), answer: [longName, blankName, emptyName]);
+        await fixture.SeedOrderAsync();
+
+        await fixture.Sut.ApplyAsync(FenceRequest(), Admin, CancellationToken.None);
+
+        fixture.Stored("p-long").Alias.Should().Be(new string('n', OrderTargetSelectionService.MaxAliasLength));
+        fixture.Stored("p-blank").Alias.Should().BeNull();
+        fixture.Stored("p-empty").Alias.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task SEL_B13_Alias_InAPreview_FallsBackToTheFeaturesName_Too()
+    {
+        using var fixture = new SelectionServiceFixture(answer: [Pole("p-1", "P-0001"), Pole("p-2", plate: null)]);
+        await fixture.SeedOrderAsync();
+
+        var preview = await fixture.Sut.PreviewAsync(FenceRequest(), Admin, CancellationToken.None);
+
+        preview.FirstPage.Items.Select(t => t.Alias).Should().Equal("P-0001", "p-2");
     }
 
     [Fact]

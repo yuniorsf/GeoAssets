@@ -94,48 +94,29 @@ public static partial class IdentityRestApiExtensions
     private static void MapUsersApi(IEndpointRouteBuilder routes, string prefix)
     {
 
-        routes.MapGet($"{prefix}/users", async (IUserRepository userRepo) =>
+        routes.MapGet($"{prefix}/users", async (IUserRepository userRepo, IServiceProvider services, CancellationToken ct) =>
         {
-            var users = await userRepo.GetAllAsync().ConfigureAwait(false);
-            return Results.Json(users.Select(ToSummaryDto), _opts);
+            var users = await userRepo.GetAllAsync(ct).ConfigureAwait(false);
+            return Results.Json(await SummariesAsync(users, services, ct).ConfigureAwait(false), _opts);
         }).RequireAuthorization("users:read");
 
-        routes.MapGet($"{prefix}/users/{{id}}", async (Guid id, IUserRepository userRepo) =>
+        routes.MapGet($"{prefix}/users/{{id}}", async (Guid id, IUserRepository userRepo, IServiceProvider services, CancellationToken ct) =>
         {
-            var user = await userRepo.GetByIdAsync(id).ConfigureAwait(false);
+            var user = await userRepo.GetByIdAsync(id, ct).ConfigureAwait(false);
             if (user is null) return Results.NotFound();
 
-            var roles = await userRepo.GetRolesAsync(id).ConfigureAwait(false);
-            var dto = new UserDetailDto(
-                Id:             user.Id,
-                Email:          user.Email,
-                DisplayName:    user.DisplayName,
-                IsActive:       user.IsActive,
-                OrganizationId: user.OrganizationId,
-                CreatedAt:      user.CreatedAt,
-                LastLoginAt:    user.LastLoginAt,
-                RoleIds:        roles.Select(r => r.Id).ToList());
-
-            return Results.Json(dto, _opts);
+            var roles = await userRepo.GetRolesAsync(id, ct).ConfigureAwait(false);
+            return Results.Json(await DetailAsync(user, roles, services, ct).ConfigureAwait(false), _opts);
         }).RequireAuthorization("users:read");
 
-        routes.MapGet($"{prefix}/users/by-external-id/{{oid}}", async (string oid, IUserRepository userRepo) =>
+        routes.MapGet($"{prefix}/users/by-external-id/{{oid}}", async (
+            string oid, IUserRepository userRepo, IServiceProvider services, CancellationToken ct) =>
         {
-            var user = await userRepo.GetByExternalObjectIdAsync(oid).ConfigureAwait(false);
+            var user = await userRepo.GetByExternalObjectIdAsync(oid, ct).ConfigureAwait(false);
             if (user is null) return Results.NotFound();
 
-            var roles = await userRepo.GetRolesAsync(user.Id).ConfigureAwait(false);
-            var dto = new UserDetailDto(
-                Id:             user.Id,
-                Email:          user.Email,
-                DisplayName:    user.DisplayName,
-                IsActive:       user.IsActive,
-                OrganizationId: user.OrganizationId,
-                CreatedAt:      user.CreatedAt,
-                LastLoginAt:    user.LastLoginAt,
-                RoleIds:        roles.Select(r => r.Id).ToList());
-
-            return Results.Json(dto, _opts);
+            var roles = await userRepo.GetRolesAsync(user.Id, ct).ConfigureAwait(false);
+            return Results.Json(await DetailAsync(user, roles, services, ct).ConfigureAwait(false), _opts);
         }).RequireAuthorization("users:read");
 
         routes.MapPut($"{prefix}/users/{{id}}", async (Guid id, UserUpdateDto dto, IUserRepository userRepo) =>
@@ -264,10 +245,11 @@ public static partial class IdentityRestApiExtensions
             return org is null ? Results.NotFound() : Results.Json(ToDto(org), _opts);
         }).RequireAuthorization("organizations:read");
 
-        routes.MapGet($"{prefix}/organizations/{{id}}/users", async (Guid id, IOrganizationRepository orgRepo) =>
+        routes.MapGet($"{prefix}/organizations/{{id}}/users", async (
+            Guid id, IOrganizationRepository orgRepo, IServiceProvider services, CancellationToken ct) =>
         {
-            var users = await orgRepo.GetUsersAsync(id).ConfigureAwait(false);
-            return Results.Json(users.Select(ToSummaryDto), _opts);
+            var users = await orgRepo.GetUsersAsync(id, ct).ConfigureAwait(false);
+            return Results.Json(await SummariesAsync(users, services, ct).ConfigureAwait(false), _opts);
         }).RequireAuthorization("organizations:read");
 
         routes.MapPost($"{prefix}/organizations", async (
@@ -378,6 +360,36 @@ public static partial class IdentityRestApiExtensions
 
     private static UserSummaryDto ToSummaryDto(AppUser u) =>
         new(u.Id, u.Email, u.DisplayName, u.IsActive, u.OrganizationId);
+
+    /// <summary>The users' summaries with their organizations' names, resolved in one lookup (XD01-682).</summary>
+    private static Task<IReadOnlyList<UserSummaryDto>> SummariesAsync(
+        IEnumerable<AppUser> users, IServiceProvider services, CancellationToken ct) =>
+        IdentityDtoDisplayNames.WithNamesAsync([.. users.Select(ToSummaryDto)], IdentityDtoDisplayNames.DirectoryOf(services), ct);
+
+    /// <summary>The user's detail with its roles' names and its organization's name (XD01-682).</summary>
+    private static Task<UserDetailDto> DetailAsync(
+        AppUser user, IReadOnlyList<AppRole> roles, IServiceProvider services, CancellationToken ct)
+    {
+        var dto = new UserDetailDto(
+            Id:             user.Id,
+            Email:          user.Email,
+            DisplayName:    user.DisplayName,
+            IsActive:       user.IsActive,
+            OrganizationId: user.OrganizationId,
+            CreatedAt:      user.CreatedAt,
+            LastLoginAt:    user.LastLoginAt,
+            RoleIds:        roles.Select(r => r.Id).ToList())
+        {
+            RoleNames = roles.Select(r => r.Name).ToList(),
+        };
+
+        return IdentityDtoDisplayNames.WithNamesAsync(dto, IdentityDtoDisplayNames.DirectoryOf(services), ct);
+    }
+
+    /// <summary>The invitations with their inviters' display names, resolved in one lookup (XD01-682).</summary>
+    private static Task<IReadOnlyList<PendingInvitationDto>> InvitationsWithNamesAsync(
+        IEnumerable<PendingInvitation> invitations, IServiceProvider services, CancellationToken ct) =>
+        IdentityDtoDisplayNames.WithNamesAsync([.. invitations.Select(ToDto)], IdentityDtoDisplayNames.DirectoryOf(services), ct);
 
     private static RoleSummaryDto ToSummaryDto(AppRole r) =>
         new(r.Id, r.Name, r.Description, r.IsBuiltIn);

@@ -2,7 +2,9 @@ using System.Text.Json;
 using GeoAssets.Core.Interfaces;
 using GeoAssets.Core.Messaging.Events;
 using GeoAssets.Core.Services;
+using GeoAssets.Identity.Directory;
 using GeoAssets.NeutralOperator.Application;
+using GeoAssets.Workflow.Hosting;
 using GeoAssets.Workflow.Orders;
 using Microsoft.AspNetCore.Mvc;
 
@@ -60,7 +62,8 @@ internal static class FieldServiceSyncRestApiExtensions
     {
         routes.MapGet($"{prefix}/service-orders", async (
             DateTime sinceUtc, IServiceOrderRepository repo,
-            [FromServices] FieldServiceCrossOrganizationAccess crossOrganizationAccess, CancellationToken ct) =>
+            [FromServices] FieldServiceCrossOrganizationAccess crossOrganizationAccess,
+            IServiceProvider services, CancellationToken ct) =>
         {
             // GetAllAsync(), not a dedicated indexed query — this is the deliberately simple
             // first-cut sync surface the class doc comment describes; a change-feed query
@@ -70,6 +73,9 @@ internal static class FieldServiceSyncRestApiExtensions
             var orders = await repo.GetAllAsync(ct).ConfigureAwait(false);
             var granted = await crossOrganizationAccess.GetViewableOrdersOfOtherOrganizationsAsync(ct).ConfigureAwait(false);
             var modified = orders.Concat(granted).Where(o => o.CreatedAt >= sinceUtc || o.UpdatedAt >= sinceUtc).ToList();
+            // XD01-682: the offline app shows who created, holds and worked each order by name, resolved here once.
+            var displayNames = services.GetService<IIdentityDisplayNameDirectory>() ?? new NoIdentityDisplayNameDirectory();
+            await ServiceOrderDisplayNames.HydrateAsync(modified, displayNames, ct).ConfigureAwait(false);
 
             return Results.Json(modified, opts);
         })

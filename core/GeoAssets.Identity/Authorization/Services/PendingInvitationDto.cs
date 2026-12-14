@@ -10,4 +10,8 @@ public sealed record PendingInvitationDto(
     Guid             InvitedByUserId,
     DateTime         InvitedAt,
     DateTime?        RedeemedAt,
-    InvitationStatus Status);
+    InvitationStatus Status)
+{
+    /// <summary>The display name of <see cref="InvitedByUserId"/>, resolved by the route that serves the invitation (XD01-682).</summary>
+    public string? InvitedByDisplayName { get; init; }
+}

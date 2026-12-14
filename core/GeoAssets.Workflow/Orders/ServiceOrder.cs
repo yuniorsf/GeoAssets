@@ -29,6 +29,15 @@ public sealed class ServiceOrder : IServiceOrder, IScopeableResource
     public string CreatedBy { get; init; } = string.Empty;
     public string? AssignedTo { get; set; }
 
+    /// <summary>See <see cref="IServiceOrder.CreatedByName"/>: a display field, never persisted (XD01-682).</summary>
+    public string? CreatedByName { get; set; }
+
+    /// <summary>See <see cref="IServiceOrder.AssignedToName"/>: a display field, never persisted (XD01-682).</summary>
+    public string? AssignedToName { get; set; }
+
+    /// <summary>See <see cref="IServiceOrder.OrganizationName"/>: a display field, never persisted (XD01-682).</summary>
+    public string? OrganizationName { get; set; }
+
     /// <summary>
     /// See <see cref="IOrgOwnedResource"/>. Set-once at creation, like <see cref="CreatedBy"/>,
     /// and never changed afterwards by any store — see <see cref="ServiceOrderOrganization"/> (XD01-332).
@@ -215,6 +224,9 @@ public sealed class ServiceOrder : IServiceOrder, IScopeableResource
         Priority = Priority,
         CreatedBy = CreatedBy,
         AssignedTo = AssignedTo,
+        CreatedByName = CreatedByName,
+        AssignedToName = AssignedToName,
+        OrganizationName = organizationId == OrganizationId ? OrganizationName : null,
         OrganizationId = organizationId,
         SourceTenantDomain = sourceTenantDomain,
         CreatedAt = CreatedAt,

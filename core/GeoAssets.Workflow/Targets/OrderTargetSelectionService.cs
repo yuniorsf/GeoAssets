@@ -443,13 +443,19 @@ public sealed class OrderTargetSelectionService : IOrderTargetSelectionService
         return new Guid(hash.AsSpan(0, 16)).ToString();
     }
 
+    /// <summary>
+    /// The target's alias: the feature's value for the policy's <see cref="OrderTargetPolicy.AliasAttributeKey"/>; when the
+    /// policy has none or the feature no such value, the feature's name (XD01-682), trimmed — null when that is blank too.
+    /// Cut to <see cref="MaxAliasLength"/>.
+    /// </summary>
     private static string? Alias(OrderTargetPolicy policy, GeoFeature feature)
     {
-        if (policy.AliasAttributeKey is not { } key) return null;
-
-        var value = string.Equals(key, AssetSpatialQueryKeys.FeatureId, StringComparison.Ordinal)
-            ? feature.Id
+        var value = policy.AliasAttributeKey is not { } key ? null
+            : string.Equals(key, AssetSpatialQueryKeys.FeatureId, StringComparison.Ordinal) ? feature.Id
             : feature.Properties.CustomAttributes.GetValueOrDefault(key);
+
+        if (string.IsNullOrWhiteSpace(value))
+            value = string.IsNullOrWhiteSpace(feature.Properties.Name) ? null : feature.Properties.Name.Trim();
 
         return value is { Length: > MaxAliasLength } ? value[..MaxAliasLength] : value;
     }

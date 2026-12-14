@@ -1,6 +1,7 @@
 using GeoAssets.Identity.Authorization.Models;
 using GeoAssets.Identity.Authorization.Repositories;
 using GeoAssets.Identity.Authorization.Services;
+using GeoAssets.Identity.Directory;
 
 namespace GeoAssets.Server;
 
@@ -11,9 +12,12 @@ namespace GeoAssets.Server;
 /// (XD01-290). It knows no vertical: what a grant means is the caller's business. The store keeps one active grant per key
 /// (<c>UX_OrganizationGrants_ActiveKey</c>, XD01-394). Every grant it writes is service-owned
 /// (<see cref="OrganizationGrantSources.Service"/>, XD01-411): an upsert of a key an administrator issued takes the grant
-/// over, so a vertical's sync never fails on it and the administrator can no longer edit it.
+/// over, so a vertical's sync never fails on it and the administrator can no longer edit it. The grants it answers with carry
+/// their organizations' and granter's names (XD01-682), resolved through <paramref name="displayNames"/> in one lookup per
+/// answer — none without one.
 /// </summary>
-public sealed class OrganizationGrantService(IOrganizationGrantRepository grants, TimeProvider timeProvider)
+public sealed class OrganizationGrantService(
+    IOrganizationGrantRepository grants, TimeProvider timeProvider, IIdentityDisplayNameDirectory? displayNames = null)
 {
     /// <summary>
     /// Creates the grant with <c>request.Key</c>, or brings the active one to the request — safe under concurrent upserts of
@@ -27,14 +31,17 @@ public sealed class OrganizationGrantService(IOrganizationGrantRepository grants
     {
         ArgumentNullException.ThrowIfNull(request);
 
+        OrganizationGrantUpsertResult result;
         try
         {
-            return await UpsertOnceAsync(request, ct).ConfigureAwait(false);
+            result = await UpsertOnceAsync(request, ct).ConfigureAwait(false);
         }
         catch (OrganizationGrantKeyConflictException)
         {
-            return await UpsertOnceAsync(request, ct).ConfigureAwait(false);
+            result = await UpsertOnceAsync(request, ct).ConfigureAwait(false);
         }
+
+        return result with { Grant = (await WithNamesAsync([result.Grant], ct).ConfigureAwait(false))[0] };
     }
 
     /// <summary>Deactivates every active grant with <paramref name="key"/> (this repository never hard-deletes).</summary>
@@ -66,7 +73,7 @@ public sealed class OrganizationGrantService(IOrganizationGrantRepository grants
             .Take(pageSize)
             .Select(OrganizationGrantDto.FromModel)
             .ToList();
-        return new OrganizationGrantPage(items, page, pageSize, active.Count);
+        return new OrganizationGrantPage(await WithNamesAsync(items, ct).ConfigureAwait(false), page, pageSize, active.Count);
     }
 
     private async Task<OrganizationGrantUpsertResult> UpsertOnceAsync(OrganizationGrantUpsertRequest request, CancellationToken ct)
@@ -92,6 +99,7 @@ public sealed class OrganizationGrantService(IOrganizationGrantRepository grants
                 ResourceOrganizationId = request.Key.ResourceOrganizationId,
                 ResourceType = request.Key.ResourceType,
                 ScopeId = request.Key.ScopeId,
+                ScopeName = request.ScopeName,
                 AllowedActions = [.. request.AllowedActions],
                 RequiredRole = request.RequiredRole,
                 RequiresScopedRole = request.RequiresScopedRole,
@@ -117,11 +125,15 @@ public sealed class OrganizationGrantService(IOrganizationGrantRepository grants
         grant.OrderTypeIds.Clear();
         grant.OrderTypeIds.AddRange(request.OrderTypeIds);
         grant.ExpiresAt = request.ExpiresAt;
+        grant.ScopeName = request.ScopeName ?? grant.ScopeName;
         grant.Source = OrganizationGrantSources.Service;
         await grants.UpdateAsync(grant, ct).ConfigureAwait(false);
         await grants.SaveChangesAsync(ct).ConfigureAwait(false);
         return new OrganizationGrantUpsertResult(OrganizationGrantDto.FromModel(grant), OrganizationGrantUpsertOutcome.Updated);
     }
+
+    private async Task<IReadOnlyList<OrganizationGrantDto>> WithNamesAsync(IReadOnlyList<OrganizationGrantDto> items, CancellationToken ct) =>
+        displayNames is null ? items : await IdentityDtoDisplayNames.WithNamesAsync(items, displayNames, ct).ConfigureAwait(false);
 
     private async Task<List<OrganizationGrant>> FindActiveAsync(OrganizationGrantKey key, CancellationToken ct)
     {
@@ -142,6 +154,7 @@ public sealed class OrganizationGrantService(IOrganizationGrantRepository grants
         && grant.ExpiresAt == request.ExpiresAt
         && grant.RequiresScopedRole == request.RequiresScopedRole
         && SameSet(grant.OrderTypeIds, request.OrderTypeIds)
+        && (request.ScopeName is null || string.Equals(grant.ScopeName, request.ScopeName, StringComparison.Ordinal))
         && string.Equals(grant.Source, OrganizationGrantSources.Service, StringComparison.Ordinal);
 
     private static bool SameSet(IEnumerable<string> left, IEnumerable<string> right) =>

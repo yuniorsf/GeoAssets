@@ -23,6 +23,8 @@ internal sealed class OrganizationGrantConfiguration : IEntityTypeConfiguration<
 
         b.Property(g => g.ResourceType).HasMaxLength(128);
         b.Property(g => g.ScopeId).HasMaxLength(128);
+        // XD01-682: the scope's display name, given by the grant's issuer; null for every grant that predates it.
+        b.Property(g => g.ScopeName).HasMaxLength(OrganizationGrant.ScopeNameMaxLength);
         b.Property(g => g.RequiredRole).HasMaxLength(128);
         b.Property(g => g.GrantedBy).IsRequired().HasMaxLength(256);
         b.Property(g => g.GrantedAt).IsRequired();

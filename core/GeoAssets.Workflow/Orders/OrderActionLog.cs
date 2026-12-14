@@ -19,4 +19,10 @@ public sealed record OrderActionLog(
     /// Only meaningful when <see cref="ActorKind"/> is <see cref="ActorKind.Agent"/>.
     /// </summary>
     public string? AgentInvocationId { get; init; }
+
+    /// <summary>
+    /// The display name of <see cref="PerformedBy"/>, resolved by the route that serves the order (XD01-682); null when it
+    /// names no known user. Never persisted.
+    /// </summary>
+    public string? PerformedByName { get; init; }
 }

@@ -6,6 +6,7 @@ using GeoAssets.Hosting.Abstractions;
 using GeoAssets.Hosting.Abstractions.Plugins;
 using GeoAssets.Identity;
 using GeoAssets.Identity.Authentication;
+using GeoAssets.Identity.Directory;
 using GeoAssets.Infrastructure.Observability;
 using GeoAssets.Projects;
 using GeoAssets.Server;
@@ -75,6 +76,11 @@ builder.Services.AddProjectPersistence(o => o.UseNpgsql(
 // IProjectService (XD01-141) — copy-on-write fork-on-edit authorization for Project
 // mutations, layered on top of IProjectRepository above.
 builder.Services.AddScoped<IProjectService, ProjectService>();
+
+// IIdentityDisplayNameDirectory (XD01-682) — the names of the users and organizations a response carries ids of, read from
+// the identity store in one batch per response: the identity and service-order routes' display fields, and the vertical
+// hosts' POST /api/identity/display-names.
+builder.Services.AddScoped<IIdentityDisplayNameDirectory, RepositoryIdentityDisplayNameDirectory>();
 
 // OrganizationGrantService (XD01-385) — the generic grant upsert/revoke/list behind MapOrganizationGrantsApi.
 builder.Services.AddScoped<OrganizationGrantService>();
@@ -307,6 +313,10 @@ app.MapCrossOrgEntitlementsApi();
 // The generic organization-grant API (XD01-385), under the same prefix: vertical hosts upsert, revoke and list the
 // cross-organization grants their reference data implies, as GeoAssets.ServiceCaller. See OrganizationGrantsRestApiExtensions.
 app.MapOrganizationGrantsApi();
+
+// The kernel's identity directory for the vertical hosts (XD01-682), under the same prefix: the display names of the users
+// and organizations their responses carry ids of, as GeoAssets.ServiceCaller. See IdentityDisplayNamesRestApiExtensions.
+app.MapIdentityDisplayNamesApi();
 
 // The roles users of contracted organizations hold on an organization (XD01-327), under the same prefix: an organization's
 // administrator assigns and revokes them. See OrganizationScopedRolesRestApiExtensions.
