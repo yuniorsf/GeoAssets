@@ -2342,6 +2342,36 @@ window.GeoAssets = (function () {
         setTimeout(() => URL.revokeObjectURL(url), 1000);
     }
 
+    // ─── Clipboard (XD01-681) ────────────────────────────────────────────────
+    // The copyable ID badges' copy: the async Clipboard API where the page may use it (a secure context),
+    // else a hidden textarea and execCommand('copy'). Resolves true when the text was copied.
+    async function copyText(text) {
+        if (typeof text !== 'string' || text.length === 0) return false;
+        if (navigator.clipboard && window.isSecureContext) {
+            try {
+                await navigator.clipboard.writeText(text);
+                return true;
+            } catch (_) { /* denied or unfocused — try the fallback */ }
+        }
+        const area = document.createElement('textarea');
+        area.value = text;
+        area.setAttribute('readonly', '');
+        area.style.position = 'fixed';
+        area.style.top = '-1000px';
+        area.style.opacity = '0';
+        document.body.appendChild(area);
+        const active = document.activeElement;
+        try {
+            area.select();
+            return document.execCommand('copy');
+        } catch (_) {
+            return false;
+        } finally {
+            document.body.removeChild(area);
+            if (active && active.focus) active.focus();
+        }
+    }
+
     // ─── Public API ──────────────────────────────────────────────────────────
 
     return {
@@ -2391,6 +2421,7 @@ window.GeoAssets = (function () {
         saveGeoJsonFilePicker,
         downloadAsFile,
         saveBinaryFilePicker,
-        downloadBinaryFile
+        downloadBinaryFile,
+        copyText
     };
 })();

@@ -1310,5 +1310,13 @@
   "layerStyle.shapes.error.tooManyRings": "Demasiados anillos: como máximo {0}.",
   "layerStyle.shapes.error.degenerate": "El contorno no encierra ningún área.",
   "layerStyle.shapes.error.notSvg": "El texto pegado no es un documento SVG.",
-  "layerStyle.shapes.error.noPath": "El SVG pegado no tiene ningún <path d=\"…\">."
+  "layerStyle.shapes.error.noPath": "El SVG pegado no tiene ningún <path d=\"…\">.",
+  "common.copyId": "Copiar ID",
+  "common.copied": "Copiado",
+  "common.copyIdTooltip": "Haz clic para copiar {0}",
+  "common.unknownUser": "Usuario desconocido",
+  "common.unknownOrganization": "Organización desconocida",
+  "common.unnamedAsset": "Activo sin nombre",
+  "common.unknownMunicipio": "Municipio desconocido",
+  "common.otherOrganization": "Otra organización"
 }

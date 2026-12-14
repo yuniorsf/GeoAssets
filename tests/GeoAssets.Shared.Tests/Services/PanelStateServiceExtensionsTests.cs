@@ -221,4 +221,47 @@ public class PanelStateServiceExtensionsTests
         scope.ServiceProvider.GetRequiredService<IMapSelectionSet>().Add(["a"]);
         memory.Rings.Should().BeNull("the memory watches the same scoped selection the map changes");
     }
+
+    // ── Copyable ID badges (XD01-681) ────────────────────────────────────────
+
+    private sealed class HostClipboard : IClipboardService
+    {
+        public Task<bool> CopyTextAsync(string text, CancellationToken cancellationToken = default) => Task.FromResult(true);
+    }
+
+    [Fact]
+    public void AddGeoAssetsPanelState_RegistersTheBrowserClipboardAsScoped()
+    {
+        var services = new ServiceCollection();
+        services.AddSingleton<Microsoft.JSInterop.IJSRuntime>(new Bunit.BunitJSInterop().JSRuntime);
+        services.AddGeoAssetsPanelState();
+
+        var descriptor = services.Should().ContainSingle(d => d.ServiceType == typeof(IClipboardService)).Subject;
+        descriptor.Lifetime.Should().Be(ServiceLifetime.Scoped);
+        descriptor.ImplementationType.Should().Be<BrowserClipboardService>();
+
+        using var provider = services.BuildServiceProvider(validateScopes: true);
+        using var scopeA = provider.CreateScope();
+        using var scopeB = provider.CreateScope();
+        var first = scopeA.ServiceProvider.GetRequiredService<IClipboardService>();
+
+        first.Should().BeOfType<BrowserClipboardService>();
+        scopeA.ServiceProvider.GetRequiredService<IClipboardService>().Should().BeSameAs(first);
+        scopeB.ServiceProvider.GetRequiredService<IClipboardService>().Should().NotBeSameAs(first);
+    }
+
+    [Fact]
+    public void AddGeoAssetsPanelState_KeepsAHostsOwnClipboard_RegisteredBefore()
+    {
+        var services = new ServiceCollection();
+        services.AddScoped<IClipboardService, HostClipboard>();
+        services.AddGeoAssetsPanelState();
+
+        services.Should().ContainSingle(d => d.ServiceType == typeof(IClipboardService))
+            .Which.ImplementationType.Should().Be<HostClipboard>("the MAUI app registers the platform clipboard first");
+        using var provider = services.BuildServiceProvider(validateScopes: true);
+        using var scope = provider.CreateScope();
+
+        scope.ServiceProvider.GetRequiredService<IClipboardService>().Should().BeOfType<HostClipboard>();
+    }
 }

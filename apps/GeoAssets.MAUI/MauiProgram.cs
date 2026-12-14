@@ -145,6 +145,10 @@ internal static class MauiProgram
         builder.Services.AddSingleton<GeoAssets.MAUI.Services.Navigation.UnsavedInputGuard>();
         builder.Services.AddSingleton<IProviderPool, ProviderPool>();
 
+        // The copyable ID badges copy to the platform clipboard (XD01-681); registered before
+        // AddGeoAssetsPanelState, whose browser clipboard is only a fallback.
+        builder.Services.AddSingleton<IClipboardService>(_ => new MauiClipboardService(Clipboard.Default));
+
         // Cross-cutting panel state (XD01-82/83) — same self-sufficient-DI wiring as
         // apps/GeoAssets.Web/Program.cs (XD01-84).
         builder.Services.AddGeoAssetsPanelState();

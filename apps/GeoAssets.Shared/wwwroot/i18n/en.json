@@ -1310,5 +1310,13 @@
   "layerStyle.shapes.error.tooManyRings": "Too many rings: at most {0}.",
   "layerStyle.shapes.error.degenerate": "The outline encloses no area.",
   "layerStyle.shapes.error.notSvg": "The pasted text is not an SVG document.",
-  "layerStyle.shapes.error.noPath": "The pasted SVG has no <path d=\"…\">."
+  "layerStyle.shapes.error.noPath": "The pasted SVG has no <path d=\"…\">.",
+  "common.copyId": "Copy ID",
+  "common.copied": "Copied",
+  "common.copyIdTooltip": "Click to copy {0}",
+  "common.unknownUser": "Unknown user",
+  "common.unknownOrganization": "Unknown organization",
+  "common.unnamedAsset": "Unnamed asset",
+  "common.unknownMunicipio": "Unknown municipality",
+  "common.otherOrganization": "Another organization"
 }
