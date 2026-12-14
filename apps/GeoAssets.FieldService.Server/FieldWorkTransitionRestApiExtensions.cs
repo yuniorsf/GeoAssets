@@ -1,5 +1,6 @@
 using GeoAssets.Core.Interfaces;
 using GeoAssets.Core.Models.Geometry;
+using GeoAssets.FieldService.Contractors;
 using GeoAssets.FieldService.FieldWork;
 using GeoAssets.Identity.Authentication;
 using GeoAssets.Workflow.Orders;
@@ -118,8 +119,8 @@ internal static class FieldWorkTransitionRestApiExtensions
         if (fieldWorkOrderType is null)
             return Results.BadRequest($"OrderType '{order.OrderTypeId}' is not registered.");
 
-        if (IsReplayOfLastAction(order, request))
-            return Results.Ok(FieldWorkTransitionResponse.FromDomain(order) with { Duplicate = true });
+        if (AnsweredBeforeMerging(order, request) is { } answered)
+            return answered;
 
         var devicePoint = MergeRequest(order, request);
         var from = order.Status;
@@ -154,6 +155,31 @@ internal static class FieldWorkTransitionRestApiExtensions
         {
             return GeoCoreUnavailableProblem.From(ex);
         }
+    }
+
+    /// <summary>A replay of the last action (a duplicate, XD01-651) or refused BoQ lines (XD01-673); <c>null</c> = go on.</summary>
+    private static IResult? AnsweredBeforeMerging(ServiceOrder order, FieldWorkTransitionRequest request)
+    {
+        if (IsReplayOfLastAction(order, request))
+            return Results.Ok(FieldWorkTransitionResponse.FromDomain(order) with { Duplicate = true });
+
+        return BoqLinesRefusal(order, request) is { } refusal ? Results.BadRequest(refusal) : null;
+    }
+
+    /// <summary>
+    /// XD01-673: why the request's BoQ lines (<see cref="ServiceOrderBoqAttributes.BoqLinesKey"/>) can't be taken, or
+    /// <c>null</c> when it carries none or acceptable ones — recorded only while the work is in progress, and only as
+    /// <see cref="FieldWorkBoqLines.Validate"/> accepts them (an unreadable value would otherwise fail the photo gate).
+    /// </summary>
+    private static string? BoqLinesRefusal(ServiceOrder order, FieldWorkTransitionRequest request)
+    {
+        if (request.Attributes is null || !request.Attributes.TryGetValue(ServiceOrderBoqAttributes.BoqLinesKey, out var lines))
+            return null;
+
+        if (!string.Equals(order.Status, FieldWorkStatus.InProgress, StringComparison.Ordinal))
+            return $"BoQ lines are recorded only while the work is in progress; this order is '{order.Status}'.";
+
+        return FieldWorkBoqLines.Validate(lines);
     }
 
     private static bool IsReplayOfLastAction(ServiceOrder order, FieldWorkTransitionRequest request) =>

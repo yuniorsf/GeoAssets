@@ -1,3 +1,4 @@
+using GeoAssets.FieldService.Contractors;
 using GeoAssets.FieldService.FieldWork;
 using GeoAssets.Identity.Authentication;
 using GeoAssets.MAUI.Services.FieldWork;
@@ -38,6 +39,10 @@ public sealed partial class FieldWorkExecution : IDisposable
     private string _measurementKey = string.Empty;
     private double _measurementValue;
     private string _measurementUnit = string.Empty;
+
+    // XD01-673: a BoQ line being added (an item code already on the order replaces its quantity).
+    private string _boqItemCode = string.Empty;
+    private decimal _boqQuantity;
 
     // Electrical APR checklist fields — SafetyChecklistSchemas.ElectricalAprSchema's required booleans.
     private bool _circuitDeenergized;
@@ -136,6 +141,36 @@ public sealed partial class FieldWorkExecution : IDisposable
         };
         return AttemptAsync(_order.Status, attributes);
     }
+
+    /// <summary>XD01-673: records the line on the order without moving it — offline-first, like a measurement.</summary>
+    private Task SetBoqLineAsync()
+    {
+        if (_order is null) return Task.CompletedTask;
+        if (string.IsNullOrWhiteSpace(_boqItemCode) || _boqQuantity <= 0)
+        {
+            _lastExplanation = "Enter an item code and a quantity greater than zero.";
+            return Task.CompletedTask;
+        }
+
+        var lines = FieldWorkBoqLines.Set(_order.Attributes, _boqItemCode, _boqQuantity);
+        if (FieldWorkBoqLines.Validate(lines) is { } refusal)
+        {
+            _lastExplanation = refusal;
+            return Task.CompletedTask;
+        }
+
+        _boqItemCode = string.Empty;
+        _boqQuantity = 0;
+        return AttemptAsync(_order.Status, new Dictionary<string, string>(StringComparer.Ordinal) { [ServiceOrderBoqAttributes.BoqLinesKey] = lines });
+    }
+
+    private Task RemoveBoqLineAsync(string itemCode) =>
+        _order is null
+            ? Task.CompletedTask
+            : AttemptAsync(_order.Status, new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                [ServiceOrderBoqAttributes.BoqLinesKey] = FieldWorkBoqLines.Remove(_order.Attributes, itemCode),
+            });
 
     /// <summary>
     /// XD01-651: records the transition on the device (<see cref="FieldWorkActionRecorder"/>) — refused here only for an

@@ -315,6 +315,44 @@ public sealed class FieldWorkTransitionApiTests : IAsyncLifetime, IDisposable
         reloaded!.Attributes.Should().Contain("checklistSubmittedAtUtc", "2026-11-10T12:00:00Z");
     }
 
+    /// <summary>XD01-673: BoQ lines recorded while the work is in progress — a same-status action — are stored as sent.</summary>
+    [Fact]
+    public async Task BoqLines_RecordedInProgress_AreStored()
+    {
+        var order = await SeedOrderAsync(TenantA, "order-1", FieldWorkStatus.InProgress);
+        const string lines = """[{"itemCode":"US-EL-014","quantity":2}]""";
+
+        using var client = CreateClient(TenantA);
+        var response = await client.PostAsJsonAsync(TransitionUri("order-1"),
+            new Request(FieldWorkStatus.InProgress, order.RowVersion, new Dictionary<string, string>(StringComparer.Ordinal) { ["boqLines"] = lines }));
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        using var scope = _server.Services.CreateScope();
+        var reloaded = await scope.ServiceProvider.GetRequiredService<IServiceOrderRepository>().GetByIdAsync("order-1");
+        reloaded!.Attributes.Should().Contain("boqLines", lines);
+    }
+
+    /// <summary>XD01-673: unacceptable BoQ lines are refused with the reason, and nothing is written.</summary>
+    [Theory]
+    [InlineData(FieldWorkStatus.InProgress, "not json", "not a list")]
+    [InlineData(FieldWorkStatus.InProgress, """[{"itemCode":"US-EL-014","quantity":0}]""", "greater than zero")]
+    [InlineData(FieldWorkStatus.OnSite, """[{"itemCode":"US-EL-014","quantity":1}]""", "only while the work is in progress")]
+    public async Task BoqLines_Unacceptable_Returns400WithTheReason_AndWritesNothing(string status, string lines, string reason)
+    {
+        var order = await SeedOrderAsync(TenantA, "order-1", status);
+
+        using var client = CreateClient(TenantA);
+        var response = await client.PostAsJsonAsync(TransitionUri("order-1"),
+            new Request(status, order.RowVersion, new Dictionary<string, string>(StringComparer.Ordinal) { ["boqLines"] = lines }));
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await response.Content.ReadAsStringAsync()).Should().Contain(reason);
+        using var scope = _server.Services.CreateScope();
+        var reloaded = await scope.ServiceProvider.GetRequiredService<IServiceOrderRepository>().GetByIdAsync("order-1");
+        reloaded!.Attributes.Should().NotContainKey("boqLines");
+        reloaded.RowVersion.Should().Equal(order.RowVersion);
+    }
+
     [Theory]
     [InlineData(FieldWorkStatus.Inspected)]
     [InlineData(FieldWorkStatus.ConflictReview)]
