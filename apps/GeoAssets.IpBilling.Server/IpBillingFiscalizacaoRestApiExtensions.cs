@@ -60,6 +60,17 @@ internal static class IpBillingFiscalizacaoRestApiExtensions
                 var count = await calcService.UploadAsync(orderId, parseResult.Rows, ct).ConfigureAwait(false);
                 return Results.Ok(new { lineCount = count });
             }
+            catch (InspectionLampDetailRequiredException ex)
+            {
+                // XD01-320: one row error per line without lamp detail, the shape of a parse error.
+                return Results.BadRequest(new
+                {
+                    message = ex.Message,
+                    errors = ex.Missing.Select(m => new FiscalizacaoUploadRowError(
+                        m.RowNumber ?? 0, FiscalizacaoWorkbookRowParser.LampTypeColumn,
+                        $"Lamp type and wattage are required from competência {ex.RequiredFrom}.")).ToList(),
+                });
+            }
             catch (KeyNotFoundException ex)
             {
                 return Results.NotFound(new { message = ex.Message });
@@ -116,6 +127,10 @@ internal static class IpBillingFiscalizacaoRestApiExtensions
             catch (KeyNotFoundException ex)
             {
                 return Results.NotFound(new { message = ex.Message });
+            }
+            catch (InspectionLampDetailRequiredException ex)
+            {
+                return Results.UnprocessableEntity(LampDetailRequiredProblem.From(ex));
             }
             catch (InspectionLampNotInChartException ex)
             {

@@ -1197,6 +1197,8 @@ public sealed class IpBillingServerIntegrationTests
                     services.AddSingleton<IDistribuidoraRepository>(inspection.Distribuidoras);
                     services.AddSingleton<IDistribuidoraLampWattageRepository>(inspection.Chart);
                     services.AddSingleton<IDistribuidoraLampWattageReader>(inspection.Chart);
+                    services.AddSingleton<IDistribuidoraReader>(inspection.Distribuidoras);
+                    services.AddSingleton<IInspectionPostingWindowWriter, NoInspectionPostingWindowWriter>();
                     services.AddScoped<IInspectionLedgerPoster, InspectionLedgerPoster>();
                     services.AddSingleton<IFaturamentoLedgerService, FaturamentoLedgerService>();
                     services.AddSingleton<IFaturamentoManualEntryService, FaturamentoManualEntryService>();
@@ -1723,5 +1725,13 @@ public sealed class IpBillingServerIntegrationTests
         public Task UpdateAsync(OrganizationGrant grant, CancellationToken ct = default) => throw new NotSupportedException();
         public Task SaveChangesAsync(CancellationToken ct = default) => throw new NotSupportedException();
         public Task<IReadOnlyList<OrganizationGrantSyncEntry>> GetSyncBatchAsync(long afterSequence, int take, CancellationToken ct = default) => throw new NotSupportedException();
+    }
+
+    /// <summary>Stores no retroactive window: these routes' tests read the ledger, not the posting's window (XD01-320).</summary>
+    private sealed class NoInspectionPostingWindowWriter : IInspectionPostingWindowWriter
+    {
+        public Task RecordRetroactiveWindowAsync(
+            string serviceOrderId, string competencia, InspectionRetroactiveWindow window, CancellationToken ct = default) =>
+            Task.CompletedTask;
     }
 }

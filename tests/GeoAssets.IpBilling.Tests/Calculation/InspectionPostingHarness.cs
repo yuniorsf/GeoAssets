@@ -17,7 +17,9 @@ internal sealed class InspectionPostingHarness
     public FakeDistribuidoraChart DistribuidoraChart { get; } = new();
     public FakeLevantamentoRepository Levantamentos { get; } = new();
     public FakeLampTypeRepository StandardChart { get; init; } = new((LampTypeCode.VS, 100, 17m));
+    public FakeDistribuidoraReader Distribuidoras { get; } = new();
 
     public InspectionLedgerPoster CreatePoster() => new(
-        new FaturamentoLedgerService(Faturamentos), Faturamentos, DistribuidoraChart, StandardChart, Levantamentos);
+        new FaturamentoLedgerService(Faturamentos), Faturamentos, DistribuidoraChart, StandardChart, Levantamentos,
+        new InMemoryWindowWriter(Faturamentos));
 }

@@ -215,7 +215,10 @@ the IP-billing chain is the older one, already applied on existing databases —
 their migrations in the default `public."__EFMigrationsHistory"` under distinct migration ids, as the kernel's contexts do
 on its database. Until they are applied, município reads and the grant-sync dispatcher log missing-table errors (the
 dispatcher retries every `GrantSync__PollInterval`; the host stays up), and the levantamento, fiscalização and ofício
-service-order routes fail.
+service-order routes fail. Re-run the `IpBillingDbContext` update after pulling a new IP-billing migration — e.g.
+`IpBillingInspectionRecalculation` (XD01-320: the postings' retroactive window, a Distribuidora's `LampDetailRequiredFrom`
+and the `FaturamentoPostingCorrections` table of the Distribuidoras page's inspection recalculation); until then
+Fiscalização/Ofício validation fails on the missing columns.
 
 **Organization of its service orders (XD01-561).** The host stamps every connection and transaction of its
 `ServiceOrderDbContext` with the caller's organization — the kernel's answer for the caller's token (`GET /api/identity/me`,

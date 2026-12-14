@@ -1,0 +1,142 @@
+@inherits GeoAssets.Shared.Components.Localization.LocalizedComponentBase
+@using GeoAssets.IpBilling.Models
+@using GeoAssets.IpBilling.Recalculation
+
+<section class="sidebar-section" aria-labelledby="distribuidora-lamp-detail-title">
+    <h5 id="distribuidora-lamp-detail-title">@L["admin.ipBilling.distribuidoras.recalc.lampDetailTitle"]</h5>
+    <p style="color:var(--text-secondary)">@L["admin.ipBilling.distribuidoras.recalc.lampDetailHint"]</p>
+    <form class="row g-2 align-items-end" @onsubmit="SaveRequiredFromAsync" @onsubmit:preventDefault="true">
+        <div class="col-sm-4">
+            <label class="form-label" for="distribuidora-lamp-detail-from">@L["admin.ipBilling.distribuidoras.recalc.lampDetailRequiredFrom"]</label>
+            <input id="distribuidora-lamp-detail-from" class="form-control form-control-sm" type="text" inputmode="numeric" placeholder="yyyy-MM" maxlength="7" @bind="_requiredFrom" />
+        </div>
+        <div class="col-sm-8">
+            <button class="btn btn-primary btn-sm" type="submit" disabled="@_busy">@L["admin.ipBilling.distribuidoras.recalc.lampDetailSave"]</button>
+            <button class="btn btn-secondary btn-sm" type="button" disabled="@_busy" @onclick="ClearRequiredFromAsync">@L["admin.ipBilling.distribuidoras.recalc.lampDetailClear"]</button>
+        </div>
+    </form>
+    @if (!string.IsNullOrEmpty(_requiredFromMessage))
+    {
+        <p class="mt-2" role="status">@_requiredFromMessage</p>
+    }
+</section>
+
+<section class="sidebar-section" aria-labelledby="distribuidora-recalc-title">
+    <h5 id="distribuidora-recalc-title">@L["admin.ipBilling.distribuidoras.recalc.title"]</h5>
+    <p style="color:var(--text-secondary)">@L["admin.ipBilling.distribuidoras.recalc.hint"]</p>
+
+    @if (_canRecalculate == false)
+    {
+        <p class="empty-state">@L["admin.ipBilling.distribuidoras.recalc.noPermission"]</p>
+    }
+    else if (_canRecalculate == true)
+    {
+        <div class="d-flex gap-2 mb-2">
+            <button class="btn btn-secondary btn-sm" type="button" disabled="@_busy" @onclick="PreviewAsync">@L["admin.ipBilling.distribuidoras.recalc.preview"]</button>
+            <button class="btn btn-primary btn-sm" type="button" disabled="@(!CanApply(_preview) || _busy)" @onclick="ApplyAsync">@L["admin.ipBilling.distribuidoras.recalc.apply"]</button>
+        </div>
+
+        @if (!string.IsNullOrEmpty(_error))
+        {
+            <p class="attribute-errors" role="alert">@_error</p>
+        }
+
+        @if (!string.IsNullOrEmpty(_status))
+        {
+            <p role="status">@_status</p>
+        }
+
+        @if (_preview is { } preview)
+        {
+            @if (preview.BlockingError is { } blocking)
+            {
+                <p class="attribute-errors" role="alert">@L[$"admin.ipBilling.distribuidoras.recalc.blocked.{blocking}"]</p>
+            }
+
+            @if (preview.Items.Count == 0)
+            {
+                <p class="empty-state">@L["admin.ipBilling.distribuidoras.recalc.noPostings"]</p>
+            }
+            else
+            {
+                <p>@Summary(preview)</p>
+                <div class="table-responsive">
+                    <table class="table table-sm align-middle">
+                        <caption class="visually-hidden">@L["admin.ipBilling.distribuidoras.recalc.title"]</caption>
+                        <thead>
+                            <tr>
+                                <th scope="col">@L["admin.ipBilling.distribuidoras.recalc.col.order"]</th>
+                                <th scope="col">@L["admin.ipBilling.distribuidoras.recalc.col.competencia"]</th>
+                                <th scope="col" class="text-end">@L["admin.ipBilling.distribuidoras.recalc.col.oldKwh"]</th>
+                                <th scope="col" class="text-end">@L["admin.ipBilling.distribuidoras.recalc.col.newKwh"]</th>
+                                <th scope="col" class="text-end">@L["admin.ipBilling.distribuidoras.recalc.col.difference"]</th>
+                                <th scope="col">@L["admin.ipBilling.distribuidoras.recalc.col.outcome"]</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var item in preview.Items)
+                            {
+                                <tr>
+                                    <td>@item.ServiceOrderId @if (item.WasProvisional) { <span class="badge text-bg-warning">@L["admin.ipBilling.distribuidoras.recalc.provisional"]</span> }</td>
+                                    <td>@item.Competencia</td>
+                                    <td class="text-end">@FormatKwh(item.OldKwh)</td>
+                                    <td class="text-end">@(item.NewKwh is { } newKwh ? FormatKwh(newKwh) : "—")</td>
+                                    <td class="text-end">@FormatKwh(item.DifferenceKwh)</td>
+                                    <td>@DescribeOutcome(item)</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        }
+
+        <h6 class="mt-3">@L["admin.ipBilling.distribuidoras.recalc.historyTitle"]</h6>
+        @if (_historyTotal == 0)
+        {
+            <p class="empty-state">@L["admin.ipBilling.distribuidoras.recalc.historyEmpty"]</p>
+        }
+        else
+        {
+            <div class="table-responsive">
+                <table class="table table-sm align-middle">
+                    <caption class="visually-hidden">@L["admin.ipBilling.distribuidoras.recalc.historyTitle"]</caption>
+                    <thead>
+                        <tr>
+                            <th scope="col">@L["admin.ipBilling.distribuidoras.recalc.col.appliedAt"]</th>
+                            <th scope="col">@L["admin.ipBilling.distribuidoras.recalc.col.order"]</th>
+                            <th scope="col">@L["admin.ipBilling.distribuidoras.recalc.col.competencia"]</th>
+                            <th scope="col" class="text-end">@L["admin.ipBilling.distribuidoras.recalc.col.oldKwh"]</th>
+                            <th scope="col" class="text-end">@L["admin.ipBilling.distribuidoras.recalc.col.newKwh"]</th>
+                            <th scope="col" class="text-end">@L["admin.ipBilling.distribuidoras.recalc.col.difference"]</th>
+                            <th scope="col">@L["admin.ipBilling.distribuidoras.recalc.col.outcome"]</th>
+                            <th scope="col">@L["admin.ipBilling.distribuidoras.recalc.col.requestedBy"]</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var correction in _history)
+                        {
+                            <tr>
+                                <td>@correction.AppliedAt.ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture)</td>
+                                <td>@correction.ServiceOrderId</td>
+                                <td>@correction.Competencia</td>
+                                <td class="text-end">@FormatKwh(correction.OldKwh)</td>
+                                <td class="text-end">@FormatKwh(correction.NewKwh)</td>
+                                <td class="text-end">@FormatKwh(correction.DifferenceKwh)</td>
+                                <td>@L[$"admin.ipBilling.distribuidoras.recalc.outcome.{correction.Outcome}"]</td>
+                                <td>@correction.RequestedBy</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+
+            <IpBillingPager Page="@_historyPage"
+                            PageSize="@HistoryPageSize"
+                            TotalCount="@_historyTotal"
+                            ItemCount="@_history.Count"
+                            AriaLabel="@L["admin.ipBilling.distribuidoras.recalc.historyTitle"]"
+                            OnPageChanged="GoToHistoryPageAsync" />
+        }
+    }
+</section>

@@ -8,4 +8,6 @@ internal sealed class DistribuidoraRecord
     public Guid OrganizationId { get; set; }
 
     public string Name { get; set; } = string.Empty;
+
+    public string? LampDetailRequiredFrom { get; set; }
 }

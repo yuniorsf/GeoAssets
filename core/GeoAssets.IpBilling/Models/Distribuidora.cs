@@ -20,4 +20,12 @@ public sealed class Distribuidora
     public required Guid OrganizationId { get; set; }
 
     public string Name { get; set; } = string.Empty;
+
+    /// <summary>
+    /// First competência ("yyyy-MM") whose Fiscalização/Ofício orders must carry lamp type and
+    /// wattage on every line (XD01-320): an order of the Distribuidora's Municípios whose
+    /// competência is at or after it is refused at upload and at validation when any line lacks
+    /// lamp detail. <c>null</c> = never required. See <c>Calculation.LampDetailRequirement</c>.
+    /// </summary>
+    public string? LampDetailRequiredFrom { get; set; }
 }

@@ -70,6 +70,7 @@ internal static class IpBillingMapper
         Id             = r.Id,
         OrganizationId = r.OrganizationId,
         Name           = r.Name,
+        LampDetailRequiredFrom = r.LampDetailRequiredFrom,
     };
 
     public static DistribuidoraRecord ToRecord(Distribuidora d) => new()
@@ -77,6 +78,7 @@ internal static class IpBillingMapper
         Id             = d.Id,
         OrganizationId = d.OrganizationId,
         Name           = d.Name,
+        LampDetailRequiredFrom = d.LampDetailRequiredFrom,
     };
 
     public static DistribuidoraLampWattage ToDomain(DistribuidoraLampWattageRecord r) => new()
@@ -166,6 +168,58 @@ internal static class IpBillingMapper
         ResultingKwh       = r.ResultingKwh,
         PostedAt           = r.PostedAt,
         IsProvisional      = r.IsProvisional,
+        RetroactiveDays    = r.RetroactiveDays,
+        RetroactiveAnchorCompetencia = r.RetroactiveAnchorCompetencia,
+    };
+
+    // ── FaturamentoPostingCorrection (XD01-320) ──────────────────────────────
+
+    public static FaturamentoPostingCorrection ToDomain(FaturamentoPostingCorrectionRecord r) => new()
+    {
+        Id                    = r.Id,
+        RunId                 = r.RunId,
+        DistribuidoraId       = r.DistribuidoraId,
+        PostingId             = r.PostingId,
+        ServiceOrderId        = r.ServiceOrderId,
+        MunicipioId           = r.MunicipioId,
+        Competencia           = r.Competencia,
+        Outcome               = r.Outcome,
+        WasProvisional        = r.WasProvisional,
+        OldKwh                = r.OldKwh,
+        NewKwh                = r.NewKwh,
+        DifferenceKwh         = r.DifferenceKwh,
+        OldRetroactiveDays    = r.OldRetroactiveDays,
+        OldAnchorCompetencia  = r.OldAnchorCompetencia,
+        NewRetroactiveDays    = r.NewRetroactiveDays,
+        NewAnchorCompetencia  = r.NewAnchorCompetencia,
+        StandardWattsPerPoint = r.StandardWattsPerPoint,
+        SupersededByPostingId = r.SupersededByPostingId,
+        RequestedBy           = r.RequestedBy,
+        AppliedAt             = r.AppliedAt,
+    };
+
+    public static FaturamentoPostingCorrectionRecord ToRecord(FaturamentoPostingCorrection c) => new()
+    {
+        Id                    = c.Id,
+        RunId                 = c.RunId,
+        DistribuidoraId       = c.DistribuidoraId,
+        PostingId             = c.PostingId,
+        ServiceOrderId        = c.ServiceOrderId,
+        MunicipioId           = c.MunicipioId,
+        Competencia           = c.Competencia,
+        Outcome               = c.Outcome,
+        WasProvisional        = c.WasProvisional,
+        OldKwh                = c.OldKwh,
+        NewKwh                = c.NewKwh,
+        DifferenceKwh         = c.DifferenceKwh,
+        OldRetroactiveDays    = c.OldRetroactiveDays,
+        OldAnchorCompetencia  = c.OldAnchorCompetencia,
+        NewRetroactiveDays    = c.NewRetroactiveDays,
+        NewAnchorCompetencia  = c.NewAnchorCompetencia,
+        StandardWattsPerPoint = c.StandardWattsPerPoint,
+        SupersededByPostingId = c.SupersededByPostingId,
+        RequestedBy           = c.RequestedBy,
+        AppliedAt             = c.AppliedAt,
     };
 
     // ── LevantamentoHeader ───────────────────────────────────────────────────

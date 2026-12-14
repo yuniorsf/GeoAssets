@@ -42,6 +42,7 @@ public class IpBillingDbContext(DbContextOptions<IpBillingDbContext> options)
     internal DbSet<FiscalizacaoLampDetailRecord>       FiscalizacaoLampDetails       => Set<FiscalizacaoLampDetailRecord>();
     internal DbSet<OficioLampDetailRecord>             OficioLampDetails             => Set<OficioLampDetailRecord>();
     internal DbSet<MunicipioGrantSyncRequestRecord>    MunicipioGrantSyncRequests    => Set<MunicipioGrantSyncRequestRecord>();
+    internal DbSet<FaturamentoPostingCorrectionRecord> FaturamentoPostingCorrections => Set<FaturamentoPostingCorrectionRecord>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

@@ -33,4 +33,19 @@ public sealed class FaturamentoPosting
     /// postings.
     /// </summary>
     public bool IsProvisional { get; set; }
+
+    /// <summary>
+    /// Days of back-billing a Fiscalização/Ofício (<see cref="FaturamentoPostingMode.Accumulate"/>)
+    /// posting was computed with (XD01-320), kept so a later recalculation with a Distribuidora's
+    /// real lamp chart changes only the wattage, never the window. <c>null</c> for any other
+    /// posting, and for an inspection posting made before XD01-320.
+    /// </summary>
+    public int? RetroactiveDays { get; set; }
+
+    /// <summary>
+    /// The competência ("yyyy-MM") of the validated Levantamento the window of
+    /// <see cref="RetroactiveDays"/> was anchored at; <c>null</c> when it had no anchor (no prior
+    /// validated Levantamento, zero days) or the posting stores no window.
+    /// </summary>
+    public string? RetroactiveAnchorCompetencia { get; set; }
 }

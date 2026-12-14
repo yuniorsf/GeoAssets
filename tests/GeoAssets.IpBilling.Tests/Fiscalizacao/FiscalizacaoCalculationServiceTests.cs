@@ -137,7 +137,7 @@ public class FiscalizacaoCalculationServiceTests
         var orderRepo = new FakeServiceOrderRepository();
         var fiscalizacaoRepo = new FakeFiscalizacaoRepository();
         var service = new FiscalizacaoCalculationService(
-            orderRepo, new FakeMunicipioRepository(municipio), fiscalizacaoRepo, new InspectionPostingHarness().CreatePoster(), TimeProvider.System);
+            orderRepo, new FakeMunicipioRepository(municipio), fiscalizacaoRepo, new InspectionPostingHarness().CreatePoster(), new FakeDistribuidoraReader(), TimeProvider.System);
         return (service, orderRepo, fiscalizacaoRepo);
     }
 
@@ -275,7 +275,7 @@ public class FiscalizacaoCalculationServiceTests
         var fiscalizacaoRepo = new FakeFiscalizacaoRepository();
         var posting = new InspectionPostingHarness();
         var service = new FiscalizacaoCalculationService(
-            orderRepo, new FakeMunicipioRepository(municipio), fiscalizacaoRepo, posting.CreatePoster(), new FixedTimeProvider(ValidatedAt));
+            orderRepo, new FakeMunicipioRepository(municipio), fiscalizacaoRepo, posting.CreatePoster(), posting.Distribuidoras, new FixedTimeProvider(ValidatedAt));
         return new Sut(service, orderRepo, fiscalizacaoRepo, posting, municipio);
     }
 
@@ -556,5 +556,88 @@ public class FiscalizacaoCalculationServiceTests
             (FiscalizacaoOperationGroup.UltimoLevantamento, LampTypeCode.LD, 60, 3));
         stored.LampDetails.Should().OnlyContain(l => l.LineId == stored.Id);
         FiscalizacaoKwhEntryMapper.CountWithoutLampDetail(stored, FiscalizacaoOperationGroup.Fiscalizacao).Should().Be(4);
+    }
+
+    // ── XD01-320: lamp detail required from a Distribuidora's competência; window stored ──
+
+    private static Distribuidora RequireLampDetail(Sut sut, string requiredFrom)
+    {
+        var distribuidora = new Distribuidora { OrganizationId = Guid.NewGuid(), Name = "D", LampDetailRequiredFrom = requiredFrom };
+        sut.Posting.Distribuidoras.With(distribuidora);
+        sut.Municipio.DistribuidoraId = distribuidora.Id;
+        return distribuidora;
+    }
+
+    [Fact]
+    public async Task UploadAsync_XD01_320_LamplessRowsFromTheRequiredCompetencia_AreRefused_AndNothingIsStored()
+    {
+        var sut = NewSut();
+        sut.OrderRepo.Seed(NewFiscalizacaoOrder("order-1", "2027-01"));
+        RequireLampDetail(sut, "2027-01");
+
+        var act = () => sut.Service.UploadAsync("order-1", [ExactRow(), LamplessRow()]);
+
+        var ex = (await act.Should().ThrowAsync<InspectionLampDetailRequiredException>()).Which;
+        ex.RequiredFrom.Should().Be("2027-01");
+        ex.Missing.Should().Equal(new InspectionLampDetailMissing(3, "INST-001", "Fiscalizacao"));
+        (await sut.FiscalizacaoRepo.GetLinesAsync("order-1")).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task UploadAsync_XD01_320_BeforeTheRequiredCompetencia_AcceptsLamplessRows()
+    {
+        var sut = NewSut();
+        sut.OrderRepo.Seed(NewFiscalizacaoOrder("order-1", "2027-01"));
+        RequireLampDetail(sut, "2027-02");
+
+        var count = await sut.Service.UploadAsync("order-1", [LamplessRow()]);
+
+        count.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task ValidateAsync_XD01_320_LamplessLinesFromTheRequiredCompetencia_AreRefused_AndNothingIsPosted()
+    {
+        var sut = NewSut();
+        var order = await SeedCalculatedAsync(sut, LamplessRow());
+        RequireLampDetail(sut, "2026-06");
+
+        var act = () => sut.Service.ValidateAsync("order-1");
+
+        var ex = (await act.Should().ThrowAsync<InspectionLampDetailRequiredException>()).Which;
+        ex.Competencia.Should().Be("2027-01");
+        ex.Missing.Should().Equal(new InspectionLampDetailMissing(null, "INST-001", "Fiscalizacao"));
+        order.Status.Should().Be("Calculado");
+        sut.Posting.Faturamentos.Postings.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task ValidateAsync_XD01_320_ExactLinesFromTheRequiredCompetencia_PostAndStoreTheWindow()
+    {
+        var sut = NewSut();
+        await SeedCalculatedAsync(sut, ExactRow());
+        RequireLampDetail(sut, "2027-01");
+        sut.Posting.Levantamentos.WithValidated(MunicipioId, "2026-11");
+
+        var result = await sut.Service.ValidateAsync("order-1");
+
+        result.Status.Should().Be("Validado");
+        var posting = sut.Posting.Faturamentos.Postings.Should().ContainSingle().Which;
+        posting.RetroactiveDays.Should().Be(61);
+        posting.RetroactiveAnchorCompetencia.Should().Be("2026-11");
+    }
+
+    [Fact]
+    public async Task ValidateAsync_XD01_320_AlreadyValidado_IsNotCheckedAgain()
+    {
+        var sut = NewSut();
+        await SeedCalculatedAsync(sut, LamplessRow());
+        await sut.Service.ValidateAsync("order-1");
+        RequireLampDetail(sut, "2027-01");
+
+        var again = await sut.Service.ValidateAsync("order-1");
+
+        again.Status.Should().Be("Validado");
+        sut.Posting.Faturamentos.Postings.Should().ContainSingle().Which.RetroactiveDays.Should().Be(0);
     }
 }
