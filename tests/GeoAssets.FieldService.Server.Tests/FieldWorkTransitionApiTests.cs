@@ -111,6 +111,7 @@ public sealed class FieldWorkTransitionApiTests : IAsyncLifetime, IDisposable
                             new EFServiceOrderRepository(sp.GetRequiredService<ServiceOrderDbContext>(), sp.GetRequiredService<IAssetProvider>(), sp.GetRequiredService<OrderTypeRegistry>()),
                             sp.GetRequiredService<OrderTypeRegistry>()));
                     services.AddSingleton(TimeProvider.System);
+                    services.AddSingleton<IOrderUsCatalogCodes>(new FakeOrderUsCatalogCodes("US-EL-014", "US-EL-020"));
                     services.AddSingleton<PhotoGatingRuleRegistry>();
                     services.AddScoped<GeofenceArrivalTransitionGuard>();
                     services.AddScoped<SafetyChecklistTransitionGuard>();
@@ -347,6 +348,25 @@ public sealed class FieldWorkTransitionApiTests : IAsyncLifetime, IDisposable
 
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
         (await response.Content.ReadAsStringAsync()).Should().Contain(reason);
+        using var scope = _server.Services.CreateScope();
+        var reloaded = await scope.ServiceProvider.GetRequiredService<IServiceOrderRepository>().GetByIdAsync("order-1");
+        reloaded!.Attributes.Should().NotContainKey("boqLines");
+        reloaded.RowVersion.Should().Equal(order.RowVersion);
+    }
+
+    /// <summary>XD01-674: codes not in the order's US catalog are refused, named, and nothing is written.</summary>
+    [Fact]
+    public async Task BoqLines_WithCodesNotInTheOrdersCatalog_Returns400NamingThem_AndWritesNothing()
+    {
+        var order = await SeedOrderAsync(TenantA, "order-1", FieldWorkStatus.InProgress);
+        const string lines = """[{"itemCode":"US-EL-014","quantity":1},{"itemCode":"US-XX-001","quantity":2},{"itemCode":"US-XX-002","quantity":3}]""";
+
+        using var client = CreateClient(TenantA);
+        var response = await client.PostAsJsonAsync(TransitionUri("order-1"),
+            new Request(FieldWorkStatus.InProgress, order.RowVersion, new Dictionary<string, string>(StringComparer.Ordinal) { ["boqLines"] = lines }));
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await response.Content.ReadAsStringAsync()).Should().Contain("US-XX-001, US-XX-002").And.NotContain("US-EL-014");
         using var scope = _server.Services.CreateScope();
         var reloaded = await scope.ServiceProvider.GetRequiredService<IServiceOrderRepository>().GetByIdAsync("order-1");
         reloaded!.Attributes.Should().NotContainKey("boqLines");

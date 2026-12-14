@@ -146,6 +146,46 @@ public sealed class NonOwnerRoleInspectionCommitTests : IAsyncLifetime, IAsyncDi
         (await QueryAsync(owner, """SELECT count(*)::text FROM field_service.field_contractor_us_postings""")).Should().Equal("1");
     }
 
+    // ── XD01-674: the order organization's catalog codes, read by the contractor ──
+
+    [Fact]
+    public async Task TheContractor_ReadsTheCodesOfTheOrdersCatalog_ThoughItsSessionReadsNoneOfThatCatalog()
+    {
+        var (owner, app) = await NewDatabaseAsync(atHead: true);
+        var (orderId, _) = await SeedAsync(owner, app);
+
+        await using var kernel = NewKernel(app, OrgC);
+        await using var fieldService = NewFieldService(kernel, OrgC);
+        var codes = new EFOrderUsCatalogCodes(fieldService);
+        var page = await codes.GetPageAsync(orderId, OrgA, null, Now.UtcDateTime, 1, 50);
+        var narrowed = await codes.GetPageAsync(orderId, OrgA, "US-XX", Now.UtcDateTime, 1, 50);
+        var unknown = await codes.FindUnknownAsync(orderId, OrgA, [ItemCode, "US-NOPE"], Now.UtcDateTime);
+
+        page.TotalCount.Should().Be(1);
+        page.Items.Should().Equal(new UsCatalogItemCode(ItemCode, "Poste de concreto"));
+        narrowed.TotalCount.Should().Be(0);
+        unknown.Should().Equal("US-NOPE");
+        await using var asC = await OpenAsAsync(app, OrgC);
+        (await QueryAsync(asC, """SELECT count(*)::text FROM field_service."UsCatalogItems" """))
+            .Should().Equal(["0"], "the catalog's row-level security admits C's session none of A's rows");
+    }
+
+    [Theory]
+    [InlineData("ord-b", "an order of another organization")]
+    [InlineData("no-such-order", "an order that does not exist")]
+    public async Task TheCodes_OfAnOrderNotOfTheNamedOrganization_AreNone(string order, string because)
+    {
+        var (owner, app) = await NewDatabaseAsync(atHead: true);
+        await SeedAsync(owner, app);
+
+        await using var kernel = NewKernel(app, OrgC);
+        await using var fieldService = NewFieldService(kernel, OrgC);
+        var codes = new EFOrderUsCatalogCodes(fieldService);
+
+        (await codes.GetPageAsync(order, OrgA, null, Now.UtcDateTime, 1, 50)).TotalCount.Should().Be(0, because);
+        (await codes.FindUnknownAsync(order, OrgA, [ItemCode], Now.UtcDateTime)).Should().Equal([ItemCode], because);
+    }
+
     // ── Arrangement ───────────────────────────────────────────────────────────
 
     /// <summary>

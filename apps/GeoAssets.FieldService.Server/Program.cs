@@ -412,6 +412,8 @@ app.MapFieldWorkTransitionApi();
 
 // XD01-652: a field-work order's evidence photos (upload) and the key the device signs them with.
 app.MapFieldWorkPhotoApi();
+// XD01-674: the order organization's US catalog codes its crew records BoQ lines with (no units or rates).
+app.MapFieldWorkCatalogItemCodesApi();
 
 // XD01-641: the distributor dispatches a field-work order to a contractor's technician under the contractor's mirrored
 // grant; the technician then reaches that order through the sync and transition routes above.

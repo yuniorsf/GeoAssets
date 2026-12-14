@@ -5,8 +5,10 @@ using System.Text.Encodings.Web;
 using System.Text.Json;
 using FluentAssertions;
 using GeoAssets.Core.Interfaces;
+using GeoAssets.Core.Models;
 using GeoAssets.FieldService.Contractors;
 using GeoAssets.FieldService.FieldWork;
+using GeoAssets.FieldService.Persistence;
 using GeoAssets.FieldService.Server;
 using GeoAssets.Identity.Authentication;
 using GeoAssets.Identity.Authorization;
@@ -117,6 +119,7 @@ public sealed class FieldWorkContractorDispatchApiTests : IAsyncLifetime, IDispo
         services.AddServiceOrderRules();
         services.AddScoped<IMirroredCrossOrganizationEntitlements, EFMirroredCrossOrganizationEntitlements>();
         services.AddFieldServiceCrossOrganizationAccess();
+        services.AddFieldServicePersistence((options, connection) => options.UseSqlite(connection));
     }
 
     private static void ConfigureApp(IApplicationBuilder app)
@@ -125,6 +128,7 @@ public sealed class FieldWorkContractorDispatchApiTests : IAsyncLifetime, IDispo
         {
             var db = scope.ServiceProvider.GetRequiredService<ServiceOrderDbContext>();
             db.Database.EnsureCreated();
+            FieldServiceSqliteSchema.Create(scope.ServiceProvider.GetRequiredService<FieldServiceDbContext>());
             db.Database.ExecuteSqlRaw("""
                 CREATE TRIGGER ServiceOrders_RowVersion_Update AFTER UPDATE ON ServiceOrders
                 BEGIN
@@ -148,6 +152,7 @@ public sealed class FieldWorkContractorDispatchApiTests : IAsyncLifetime, IDispo
             endpoints.MapFieldServiceSyncApi();
             endpoints.MapFieldWorkTransitionApi();
             endpoints.MapFieldWorkContractorDispatchApi();
+            endpoints.MapFieldWorkCatalogItemCodesApi();
         });
     }
 
@@ -433,5 +438,153 @@ public sealed class FieldWorkContractorDispatchApiTests : IAsyncLifetime, IDispo
 
         response.StatusCode.Should().Be(HttpStatusCode.Forbidden, "XD01-655");
         (await StoredAsync("fw-bimbo")).Status.Should().NotBe(FieldWorkStatus.Dispatched);
+    }
+
+    // ── The order's US catalog codes (XD01-674) ──────────────────────────────
+
+    private sealed record BoqBody(string NewStatus, byte[] RowVersion, Dictionary<string, string> Attributes);
+
+    private static readonly JsonSerializerOptions WebJson = new(JsonSerializerDefaults.Web);
+
+    private static Uri CatalogCodesUri(string id, string query = "") =>
+        new($"/api/field-service/orders/{id}/us-catalog-items{query}", UriKind.Relative);
+
+    /// <summary>
+    /// COELBA's catalog: US-EL-014 in two versions (the current one's description wins), US-EL-020, and US-FUTURO not yet in
+    /// effect; BIMBO's own catalog holds US-BIMBO-1.
+    /// </summary>
+    private async Task SeedCatalogAsync()
+    {
+        var now = TimeProvider.System.GetUtcNow().UtcDateTime;
+        using var scope = _server.Services.CreateScope();
+        var catalog = scope.ServiceProvider.GetRequiredService<IUsCatalogRepository>();
+        await catalog.AddAsync(CatalogItem(Coelba, "US-EL-014", "Troca de poste (antiga)", now.AddYears(-2), now.AddYears(-1)));
+        await catalog.AddAsync(CatalogItem(Coelba, "US-EL-014", "Troca de poste", now.AddYears(-1), null));
+        await catalog.AddAsync(CatalogItem(Coelba, "US-EL-020", "Lançamento de cabo", now.AddYears(-1), null));
+        await catalog.AddAsync(CatalogItem(Coelba, "US-FUTURO", "Ainda não vigente", now.AddDays(30), null));
+        await catalog.AddAsync(CatalogItem(Bimbo, "US-BIMBO-1", "Catálogo da contratada", now.AddYears(-1), null));
+        await catalog.SaveChangesAsync();
+    }
+
+    private static UsCatalogItem CatalogItem(Guid organization, string code, string description, DateTime from, DateTime? to) => new()
+    {
+        OrganizationId = organization,
+        ItemCode = code,
+        Description = description,
+        Unit = "un",
+        BaseUsFactor = 2.5m,
+        RegionalMultiplier = 1.2m,
+        MonetaryConversionRate = 85m,
+        EffectiveFrom = from,
+        EffectiveTo = to,
+    };
+
+    /// <summary>The dispatched order, as its technician would have it once on site and working (the arrival's geofence is not this suite's).</summary>
+    private async Task MoveToInProgressAsync(string id)
+    {
+        using var scope = _server.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<ServiceOrderDbContext>();
+        await db.Database.ExecuteSqlAsync($"UPDATE ServiceOrders SET Status = {FieldWorkStatus.InProgress} WHERE Id = {id}");
+    }
+
+    private async Task<HttpResponseMessage> RecordBoqAsync(Guid organization, string oid, string id, string lines)
+    {
+        using var client = Client(organization, oid);
+        return await client.PostAsJsonAsync(TransitionUri(id), new BoqBody(
+            FieldWorkStatus.InProgress, (await StoredAsync(id)).RowVersion,
+            new Dictionary<string, string>(StringComparer.Ordinal) { [ServiceOrderBoqAttributes.BoqLinesKey] = lines }));
+    }
+
+    [Fact]
+    public async Task TheContractorsTechnician_ReadsTheOrdersCatalogCodesInEffect_WithoutUnitsOrRates()
+    {
+        await GrantBothContractorsAsync();
+        await SeedCatalogAsync();
+        (await DispatchAsync("fw-bimbo", Bimbo, BimboTechnician)).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        using var client = Client(Bimbo, BimboTechnician);
+        var response = await client.GetAsync(CatalogCodesUri("fw-bimbo"));
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var body = await response.Content.ReadAsStringAsync();
+        var page = JsonSerializer.Deserialize<PagedResult<UsCatalogItemCode>>(body, WebJson)!;
+        page.TotalCount.Should().Be(2);
+        page.Items.Should().Equal(new UsCatalogItemCode("US-EL-014", "Troca de poste"), new UsCatalogItemCode("US-EL-020", "Lançamento de cabo"));
+        body.Should().NotContainAny("unit", "Factor", "Multiplier", "Rate", "effective");
+    }
+
+    [Fact]
+    public async Task TheCatalogCodes_ArePagedByCode_AndNarrowedByAPrefix()
+    {
+        await SeedCatalogAsync();
+        using var client = Client(Coelba, Dispatcher);
+
+        var second = await client.GetFromJsonAsync<PagedResult<UsCatalogItemCode>>(CatalogCodesUri("fw-undispatched", "?page=2&pageSize=1"));
+        var narrowed = await client.GetFromJsonAsync<PagedResult<UsCatalogItemCode>>(CatalogCodesUri("fw-undispatched", "?itemCode=US-EL-01"));
+
+        second!.TotalCount.Should().Be(2);
+        second.Items.Select(c => c.ItemCode).Should().Equal("US-EL-020");
+        narrowed!.TotalCount.Should().Be(1);
+        narrowed.Items.Select(c => c.ItemCode).Should().Equal("US-EL-014");
+    }
+
+    [Theory]
+    [InlineData("?page=0")]
+    [InlineData("?pageSize=0")]
+    [InlineData("?pageSize=101")]
+    public async Task TheCatalogCodes_OutsideThePageBounds_AreABadRequest(string query)
+    {
+        using var client = Client(Coelba, Dispatcher);
+
+        (await client.GetAsync(CatalogCodesUri("fw-undispatched", query))).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
+    [Theory]
+    [InlineData("fw-undispatched")]
+    [InlineData("fw-topo")]
+    [InlineData("no-such-order")]
+    public async Task TheCatalogCodes_OfAnOrderTheCallerCannotWork_AreNotFound(string orderId)
+    {
+        await GrantBothContractorsAsync();
+        await SeedCatalogAsync();
+        (await DispatchAsync("fw-topo", Topo, TopoTechnician)).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await DispatchAsync("fw-bimbo", Bimbo, BimboTechnician)).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        using var client = Client(Bimbo, BimboTechnician);
+
+        (await client.GetAsync(CatalogCodesUri(orderId))).StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    [Theory]
+    [InlineData("US-BIMBO-1", "the contractor's own catalog is not the order's")]
+    [InlineData("US-FUTURO", "a code not yet in effect")]
+    [InlineData("US-NOPE", "a code in no catalog")]
+    public async Task TheContractorsTechnician_RecordingACodeNotInTheOrdersCatalog_IsRefusedNamingIt(string code, string because)
+    {
+        await GrantBothContractorsAsync();
+        await SeedCatalogAsync();
+        (await DispatchAsync("fw-bimbo", Bimbo, BimboTechnician)).StatusCode.Should().Be(HttpStatusCode.OK);
+        await MoveToInProgressAsync("fw-bimbo");
+
+        var response = await RecordBoqAsync(Bimbo, BimboTechnician, "fw-bimbo", $$"""[{"itemCode":"US-EL-014","quantity":1},{"itemCode":"{{code}}","quantity":1}]""");
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest, because);
+        (await response.Content.ReadAsStringAsync()).Should().Contain(code).And.NotContain("US-EL-014");
+        (await StoredAsync("fw-bimbo")).Attributes.Should().NotContainKey(ServiceOrderBoqAttributes.BoqLinesKey);
+    }
+
+    [Fact]
+    public async Task TheContractorsTechnician_RecordsBoqLines_WithTheOrdersCatalogCodes()
+    {
+        await GrantBothContractorsAsync();
+        await SeedCatalogAsync();
+        (await DispatchAsync("fw-bimbo", Bimbo, BimboTechnician)).StatusCode.Should().Be(HttpStatusCode.OK);
+        await MoveToInProgressAsync("fw-bimbo");
+        const string lines = """[{"itemCode":"US-EL-014","quantity":1},{"itemCode":"US-EL-020","quantity":2.5}]""";
+
+        var response = await RecordBoqAsync(Bimbo, BimboTechnician, "fw-bimbo", lines);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await StoredAsync("fw-bimbo")).Attributes.Should().Contain(ServiceOrderBoqAttributes.BoqLinesKey, lines);
     }
 }

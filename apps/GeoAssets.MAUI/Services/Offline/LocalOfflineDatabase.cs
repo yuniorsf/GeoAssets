@@ -61,6 +61,7 @@ internal static class LocalOfflineDatabase
             await connection.CreateTableAsync<LocalSyncCursorRow>().ConfigureAwait(false);
             await connection.CreateTableAsync<LocalMediaStagingRow>().ConfigureAwait(false);
             await connection.CreateTableAsync<LocalEvidenceKeyRow>().ConfigureAwait(false);
+            await connection.CreateTableAsync<LocalFieldWorkItemCodeRow>().ConfigureAwait(false);
             await connection.CreateTableAsync<LocalVectorTileRow>().ConfigureAwait(false);
             await connection.CreateTableAsync<LocalCtoPortCacheRow>().ConfigureAwait(false);
 
