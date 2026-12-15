@@ -120,7 +120,8 @@ const XYZ_PREFIX       = 'geoassets-xyz-';
 const DEFAULT_COLOR = '#3388ff';
 const HIT_TOLERANCE_PX = 4;
 const SNAP_DISTANCE_PX = 15;     // Geoman's snapDistance in Leaflet mode
-const FEATURE_FOCUS_ZOOM = 16;   // panToFeature's maxZoom, Leaflet scale
+const FRAMING_PAN_MS = 250;      // panToFeature's pan, keeping the zoom (XD01-688)
+const FRAMING_ZOOM_MS = 400;     // panToFeature's move that changes the zoom
 const TOKEN_REFRESH_MARGIN_MS = 60 * 1000;
 const TOKEN_UNAVAILABLE_HOLD_MS = 30 * 1000;
 const MAX_STYLE_ZOOM = 24;
@@ -3407,6 +3408,7 @@ async function initializeMap(divId, lat, lon, zoom, _renderMode, options) {
             wmsAccess: new Map(),       // layerId → the token scope of addWmsLayer's layer (createWmsAccess)
             pendingEdit: null,          // { id, until }: a tile-only feature double-clicked, edited once its overlay arrives
             pendingPan: null,           // { id, until }: panToFeature of a feature neither drawn nor rendered yet
+            framingRequest: 0,          // bumped by panToFeature; only the latest request moves the map (XD01-688)
             tokenUse: new Map(),        // tile URL → the token answer transformRequest sent it with
             featureLayers: [],
             features: new Map(),        // featureId → source feature (toSourceFeature)
@@ -4077,9 +4079,48 @@ function panToFeature(divId, featureId) {
         state.pendingPan = { id, until: Date.now() + PENDING_OVERLAY_MS };
         return;
     }
-    const maxZoom = toMapLibreZoom(FEATURE_FOCUS_ZOOM);
-    if (bounds[0] === bounds[2] && bounds[1] === bounds[3]) state.map.easeTo({ center: [bounds[0], bounds[1]], zoom: maxZoom });
-    else state.map.fitBounds([[bounds[0], bounds[1]], [bounds[2], bounds[3]]], { padding: 20, maxZoom });
+    // Framed against the visible map area by geoassets.js's shared planner, in Leaflet's zoom scale (XD01-688).
+    const framing = globalThis.GeoAssets?.featureFraming;
+    if (!framing) return;
+    const request = ++state.framingRequest;
+    onNextFrame(() => {
+        if (_maps[divId] !== state || state.framingRequest !== request) return;
+        const map = state.map;
+        const container = map.getContainer();
+        const centre = map.getCenter();
+        const plan = framing.plan({
+            bbox: bounds,
+            center: [centre.lng, centre.lat],
+            zoom: fromMapLibreZoom(map.getZoom()),
+            size: { width: container.clientWidth, height: container.clientHeight },
+            padding: framing.measurePadding(container, framing.OBSTRUCTIONS),
+            minZoom: fromMapLibreZoom(map.getMinZoom()),
+            zoomSnap: 0
+        });
+        // A feature already in view still ends the previous selection's move where it is.
+        if (plan.action === 'none') {
+            if (map.isEasing()) map.stop();
+            return;
+        }
+        map.stop();
+        map.easeTo({
+            center: plan.center,
+            zoom: toMapLibreZoom(plan.zoom),
+            duration: prefersReducedMotion() ? 0 : (plan.action === 'pan' ? FRAMING_PAN_MS : FRAMING_ZOOM_MS)
+        });
+    });
+}
+
+function onNextFrame(fn) {
+    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => fn());
+    else fn();
+}
+
+function prefersReducedMotion() {
+    try {
+        return typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+            && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    } catch { return false; }
 }
 
 // ─── Public API: feature states & highlight ──────────────────────────────────────────────────────────────────────────

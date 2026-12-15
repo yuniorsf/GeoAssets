@@ -574,7 +574,9 @@ window.GeoAssets = (function () {
             viewportPass:   null,       // { generation, seen: Set<featureId> } while a viewport pass is open (XD01-429)
             featureSignatures: new Map(), // featureId → signature of the data + style a batch last drew it with (XD01-429)
             iconOrigins:    _iconOriginsOf(options), // where a marker icon may come from (XD01-509)
-            iconUrls:       new Set()   // the distinct icons drawn on this map, at most _MAX_ICONS (XD01-509)
+            iconUrls:       new Set(),  // the distinct icons drawn on this map, at most _MAX_ICONS (XD01-509)
+            framingRequest: 0,          // bumped by panToFeature; only the latest request moves the map (XD01-688)
+            framingMoveUntil: 0         // when panToFeature's last animated move ends (Date.now() scale)
         };
 
         // A zoom range is re-evaluated whenever the zoom settles. Registered here, not in
@@ -1989,25 +1991,221 @@ window.GeoAssets = (function () {
         }
     }
 
-    function panToFeature(divId, featureId) {
-        const state = _maps[divId];
-        if (!state) return;
-        const layer = state.featureLayers.get(featureId);
-        if (!layer) return;
-        if (layer.getBounds) {
-            const bounds = layer.getBounds();
-            if (bounds.isValid()) {
-                state.map.fitBounds(bounds, { maxZoom: 16, padding: [20, 20] });
-                return;
+    // ─── Feature framing (XD01-688) ──────────────────────────────────────────
+    // Where a selected feature takes the map, judged against the visible map area (the map minus what is open over it:
+    // the properties panel, the tool bar and its notices). Comfortably visible → no move; hidden at a fitting size → pan;
+    // too small, too large or tiny → re-zoom so its larger side fills 50 % of the visible area. `plan` is pure (no DOM,
+    // no Leaflet) and shared with geoassets.maplibre.js; zooms in Leaflet's scale, world = 256·2^zoom px (Web Mercator).
+
+    const _FRAMING = Object.freeze({
+        MIN_RATIO: 0.10, MAX_RATIO: 0.80, TARGET_RATIO: 0.50, POINT_ZOOM: 17, MAX_ZOOM: 18,
+        EDGE_MARGIN: 0.10, MIN_VISIBLE_PX: 120, TINY_PX: 4
+    });
+    const _FRAMING_OBSTRUCTIONS = Object.freeze(['.properties-panel', '.map-tool-bar', '.selection-notice', '.map-write-rejected']);
+    const _MERCATOR_MAX_LAT = 85.0511287798066;
+    const _FRAMING_SIDES = ['top', 'right', 'bottom', 'left'];
+
+    function _isFiniteNumber(value) { return typeof value === 'number' && Number.isFinite(value); }
+
+    function _mercatorPx(lon, lat, world) {
+        const sin = Math.sin(Math.max(-_MERCATOR_MAX_LAT, Math.min(_MERCATOR_MAX_LAT, lat)) * Math.PI / 180);
+        return [(lon + 180) / 360 * world, (0.5 - Math.log((1 + sin) / (1 - sin)) / (4 * Math.PI)) * world];
+    }
+
+    function _mercatorLonLat(x, y, world) {
+        return [x / world * 360 - 180, Math.atan(Math.sinh(Math.PI * (1 - 2 * y / world))) * 180 / Math.PI];
+    }
+
+    function _framingPaddingOf(padding) {
+        const out = {};
+        for (const side of _FRAMING_SIDES) {
+            const value = padding ? padding[side] : 0;
+            out[side] = _isFiniteNumber(value) && value > 0 ? value : 0;
+        }
+        return out;
+    }
+
+    function _planFraming(input) {
+        const { bbox, center, zoom, size, padding, minZoom, zoomSnap } = input || {};
+        const unchanged = { action: 'none', center, zoom };
+        if (!Array.isArray(bbox) || bbox.length < 4 || !bbox.slice(0, 4).every(_isFiniteNumber)) return unchanged;
+        if (!Array.isArray(center) || !_isFiniteNumber(center[0]) || !_isFiniteNumber(center[1]) || !_isFiniteNumber(zoom)) return unchanged;
+        const width = size ? size.width : NaN;
+        const height = size ? size.height : NaN;
+        if (!_isFiniteNumber(width) || !_isFiniteNumber(height) || width <= 0 || height <= 0) return unchanged;
+
+        let pad = _framingPaddingOf(padding);
+        if (width - pad.left - pad.right < _FRAMING.MIN_VISIBLE_PX || height - pad.top - pad.bottom < _FRAMING.MIN_VISIBLE_PX)
+            pad = _framingPaddingOf(null);
+        const visibleW = width - pad.left - pad.right;
+        const visibleH = height - pad.top - pad.bottom;
+
+        const lowest = _isFiniteNumber(minZoom) ? minZoom : 0;
+        const clampZoom = z => Math.max(lowest, Math.min(_FRAMING.MAX_ZOOM, z));
+
+        const world = 256 * Math.pow(2, zoom);
+        const [x1, y1] = _mercatorPx(bbox[0], bbox[3], world);
+        const [x2, y2] = _mercatorPx(bbox[2], bbox[1], world);
+        const minX = Math.min(x1, x2), maxX = Math.max(x1, x2), minY = Math.min(y1, y2), maxY = Math.max(y1, y2);
+        const w = maxX - minX, h = maxY - minY;
+        const fx = (minX + maxX) / 2, fy = (minY + maxY) / 2;
+        const [cx, cy] = _mercatorPx(center[0], center[1], world);
+        const view = {
+            left: cx - width / 2 + pad.left, right: cx + width / 2 - pad.right,
+            top: cy - height / 2 + pad.top, bottom: cy + height / 2 - pad.bottom
+        };
+        // The map centre that puts the feature's centre in the middle of the visible area at zoom z.
+        const centreAt = z => {
+            const scale = Math.pow(2, z - zoom);
+            return _mercatorLonLat(fx * scale - (pad.left - pad.right) / 2, fy * scale - (pad.top - pad.bottom) / 2, world * scale);
+        };
+
+        const toCap = Math.pow(2, _FRAMING.MAX_ZOOM - zoom);
+        if ((w === 0 && h === 0) || (w * toCap < _FRAMING.TINY_PX && h * toCap < _FRAMING.TINY_PX)) {
+            if (zoom < _FRAMING.POINT_ZOOM) {
+                const z = clampZoom(_FRAMING.POINT_ZOOM);
+                return { action: 'zoom', center: centreAt(z), zoom: z };
+            }
+            const mx = _FRAMING.EDGE_MARGIN * visibleW, my = _FRAMING.EDGE_MARGIN * visibleH;
+            const comfortable = fx >= view.left + mx && fx <= view.right - mx && fy >= view.top + my && fy <= view.bottom - my;
+            return comfortable ? unchanged : { action: 'pan', center: centreAt(zoom), zoom };
+        }
+
+        const ratio = Math.max(w / visibleW, h / visibleH);
+        const inside = minX >= view.left && maxX <= view.right && minY >= view.top && maxY <= view.bottom;
+        if (ratio >= _FRAMING.MIN_RATIO && ratio <= _FRAMING.MAX_RATIO) {
+            return inside ? unchanged : { action: 'pan', center: centreAt(zoom), zoom };
+        }
+        let z = zoom + Math.log2(_FRAMING.TARGET_RATIO / ratio);
+        if (_isFiniteNumber(zoomSnap) && zoomSnap > 0) z = Math.floor(z / zoomSnap + 1e-9) * zoomSnap;
+        z = clampZoom(z);
+        // Already at the limit the re-zoom would reach: move only when needed — pan if it isn't fully in view.
+        if (z === zoom) return inside ? unchanged : { action: 'pan', center: centreAt(zoom), zoom };
+        return { action: 'zoom', center: centreAt(z), zoom: z };
+    }
+
+    function _rectOf(r) {
+        if (!r) return null;
+        const left = _isFiniteNumber(r.left) ? r.left : r.x;
+        const top = _isFiniteNumber(r.top) ? r.top : r.y;
+        const right = _isFiniteNumber(r.right) ? r.right : left + r.width;
+        const bottom = _isFiniteNumber(r.bottom) ? r.bottom : top + r.height;
+        return [left, top, right, bottom].every(_isFiniteNumber) ? { left, top, right, bottom } : null;
+    }
+
+    function _queryRootOf(container) {
+        const owner = container.ownerDocument;
+        if (owner && typeof owner.querySelectorAll === 'function') return owner;
+        if (typeof document !== 'undefined' && document && typeof document.querySelectorAll === 'function') return document;
+        return null;
+    }
+
+    /**
+     * Per-side padding of what is open over `container`: each displayed element matching `selectors` that overlaps it
+     * takes the side whose padding hides the least of the map (area), the largest per side winning.
+     */
+    function _measureFramingPadding(container, selectors) {
+        const padding = { top: 0, right: 0, bottom: 0, left: 0 };
+        if (!container || typeof container.getBoundingClientRect !== 'function') return padding;
+        const c = _rectOf(container.getBoundingClientRect());
+        if (!c || c.right <= c.left || c.bottom <= c.top) return padding;
+        const root = _queryRootOf(container);
+        if (!root) return padding;
+        const cw = c.right - c.left, ch = c.bottom - c.top;
+        for (const selector of selectors || []) {
+            let matches;
+            try { matches = root.querySelectorAll(selector); } catch (_) { continue; }
+            for (const element of Array.from(matches || [])) {
+                if (!element || element === container || typeof element.getBoundingClientRect !== 'function') continue;
+                const r = _rectOf(element.getBoundingClientRect());
+                if (!r || r.right <= r.left || r.bottom <= r.top) continue;
+                const il = Math.max(c.left, r.left), ir = Math.min(c.right, r.right);
+                const it = Math.max(c.top, r.top), ib = Math.min(c.bottom, r.bottom);
+                if (ir <= il || ib <= it) continue;
+                const candidates = { top: ib - c.top, right: c.right - il, bottom: c.bottom - it, left: ir - c.left };
+                let side = null, least = Infinity;
+                for (const s of _FRAMING_SIDES) {
+                    const area = candidates[s] * (s === 'top' || s === 'bottom' ? cw : ch);
+                    if (area < least) { least = area; side = s; }
+                }
+                padding[side] = Math.max(padding[side], candidates[side]);
             }
         }
-        // Try to get center from the geoJSON layer children
+        return padding;
+    }
+
+    const featureFraming = Object.freeze({
+        plan: _planFraming,
+        measurePadding: _measureFramingPadding,
+        OBSTRUCTIONS: _FRAMING_OBSTRUCTIONS,
+        constants: _FRAMING
+    });
+
+    function _prefersReducedMotion() {
+        const query = '(prefers-reduced-motion: reduce)';
+        try {
+            if (typeof window !== 'undefined' && window && typeof window.matchMedia === 'function') return !!window.matchMedia(query).matches;
+            return typeof matchMedia === 'function' && !!matchMedia(query).matches;
+        } catch (_) { return false; }
+    }
+
+    function _onNextFrame(fn) {
+        if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => fn());
+        else fn();
+    }
+
+    function _featureBboxOf(layer) {
+        if (layer.getBounds) {
+            const bounds = layer.getBounds();
+            if (bounds && bounds.isValid()) return [bounds.getWest(), bounds.getSouth(), bounds.getEast(), bounds.getNorth()];
+        }
         const layers = [];
         layer.eachLayer && layer.eachLayer(l => layers.push(l));
         const first = layers[0];
         if (first && first.getLatLng) {
-            state.map.setView(first.getLatLng(), 16);
+            const p = first.getLatLng();
+            return [p.lng, p.lat, p.lng, p.lat];
         }
+        return null;
+    }
+
+    function panToFeature(divId, featureId) {
+        const state = _maps[divId];
+        if (!state) return;
+        const layer = state.featureLayers.get(featureId);
+        const bbox = layer ? _featureBboxOf(layer) : null;
+        if (!bbox) return;
+        const request = ++state.framingRequest;
+        const frame = () => {
+            if (_maps[divId] !== state || state.framingRequest !== request) return;
+            const map = state.map;
+            // Leaflet ignores a setView while its CSS zoom animation runs: plan from where that one lands.
+            if (map._animatingZoom) { map.once('zoomend', frame); return; }
+            const centre = map.getCenter();
+            const size = map.getSize();
+            const plan = _planFraming({
+                bbox,
+                center: [centre.lng, centre.lat],
+                zoom: map.getZoom(),
+                size: { width: size.x, height: size.y },
+                padding: _measureFramingPadding(map.getContainer(), _FRAMING_OBSTRUCTIONS),
+                minZoom: map.getMinZoom(),
+                zoomSnap: map.options.zoomSnap ?? 1
+            });
+            // A feature already in view still ends the previous selection's move where it is.
+            if (plan.action === 'none') {
+                if (Date.now() < state.framingMoveUntil) map.stop();
+                return;
+            }
+            const animate = !_prefersReducedMotion();
+            const target = L.latLng(plan.center[1], plan.center[0]);
+            map.stop();
+            state.framingMoveUntil = animate ? Date.now() + (plan.action === 'pan' ? 250 : 400) : 0;
+            if (plan.action === 'pan') map.panTo(target, { animate, duration: 0.25 });
+            // Animated, Leaflet's own short zoom animation runs only where it can (target in view, ≤ 4 levels), else it jumps.
+            else map.setView(target, plan.zoom, animate ? { pan: { animate: true, duration: 0.4 } } : { animate: false });
+        };
+        _onNextFrame(frame);
     }
 
     // ─── Selection fence outline (XD01-311) ──────────────────────────────────
@@ -2502,6 +2700,7 @@ window.GeoAssets = (function () {
         saveBinaryFilePicker,
         downloadBinaryFile,
         copyText,
-        mapToolShortcuts
+        mapToolShortcuts,
+        featureFraming
     };
 })();

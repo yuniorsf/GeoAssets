@@ -29,6 +29,9 @@ public partial class MapWorkspace
 
     private bool _wasHidden;
 
+    // The feature a selection frames once the render showing its properties panel is on the page (XD01-688).
+    private string? _pendingFrameFeatureId;
+
     // ─── Confirmed writes the server refused (XD01-495) ────────────────────
 
     private IConfirmedFeatureWriter? _watchedWriter;
@@ -108,6 +111,12 @@ public partial class MapWorkspace
         var justShown = _wasHidden && !Hidden;
         _wasHidden = Hidden;
         if (justShown) await MapInterop.InvalidateSizeAsync(_mapDivId);
+
+        if (_pendingFrameFeatureId is { } featureId && _mapContainer is not null)
+        {
+            _pendingFrameFeatureId = null;
+            await _mapContainer.PanToFeatureAsync(featureId);
+        }
     }
 
     // ─── View ─────────────────────────────────────────────────────────────
@@ -134,17 +143,17 @@ public partial class MapWorkspace
     // service mutated elsewhere doesn't otherwise trigger this component's re-render. Also
     // preserves today's exact pan-on-select-but-not-on-draw behavior via IsNew: a freshly
     // drawn feature (IsNew true) is already visible where it was just drawn, so panning to it
-    // would be pointless motion; a list/map-click selection (IsNew false) pans to bring an
-    // already-existing feature into view.
-    private void OnSelectionChanged() => _ = InvokeAsync(async () =>
+    // would be pointless motion; a list/map-click selection (IsNew false) frames an
+    // already-existing feature in the visible map area. The framing runs from OnAfterRenderAsync,
+    // once the properties panel it measures is on the page (XD01-688).
+    private void OnSelectionChanged() => _ = InvokeAsync(() =>
     {
         // Selecting a different feature (map click, AssetList row, etc.) while the candidate
         // picker is open is an implicit abandon — same silent no-op as declining/dismissing.
         if (_pickerVisible) ClosePicker();
 
+        _pendingFrameFeatureId = Selection.Selected is { } feature && !Selection.IsNew ? feature.Id : null;
         StateHasChanged();
-        if (Selection.Selected is { } feature && !Selection.IsNew)
-            await (_mapContainer?.PanToFeatureAsync(feature.Id) ?? Task.CompletedTask);
     });
 
     // ─── Draw events ──────────────────────────────────────────────────────
