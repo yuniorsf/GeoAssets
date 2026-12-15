@@ -6,7 +6,7 @@ namespace GeoAssets.Shared.Components.Shared;
 /// value when it is not a GUID (it is then the label, and no badge repeats it), else nothing — the fallback text and the
 /// id's badge stand in.
 /// </summary>
-internal static class EntityIdentityText
+public static class EntityIdentityText
 {
     /// <summary>The label: <paramref name="name"/>, else <paramref name="raw"/> when it is not a GUID, else null.</summary>
     public static string? Label(string? name, string? raw) =>

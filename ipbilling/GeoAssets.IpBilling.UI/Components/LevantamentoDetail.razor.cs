@@ -60,7 +60,7 @@ public partial class LevantamentoDetail
         }
         catch (Exception ex)
         {
-            _error = ex.Message;
+            _error = IpBillingErrorText.ForException(ex, L);
         }
         finally
         {
@@ -83,7 +83,7 @@ public partial class LevantamentoDetail
         }
         catch (Exception ex)
         {
-            _error = ex.Message;
+            _error = IpBillingErrorText.ForException(ex, L);
         }
         finally
         {

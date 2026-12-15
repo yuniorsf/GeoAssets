@@ -35,7 +35,7 @@
                     <tr>
                         <td>@error.RowNumber</td>
                         <td>@error.Column</td>
-                        <td>@error.Message</td>
+                        <td>@IpBillingErrorText.Sanitize(error.Message)</td>
                     </tr>
                 }
             </tbody>

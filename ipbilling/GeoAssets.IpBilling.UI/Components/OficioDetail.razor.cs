@@ -32,6 +32,10 @@ public partial class OficioDetail
     private string? _error;
     private string? _loadedForOrderId;
 
+    /// <summary>The header's número (XD01-686), as the order's latest Calculate answered it; null until then — the
+    /// order itself doesn't carry it, the Ofício header does.</summary>
+    private string? _numeroPrefeitura;
+
     protected override Task OnParametersSetAsync()
     {
         if (string.Equals(_loadedForOrderId, Order.Id, StringComparison.Ordinal)) return Task.CompletedTask;
@@ -41,6 +45,7 @@ public partial class OficioDetail
         _lines = [];
         _swaps = [];
         _posting = null;
+        _numeroPrefeitura = null;
         _error = null;
 
         return string.Equals(Order.Status, IpBillingWorkflowGraph.Validado, StringComparison.Ordinal)
@@ -65,7 +70,7 @@ public partial class OficioDetail
         }
         catch (Exception ex)
         {
-            _error = ex.Message;
+            _error = IpBillingErrorText.ForException(ex, L);
         }
     }
 
@@ -91,11 +96,12 @@ public partial class OficioDetail
             _totalRetroativo = result.TotalRetroativo;
             _lines = [.. result.Lines];
             _swaps = [.. result.Swaps];
+            _numeroPrefeitura = string.IsNullOrWhiteSpace(result.NumeroPrefeitura) ? null : IpBillingErrorText.Sanitize(result.NumeroPrefeitura.Trim());
             await OnChanged.InvokeAsync();
         }
         catch (Exception ex)
         {
-            _error = ex.Message;
+            _error = IpBillingErrorText.ForException(ex, L);
         }
         finally
         {
@@ -120,7 +126,7 @@ public partial class OficioDetail
         }
         catch (Exception ex)
         {
-            _error = ex.Message;
+            _error = IpBillingErrorText.ForException(ex, L);
         }
         finally
         {

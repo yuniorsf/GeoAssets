@@ -78,7 +78,7 @@ public partial class Fiscalizacoes
         }
         catch (Exception ex)
         {
-            _createError = L.GetString("admin.ipBilling.fiscalizacoes.createError", ex.Message);
+            _createError = L.GetString("admin.ipBilling.fiscalizacoes.createError", IpBillingErrorText.ForException(ex, L));
         }
     }
 

@@ -44,7 +44,7 @@ public partial class DistribuidoraList
         {
             _distribuidoras = [];
             _totalCount = 0;
-            _error = L.GetString("admin.ipBilling.distribuidoras.loadError", ex.Message);
+            _error = L.GetString("admin.ipBilling.distribuidoras.loadError", IpBillingErrorText.ForException(ex, L));
         }
         finally
         {

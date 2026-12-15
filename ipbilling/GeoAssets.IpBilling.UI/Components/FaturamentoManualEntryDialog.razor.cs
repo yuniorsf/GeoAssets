@@ -58,7 +58,7 @@ public partial class FaturamentoManualEntryDialog
         }
         catch (Exception ex)
         {
-            _error = L.GetString("admin.ipBilling.faturamento.manualEntryError", ex.Message);
+            _error = L.GetString("admin.ipBilling.faturamento.manualEntryError", IpBillingErrorText.ForException(ex, L));
         }
         finally
         {

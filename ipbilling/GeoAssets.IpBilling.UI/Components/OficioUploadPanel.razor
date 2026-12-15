@@ -26,7 +26,14 @@
 
     @if (_duplicateConflict is { } conflict)
     {
-        <p class="attribute-errors">@conflict.Message</p>
+        <p class="attribute-errors oficio-duplicate-numero" role="alert">
+            @L.GetString(DuplicateNumeroKey, ConflictMunicipio(conflict), IpBillingErrorText.Sanitize(conflict.NumeroPrefeitura), ConflictOrderTitle(conflict))
+            <CopyableIdBadge Value="@conflict.ExistingServiceOrderId" />
+        </p>
+        @if (!string.IsNullOrEmpty(_genericError))
+        {
+            <p class="attribute-errors oficio-supersede-error">@_genericError</p>
+        }
         <div class="form-actions">
             <button class="btn btn-secondary" type="button" disabled="@_uploading" @onclick="HandleSupersedeAsync">
                 @L["admin.ipBilling.oficios.supersedeAndRetry"]
@@ -49,7 +56,7 @@
                     <tr>
                         <td>@error.RowNumber</td>
                         <td>@error.Column</td>
-                        <td>@error.Message</td>
+                        <td>@IpBillingErrorText.Sanitize(error.Message)</td>
                     </tr>
                 }
             </tbody>
