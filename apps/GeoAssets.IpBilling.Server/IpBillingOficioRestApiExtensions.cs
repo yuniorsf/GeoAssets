@@ -46,6 +46,7 @@ internal static class IpBillingOficioRestApiExtensions
         MapCalculate(group);
         MapValidate(group);
         MapSupersede(group);
+        MapHeader(group);
     }
 
     private static void MapUpload(RouteGroupBuilder group)
@@ -195,6 +196,25 @@ internal static class IpBillingOficioRestApiExtensions
             {
                 return Results.BadRequest(new { message = ex.Message });
             }
+        });
+    }
+
+    /// <summary>
+    /// <c>GET .../{orderId}/header</c> (XD01-689): the stored header — chiefly the número — for the detail screen to show
+    /// on open, without a calculation. 404 when the order isn't visible to the caller, isn't an Ofício or has no header
+    /// yet. Like the sibling routes, it names no permission: the host's fallback policy (an authenticated caller) applies.
+    /// </summary>
+    private static void MapHeader(RouteGroupBuilder group)
+    {
+        group.MapGet("/oficio/{orderId}/header", async (
+            string orderId,
+            [FromServices] IOficioCalculationService calcService,
+            CancellationToken ct) =>
+        {
+            var header = await calcService.GetHeaderAsync(orderId, ct).ConfigureAwait(false);
+            return header is null
+                ? Results.NotFound(new { message = $"No Ofício header for order '{orderId}'." })
+                : Results.Ok(header);
         });
     }
 }

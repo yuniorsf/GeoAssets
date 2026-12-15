@@ -334,6 +334,20 @@ public sealed class OficioCalculationService(
             totalAgregado, totalRetroativo, lines, swaps);
     }
 
+    public async Task<OficioHeaderView?> GetHeaderAsync(string serviceOrderId, CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(serviceOrderId);
+
+        var order = await orderRepository.GetByIdAsync(serviceOrderId, ct).ConfigureAwait(false);
+        if (order is null || !string.Equals(order.OrderTypeId, IpBillingOrderTypes.OficioId, StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        var header = await oficioRepository.GetHeaderAsync(serviceOrderId, ct).ConfigureAwait(false);
+        return header is null ? null : OficioHeaderView.From(header);
+    }
+
     private async Task<ServiceOrder> LoadMutableOrderAsync(string serviceOrderId, CancellationToken ct)
     {
         var loaded = await orderRepository.GetByIdAsync(serviceOrderId, ct).ConfigureAwait(false)
