@@ -20,9 +20,54 @@
     <section>
         <h2>@L["isp.tenantPortal.attachmentRequests.title"]</h2>
 
-        <div class="form-group">
-            <label>@L["isp.tenantPortal.attachmentRequests.poleFeatureId"]</label>
-            <input class="form-control" @bind="_newRequestPoleFeatureId" />
+        <div class="form-group tenant-portal-pole">
+            <label for="tenant-portal-pole">@L["isp.tenantPortal.attachmentRequests.poleFeatureId"]</label>
+            @if (IsManualPole)
+            {
+                <input id="tenant-portal-pole" class="form-control" autocomplete="off" @bind="_newRequestPoleFeatureId"
+                       placeholder="@L["isp.tenantPortal.attachmentRequests.poleIdPlaceholder"]" />
+            }
+            else if (_selectedPole is { } pole)
+            {
+                <div class="tenant-portal-pole-selected d-flex align-items-center flex-wrap gap-2">
+                    <EntityIdentity Label="@pole.Label" Fallback="@L["common.unnamedAsset"]" Id="@pole.Id" />
+                    <button type="button" class="btn btn-link btn-sm" @onclick="ClearPole">@L["isp.tenantPortal.attachmentRequests.changePole"]</button>
+                </div>
+            }
+            else
+            {
+                <input id="tenant-portal-pole" type="search" class="form-control" role="combobox" autocomplete="off"
+                       aria-autocomplete="list" aria-controls="tenant-portal-pole-results"
+                       aria-expanded="@(_poleCandidates.Count > 0 ? "true" : "false")"
+                       placeholder="@L["isp.tenantPortal.attachmentRequests.poleSearchPlaceholder"]"
+                       @bind="_poleSearch" @bind:event="oninput" @bind:after="SearchPolesAsync" />
+                @if (_poleCandidates.Count > 0)
+                {
+                    <div id="tenant-portal-pole-results" class="list-group mt-1 tenant-portal-pole-results" role="listbox">
+                        @foreach (var candidate in _poleCandidates)
+                        {
+                            <button type="button" class="list-group-item list-group-item-action" role="option" aria-selected="false"
+                                    @onclick="() => PickPole(candidate)">@(candidate.Label ?? L["common.unnamedAsset"])</button>
+                        }
+                    </div>
+                }
+                else if (_poleSearchFailed)
+                {
+                    <div class="form-text text-danger" role="alert">@L["isp.tenantPortal.attachmentRequests.poleSearchFailed"]</div>
+                }
+                else if (IsPoleSearchLongEnough)
+                {
+                    <div class="form-text" role="status">@L["isp.tenantPortal.attachmentRequests.poleSearchEmpty"]</div>
+                }
+            }
+            @if (HasPoleSource)
+            {
+                <div class="form-check form-switch mt-1">
+                    <input class="form-check-input" type="checkbox" role="switch" id="tenant-portal-pole-manual"
+                           checked="@IsManualPole" @onchange="OnManualPoleChanged" />
+                    <label class="form-check-label" for="tenant-portal-pole-manual">@L["isp.tenantPortal.attachmentRequests.manualPoleId"]</label>
+                </div>
+            }
         </div>
         <div class="form-group">
             <label>@L["isp.tenantPortal.attachmentRequests.description"]</label>
@@ -52,7 +97,16 @@
                     @foreach (var request in _attachmentRequests)
                     {
                         <tr>
-                            <td>@request.Attributes.GetValueOrDefault("poleFeatureId")</td>
+                            <td>
+                                @if (PoleIdOf(request) is { } poleId)
+                                {
+                                    <EntityIdentity Label="@PoleLabelOf(poleId)" Fallback="@L["common.unnamedAsset"]" Id="@poleId" />
+                                }
+                                else
+                                {
+                                    @("—")
+                                }
+                            </td>
                             <td>@request.Description</td>
                             <td>@request.Status</td>
                         </tr>
@@ -83,7 +137,9 @@
                     @foreach (var notice in _flaggedNotices)
                     {
                         <tr>
-                            <td>@notice.Id</td>
+                            <td>
+                                <EntityIdentity Label="@notice.Title" Fallback="@L["isp.tenantPortal.flaggedNotices.untitled"]" Id="@notice.Id" />
+                            </td>
                             <td>@notice.Status</td>
                             <td>
                                 @if (_disputingOrderId == notice.Id)

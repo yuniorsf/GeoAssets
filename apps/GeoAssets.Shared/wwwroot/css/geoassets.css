@@ -1517,6 +1517,9 @@ textarea.form-control { resize: vertical; min-height: 70px; }
 
 .occupancy-editor-title { margin: 0; font-size: 0.95rem; color: var(--accent); }
 
+/* XD01-685: the tenant portal's pole search results stay a short scrolling list under the search box. */
+.tenant-portal-pole-results { max-height: 16rem; overflow-y: auto; }
+
 .occupancy-summary {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));

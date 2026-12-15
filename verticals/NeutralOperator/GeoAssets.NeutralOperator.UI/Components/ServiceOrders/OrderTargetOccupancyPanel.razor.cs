@@ -80,12 +80,16 @@ public partial class OrderTargetOccupancyPanel
     /// </summary>
     private async Task OnWorkStoredAsync(OrderTargetWorkResult result)
     {
-        if (result.Saved) (_working, _savedLabel) = (null, result.Target.Alias ?? result.Target.FeatureId);
+        if (result.Saved) (_working, _savedLabel) = (null, LabelOf(result.Target));
         else _working = result.Target;
 
         await MapStates.RefreshAsync(result.Target);
         if (_table is not null) await _table.ReloadAsync();
     }
+
+    /// <summary>The target as people know it (XD01-685): its alias, else <c>common.unnamedAsset</c> — never its raw feature id.</summary>
+    private string LabelOf(ServiceOrderTarget target) =>
+        string.IsNullOrWhiteSpace(target.Alias) || Guid.TryParse(target.Alias, out _) ? L["common.unnamedAsset"] : target.Alias;
 
     protected override void Dispose(bool disposing)
     {

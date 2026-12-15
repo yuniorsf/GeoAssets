@@ -77,7 +77,11 @@
                                 @foreach (var recipient in _preview.Recipients.Items)
                                 {
                                     <tr @key="recipient.ChildOrderId">
-                                        <th scope="row" class="shared-use-organization">@recipient.OccupantOrganizationId</th>
+                                        <th scope="row" class="shared-use-organization">
+                                            <EntityIdentity Label="@recipient.OccupantOrganizationName"
+                                                            Fallback="@L["common.unknownOrganization"]"
+                                                            Id="@recipient.OccupantOrganizationId.ToString("D")" />
+                                        </th>
                                         <td class="text-end">@recipient.PoleCount</td>
                                         <td>
                                             @if (recipient.AlreadyDispatched)
@@ -142,7 +146,9 @@
                                         @foreach (var entry in _skipped)
                                         {
                                             <tr @key="entry.EntryId">
-                                                <th scope="row">@entry.PoleFeatureId</th>
+                                                <th scope="row">
+                                                    <EntityIdentity Label="@entry.PoleAlias" Fallback="@L["common.unnamedAsset"]" Id="@entry.PoleFeatureId" />
+                                                </th>
                                                 <td>@(entry.SlotIndex is { } slot ? slot.ToString(System.Globalization.CultureInfo.CurrentCulture) : L["sharedUse.skipped.beyondSlots"])</td>
                                                 <td>@L[OccupancyEditorMessages.StatusKey(entry.Status)]</td>
                                                 <td>@L[SharedUseDispatchMessages.SkipReasonKey(entry.Reason)]</td>

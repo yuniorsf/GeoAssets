@@ -2,7 +2,9 @@
 @page "/field-work/execution/{OrderId}"
 @layout GeoAssets.Shared.Components.Layout.MainLayout
 @attribute [Authorize]
+@inherits GeoAssets.Shared.Components.Localization.LocalizedComponentBase
 @using GeoAssets.FieldService.FieldWork
+@using GeoAssets.Shared.Components.Shared
 
 @* XD01-295: the crew-facing host for FieldWorkOrderTransitioner/CompositeFieldWorkTransitionGuard's
    already-implemented guarded state machine (XD01-220/221/222/246), which had zero UI anywhere in
@@ -25,11 +27,11 @@
     }
     else
     {
-        <p><strong>Order:</strong> @_order.Title (@_order.Id)</p>
+        <p><strong>Order:</strong> <EntityIdentity Label="@_order.Title" Id="@_order.Id" /></p>
         @if (_otherOwner is { } otherOwner)
         {
             @* XD01-328: an order of another organization this technician is entitled to work on. *@
-            <p><strong>Organization:</strong> @otherOwner (another organization's order)</p>
+            <p><strong>Organization:</strong> <EntityIdentity Label="@_order.OrganizationName" Fallback="@L["common.otherOrganization"]" Id="@otherOwner.ToString()" /></p>
         }
         <p><strong>Status:</strong> @_order.Status</p>
 

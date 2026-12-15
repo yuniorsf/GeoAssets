@@ -1,8 +1,11 @@
+using GeoAssets.Identity.Authorization.Repositories;
 using GeoAssets.NeutralOperator.Domain.Occupancy;
 using GeoAssets.NeutralOperator.UI.Services.Occupancy;
 using GeoAssets.NeutralOperator.Application.Occupancy;
 using GeoAssets.Workflow.Rules;
 using Microsoft.AspNetCore.Components;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 
 namespace GeoAssets.NeutralOperator.UI.Components.ServiceOrders;
 
@@ -16,6 +19,12 @@ namespace GeoAssets.NeutralOperator.UI.Components.ServiceOrders;
 /// The working copy and every rule live in <see cref="OccupancyChangeDraft"/> and
 /// <see cref="OccupancyEntryForm"/>; this class only wires them to the markup and to
 /// <see cref="IOrderOccupancyStagingService"/>.
+///
+/// XD01-685: organizations and the pole show as people know them — the view's resolved names
+/// (<see cref="TargetOccupancyView.OrganizationNames"/>, <see cref="TargetOccupancyView.PoleAlias"/>) with the ids as
+/// copyable badges — and the occupant organization is picked by name from the view's organizations and, when the host
+/// has one, its <see cref="IOrganizationRepository"/>; typing the id stays available, and is the only way when there is
+/// nobody to pick from.
 /// </summary>
 public partial class OccupancyChangeEditor
 {
@@ -39,11 +48,22 @@ public partial class OccupancyChangeEditor
     private string _formLabel = string.Empty;
     private IReadOnlyDictionary<string, string> _formErrors = new Dictionary<string, string>(StringComparer.Ordinal);
 
+    private bool _repositoryOrganizationsLoaded;
+    private Dictionary<Guid, string> _repositoryOrganizations = [];
+    private IReadOnlyList<OrganizationOption> _organizations = [];
+    private bool _manualOrganizationRequested;
+
+    [Inject] private IServiceProvider ServiceProvider { get; set; } = null!;
+    [Inject] private ILogger<OccupancyChangeEditor> Logger { get; set; } = null!;
+
     [Parameter, EditorRequired] public string OrderId { get; set; } = string.Empty;
     [Parameter, EditorRequired] public string TargetId { get; set; } = string.Empty;
     [Parameter, EditorRequired] public WorkflowPrincipal Principal { get; set; } = null!;
 
-    /// <summary>What to call the pole in the heading (its alias); the pole's feature id when omitted.</summary>
+    /// <summary>
+    /// What to call the pole in the heading (its alias); the view's <see cref="TargetOccupancyView.PoleAlias"/>, else
+    /// <c>common.unnamedAsset</c>, when omitted. The pole's feature id is shown as a copyable badge beside it.
+    /// </summary>
     [Parameter] public string? TargetLabel { get; set; }
 
     /// <summary>False shows the pole and what is staged without any editing control.</summary>
@@ -53,6 +73,11 @@ public partial class OccupancyChangeEditor
 
     /// <summary>Raised after changes were staged or discarded, with the target's view afterwards.</summary>
     [Parameter] public EventCallback<TargetOccupancyView> OnChanged { get; set; }
+
+    /// <summary>The occupant organization's id is typed by hand: asked for, or there is no organization to pick from.</summary>
+    private bool IsManualOrganization => _manualOrganizationRequested || _organizations.Count == 0;
+
+    private string PoleLabel => LabelOf(TargetLabel) ?? LabelOf(_view?.PoleAlias) ?? L["common.unnamedAsset"];
 
     private bool CanSave => !_busy && _form is null && _draft is { IsEmpty: false, IsDirty: true } && _preview is not null;
 
@@ -73,6 +98,7 @@ public partial class OccupancyChangeEditor
         try
         {
             Show(await Staging.GetAsync(OrderId, TargetId, Principal, _lifetime.Token));
+            await LoadRepositoryOrganizationsAsync();
         }
         catch (OperationCanceledException)
         {
@@ -88,7 +114,48 @@ public partial class OccupancyChangeEditor
     {
         _view = view;
         _draft = new OccupancyChangeDraft(view);
+        RebuildOrganizations();
         Refresh();
+    }
+
+    /// <summary>The host's organizations, read once; a host without the repository, or a failed read, offers only the view's.</summary>
+    private async Task LoadRepositoryOrganizationsAsync()
+    {
+        if (_repositoryOrganizationsLoaded) return;
+
+        _repositoryOrganizationsLoaded = true;
+        if (ServiceProvider.GetService<IOrganizationRepository>() is not { } repository) return;
+
+        try
+        {
+            var organizations = await repository.GetAllAsync(_lifetime.Token);
+            _repositoryOrganizations = organizations
+                .Where(o => !string.IsNullOrWhiteSpace(o.Name))
+                .GroupBy(o => o.Id)
+                .ToDictionary(g => g.Key, g => g.First().Name);
+            RebuildOrganizations();
+        }
+        catch (OperationCanceledException)
+        {
+            // The component went away while loading.
+        }
+        catch (Exception ex)
+        {
+            LogOrganizationsUnavailable(Logger, ex);
+        }
+    }
+
+    private void RebuildOrganizations()
+    {
+        var names = new Dictionary<Guid, string>(_repositoryOrganizations);
+        foreach (var (id, name) in _view?.OrganizationNames ?? new Dictionary<Guid, string>())
+        {
+            if (!string.IsNullOrWhiteSpace(name)) names[id] = name;
+        }
+
+        _organizations = [.. names
+            .Select(n => new OrganizationOption(n.Key.ToString("D"), n.Value))
+            .OrderBy(o => o.Label, StringComparer.CurrentCultureIgnoreCase)];
     }
 
     private void Refresh()
@@ -145,6 +212,19 @@ public partial class OccupancyChangeEditor
     {
         (_form, _formRowKey, _formSlotIndex, _formAdds, _formLabel) = (form, rowKey, slotIndex, adds, label);
         _formErrors = new Dictionary<string, string>(StringComparer.Ordinal);
+        _manualOrganizationRequested = false;
+    }
+
+    private void OnManualOrganizationChanged(ChangeEventArgs e)
+    {
+        _manualOrganizationRequested = e.Value is true;
+
+        // Back to the picker: a typed value that is no organization id cannot be one of its options.
+        if (!_manualOrganizationRequested && _form is { } form
+            && !string.IsNullOrWhiteSpace(form.OccupantOrganizationId) && !Guid.TryParse(form.OccupantOrganizationId, out _))
+        {
+            form.OccupantOrganizationId = string.Empty;
+        }
     }
 
     private void CancelForm()
@@ -212,6 +292,34 @@ public partial class OccupancyChangeEditor
 
     private string Id(string name) => $"{_idPrefix}-{name}";
 
+    /// <summary>The organization's resolved name; null when neither the view nor the host's repository names it.</summary>
+    private string? OrganizationName(Guid organizationId) =>
+        _view?.OrganizationNames?.TryGetValue(organizationId, out var name) == true && !string.IsNullOrWhiteSpace(name) ? name
+        : _repositoryOrganizations.TryGetValue(organizationId, out var known) ? known
+        : null;
+
+    /// <summary>
+    /// The picker's options: the known organizations, plus the form's current organization under
+    /// <c>common.unknownOrganization</c> when it is one nobody names, so it stays selected without showing its id.
+    /// </summary>
+    private IReadOnlyList<OrganizationOption> OrganizationOptions(string current)
+    {
+        if (!Guid.TryParse(current, out var currentId)) return _organizations;
+
+        var value = currentId.ToString("D");
+        if (_organizations.Any(o => string.Equals(o.Id, value, StringComparison.OrdinalIgnoreCase))) return _organizations;
+
+        return [.. _organizations, new OrganizationOption(current, L["common.unknownOrganization"])];
+    }
+
+    /// <summary>The label, unless it is blank or a raw identifier (a GUID, or the pole's feature id).</summary>
+    private string? LabelOf(string? label) =>
+        string.IsNullOrWhiteSpace(label)
+        || Guid.TryParse(label, out _)
+        || string.Equals(label.Trim(), _view?.PoleFeatureId?.Trim(), StringComparison.OrdinalIgnoreCase)
+            ? null
+            : label;
+
     private string RowLabel(OccupancyDraftRow row) => row.SlotIndex is { } slotIndex
         ? L.GetString("occupancy.table.slotNumber", slotIndex)
         : L["occupancy.table.beyond"];
@@ -250,4 +358,9 @@ public partial class OccupancyChangeEditor
 
         base.Dispose(disposing);
     }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The host's organizations could not be loaded; the occupant picker offers the view's only")]
+    private static partial void LogOrganizationsUnavailable(ILogger logger, Exception ex);
+
+    private sealed record OrganizationOption(string Id, string Label);
 }

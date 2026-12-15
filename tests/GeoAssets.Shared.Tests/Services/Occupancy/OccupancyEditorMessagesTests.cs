@@ -26,13 +26,14 @@ public sealed class OccupancyEditorMessagesTests
         "occupancy.summary.current", "occupancy.summary.preview", "occupancy.summary.occupied",
         "occupancy.badge.overCapacity", "occupancy.badge.unidentified",
         "occupancy.table.caption", "occupancy.table.slot", "occupancy.table.slotNumber", "occupancy.table.beyond", "occupancy.table.status",
-        "occupancy.table.occupant", "occupancy.table.cnpj", "occupancy.table.cable", "occupancy.table.cableValue", "occupancy.table.change",
+        "occupancy.table.occupant", "occupancy.table.cnpj", "occupancy.table.cable", "occupancy.table.cableMeasures", "occupancy.table.change",
         "occupancy.table.actions", "occupancy.table.free", "occupancy.table.orphan",
         "occupancy.action.add", "occupancy.action.addOn", "occupancy.action.addBeyond", "occupancy.action.modify", "occupancy.action.modifyOn",
         "occupancy.action.remove", "occupancy.action.removeOn", "occupancy.action.markUnidentified", "occupancy.action.markUnidentifiedOn",
         "occupancy.action.undo", "occupancy.action.undoOn", "occupancy.action.save", "occupancy.action.saving", "occupancy.action.reset", "occupancy.action.discard",
         "occupancy.form.title", "occupancy.form.organization", "occupancy.form.organizationHint", "occupancy.form.license", "occupancy.form.diameter",
         "occupancy.form.load", "occupancy.form.cable", "occupancy.form.apply",
+        "occupancy.cable.unlabeled", "occupancy.organization.none", "occupancy.organization.manualId",
         "occupancy.validation.status", "occupancy.validation.reservationBeyondSlots", "occupancy.validation.organization", "occupancy.validation.cnpj",
         "occupancy.validation.license", "occupancy.validation.cable", "occupancy.validation.diameter", "occupancy.validation.load",
     ];
@@ -89,7 +90,7 @@ public sealed class OccupancyEditorMessagesTests
         var strings = LoadLanguage(language);
         (string Key, int Placeholders)[] formatted =
         [
-            ("occupancy.editor.title", 1), ("occupancy.summary.occupied", 2), ("occupancy.table.slotNumber", 1), ("occupancy.table.cableValue", 3),
+            ("occupancy.editor.title", 1), ("occupancy.summary.occupied", 2), ("occupancy.table.slotNumber", 1), ("occupancy.table.cableMeasures", 2),
             ("occupancy.action.addOn", 1), ("occupancy.action.modifyOn", 1), ("occupancy.action.removeOn", 1), ("occupancy.action.markUnidentifiedOn", 1),
             ("occupancy.action.undoOn", 1), ("occupancy.form.title", 1), ("occupancy.targets.openFor", 1),
         ];
