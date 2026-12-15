@@ -13,7 +13,7 @@
 {
     <div class="order-detail">
         <div class="order-detail-header">
-            <h5>@Order.Title</h5>
+            <h5>@Order.Title <CopyableIdBadge Value="@Order.Id" /></h5>
             <button class="btn-icon" title="@L["assets.cancel"]" @onclick="Close">✕</button>
         </div>
 
@@ -32,10 +32,20 @@
         <div class="order-detail-fields">
             @if (OwnerName is { } ownerName)
             {
-                <div class="order-owner"><label>@L["orders.ownerOrganization"]</label><span>@ownerName</span></div>
+                <div class="order-owner"><label>@L["orders.ownerOrganization"]</label><EntityIdentity Label="@ownerName" Fallback="@L["common.unknownOrganization"]" Id="@OrganizationIdText" /></div>
             }
-            <div><label>@L["orders.createdBy"]</label><span>@Order.CreatedBy</span></div>
-            <div><label>@L["orders.assignedTo"]</label><span>@(Order.AssignedTo ?? "—")</span></div>
+            <div><label>@L["orders.createdBy"]</label><EntityIdentity Label="@EntityIdentityText.Label(Order.CreatedByName, Order.CreatedBy)" Fallback="@L["common.unknownUser"]" Id="@EntityIdentityText.Id(Order.CreatedByName, Order.CreatedBy)" /></div>
+            <div>
+                <label>@L["orders.assignedTo"]</label>
+                @if (Order.AssignedTo is null)
+                {
+                    <span>—</span>
+                }
+                else
+                {
+                    <EntityIdentity Label="@EntityIdentityText.Label(Order.AssignedToName, Order.AssignedTo)" Fallback="@L["common.unknownUser"]" Id="@EntityIdentityText.Id(Order.AssignedToName, Order.AssignedTo)" />
+                }
+            </div>
             <div><label>@L["orders.createdAt"]</label><span>@Order.CreatedAt.ToLocalTime()</span></div>
             @if (Order.UpdatedAt is not null)
             {
@@ -94,8 +104,8 @@
                 @foreach (var dispatch in Order.Dispatches.OrderByDescending(d => d.DispatchedAt))
                 {
                     <li>
-                        <strong>@dispatch.TargetType</strong> → @dispatch.TargetId
-                        <span class="order-timeline-meta">@dispatch.DispatchedAt.ToLocalTime() — @dispatch.DispatchedBy</span>
+                        <strong>@dispatch.TargetType</strong> → <EntityIdentity Label="@EntityIdentityText.Label(dispatch.TargetDisplayName, dispatch.TargetId)" Fallback="@L[UnknownTargetKey(dispatch.TargetType)]" Id="@EntityIdentityText.Id(dispatch.TargetDisplayName, dispatch.TargetId)" />
+                        <span class="order-timeline-meta">@dispatch.DispatchedAt.ToLocalTime() — <EntityIdentity Label="@EntityIdentityText.Label(dispatch.DispatchedByName, dispatch.DispatchedBy)" Fallback="@L["common.unknownUser"]" Id="@EntityIdentityText.Id(dispatch.DispatchedByName, dispatch.DispatchedBy)" /></span>
                         @if (!string.IsNullOrEmpty(dispatch.Note))
                         {
                             <div class="order-timeline-note">@dispatch.Note</div>
@@ -117,7 +127,7 @@
                 {
                     <li>
                         <strong>@entry.Action</strong>
-                        <span class="order-timeline-meta">@entry.PerformedAt.ToLocalTime() — @entry.PerformedBy</span>
+                        <span class="order-timeline-meta">@entry.PerformedAt.ToLocalTime() — <EntityIdentity Label="@EntityIdentityText.Label(entry.PerformedByName, entry.PerformedBy)" Fallback="@L["common.unknownUser"]" Id="@EntityIdentityText.Id(entry.PerformedByName, entry.PerformedBy)" /></span>
                         @if (!string.IsNullOrEmpty(entry.Comment))
                         {
                             <div class="order-timeline-note">@entry.Comment</div>

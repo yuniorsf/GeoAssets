@@ -8,6 +8,7 @@ using GeoAssets.Shared.Components.Assets;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Time.Testing;
+using GeoAssets.Shared.Tests.TestSupport;
 using Xunit;
 
 namespace GeoAssets.Shared.Tests.Components.Assets;
@@ -34,6 +35,7 @@ public sealed class AssetFormReadOnlyTests : BunitContext
         Services.AddSingleton<IAssetProvider>(_repo);
         Services.AddSingleton<TimeProvider>(new FakeTimeProvider(new DateTimeOffset(2026, 11, 30, 12, 0, 0, TimeSpan.Zero)));
         Services.AddSingleton<IJsonStringLocalizer>(new KeyLocalizer());
+        Services.AddIdBadgeServices();
         _repo.FeatureAdded += (_, f) => _writes.Add("add:" + f.Id);
         _repo.FeatureUpdated += (_, f) => _writes.Add("update:" + f.Id);
     }

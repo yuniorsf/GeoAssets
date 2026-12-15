@@ -11,6 +11,7 @@ using GeoAssets.Workflow.Orders;
 using GeoAssets.Workflow.Rules;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
+using GeoAssets.Shared.Tests.TestSupport;
 using Xunit;
 
 namespace GeoAssets.Shared.Tests.Components.ServiceOrders;
@@ -78,6 +79,7 @@ public sealed class CrossOrgServiceOrderViewsTests : BunitContext
         Services.AddSingleton<IServiceOrderRepository>(repository ?? new RecordingOrderRepository());
         Services.AddSingleton<IJsonStringLocalizer>(new KeyLocalizer());
         Services.AddOrderDetailPanels();
+        Services.AddIdBadgeServices();
     }
 
     private IRenderedComponent<ServiceOrderDetail> RenderDetail(IServiceOrder order, WorkflowPrincipal principal, CrossOrgEntitlementsDto entitlements) =>

@@ -7,6 +7,7 @@ using GeoAssets.Identity.Authorization.Services;
 using GeoAssets.Shared.Components.Admin;
 using GeoAssets.Shared.Tests.Components.ServiceOrders;
 using Microsoft.Extensions.DependencyInjection;
+using GeoAssets.Shared.Tests.TestSupport;
 using Xunit;
 
 namespace GeoAssets.Shared.Tests.Components.Admin;
@@ -22,6 +23,7 @@ public sealed class UserDetailScopedRolesTests : BunitContext
     public UserDetailScopedRolesTests()
     {
         Services.AddSingleton<IJsonStringLocalizer>(new KeyLocalizer());
+        Services.AddIdBadgeServices();
         Services.AddSingleton<IUserRepository>(new UnusedUserRepository());
         Services.AddSingleton<IRoleRepository>(new FixedRoleRepository());
         Services.AddSingleton<IOrganizationRepository>(new FixedOrganizationRepository());
@@ -51,7 +53,11 @@ public sealed class UserDetailScopedRolesTests : BunitContext
 
         var section = cut.Find(".user-scoped-roles");
         section.QuerySelector("h6")!.TextContent.Should().Be("admin.contractorAccess.userRoles.title");
-        cut.FindAll(".user-scoped-role").Select(li => li.TextContent).Should().Equal("COELBA — Contractor C1", "THIRD — Auditor");
+        var roles = cut.FindAll(".user-scoped-role");
+        roles.Select(li => li.QuerySelector(".entity-identity-label")!.TextContent).Should().Equal("COELBA", "THIRD");
+        roles.Select(li => li.TextContent.Trim()).Should().SatisfyRespectively(
+            first => first.Should().EndWith("— Contractor C1"),
+            second => second.Should().EndWith("— Auditor"));
         section.QuerySelectorAll("input[type=checkbox]").Should().BeEmpty("roles on other organizations are read-only here");
     }
 

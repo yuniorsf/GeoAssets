@@ -6,7 +6,7 @@
 
 <section class="order-target-work" aria-labelledby="@Id("title")" aria-busy="@(_session?.IsBusy == true ? "true" : "false")">
     <div class="order-target-work-header">
-        <h6 id="@Id("title")" class="order-target-work-title">@L.GetString("targetWork.title", TargetLabel)</h6>
+        <h6 id="@Id("title")" class="order-target-work-title">@L.GetString("targetWork.title", TargetLabel) <CopyableIdBadge Value="@Target.FeatureId" /></h6>
         <button type="button" class="btn-icon" aria-label="@L["targetWork.close"]" title="@L["targetWork.close"]" @onclick="CloseAsync">✕</button>
     </div>
 

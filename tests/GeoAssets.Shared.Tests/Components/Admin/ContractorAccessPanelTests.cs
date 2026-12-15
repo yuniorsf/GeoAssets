@@ -7,6 +7,7 @@ using GeoAssets.Identity.Authorization.Services;
 using GeoAssets.Shared.Components.Admin;
 using GeoAssets.Shared.Tests.Components.ServiceOrders;
 using Microsoft.Extensions.DependencyInjection;
+using GeoAssets.Shared.Tests.TestSupport;
 using Xunit;
 
 namespace GeoAssets.Shared.Tests.Components.Admin;
@@ -22,6 +23,7 @@ public sealed class ContractorAccessPanelTests : BunitContext
     public ContractorAccessPanelTests()
     {
         Services.AddSingleton<IJsonStringLocalizer>(new KeyLocalizer());
+        Services.AddIdBadgeServices();
         Services.AddSingleton<IOrganizationRepository>(new FixedOrganizationRepository(
             new Organization { Id = Coelba, Name = "COELBA", CreatedAt = default },
             new Organization { Id = Bimbo, Name = "BIMBO", CreatedAt = default }));
@@ -63,7 +65,7 @@ public sealed class ContractorAccessPanelTests : BunitContext
 
         var rows = cut.FindAll("table.contractor-grants tbody tr");
         rows.Should().HaveCount(2);
-        rows[0].QuerySelector("td")!.TextContent.Should().Be("BIMBO");
+        rows[0].QuerySelector("td .entity-identity-label")!.TextContent.Should().Be("BIMBO");
         rows[0].QuerySelector(".contractor-grant-order-types")!.TextContent.Should().Be("cut, reconnect");
         rows[0].QuerySelector(".contractor-grant-scoped .badge-builtin")!.TextContent.Should().Be("admin.contractorAccess.yes");
         rows[1].QuerySelector(".contractor-grant-order-types")!.TextContent.Should().Be("admin.contractorAccess.all");
@@ -89,7 +91,7 @@ public sealed class ContractorAccessPanelTests : BunitContext
 
         var cells = cut.FindAll("table.contractor-assignments tbody tr td");
         cells[0].TextContent.Should().Contain("Tiago").And.Contain("tiago@bimbo.test");
-        cells[1].TextContent.Should().Be("BIMBO");
+        cells[1].QuerySelector(".entity-identity-label")!.TextContent.Should().Be("BIMBO");
         cells[2].TextContent.Should().Be("Contractor C1");
         cells[3].TextContent.Should().Be("admin@coelba.test");
     }
@@ -176,7 +178,7 @@ public sealed class ContractorAccessPanelTests : BunitContext
         var row = cut.Find("table.contractor-grants tbody tr");
         row.QuerySelector(".contractor-grant-source .badge")!.TextContent.Should().Be("admin.contractorAccess.source.service");
         row.QuerySelector(".contractor-grant-source .badge")!.GetAttribute("title").Should().Be("admin.contractorAccess.source.serviceHint");
-        row.QuerySelectorAll("button").Should().BeEmpty();
+        row.QuerySelectorAll("button:not(.entity-id-badge)").Should().BeEmpty("the id badges copy, they neither edit nor revoke");
     }
 
     [Fact]

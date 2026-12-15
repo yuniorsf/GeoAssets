@@ -32,4 +32,15 @@ public partial class RegulatoryComplianceDashboard
             _summary = await BreachQuery.GetLiveSummaryAsync();
         }
     }
+
+    /// <summary>
+    /// A service category's localized name (<c>compliance.serviceCategory.{category}</c>, XD01-684); the category itself when
+    /// no translation names it, as for a category a configured matrix adds.
+    /// </summary>
+    private string CategoryName(string category)
+    {
+        var key = $"compliance.serviceCategory.{category}";
+        var name = L[key];
+        return string.IsNullOrWhiteSpace(name) || string.Equals(name, key, StringComparison.Ordinal) ? category : name;
+    }
 }

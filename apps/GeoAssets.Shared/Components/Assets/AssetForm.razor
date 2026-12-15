@@ -6,7 +6,13 @@
 @if (Feature is not null)
 {
     <div>
-        <h5>@(IsNew ? L["form.newAsset"] : L["form.editAsset"])</h5>
+        <div class="d-flex align-items-baseline gap-2">
+            <h5>@(IsNew ? L["form.newAsset"] : L["form.editAsset"])</h5>
+            @if (!IsNew)
+            {
+                <CopyableIdBadge Value="@Feature.Id" Mode="CopyableIdMode.IconOnly" />
+            }
+        </div>
 
         @if (IsNew && _autoLinkCandidate is not null && !_autoLinkRejected)
         {

@@ -52,7 +52,7 @@
                                 @foreach (var (category, count) in _summary.BreachesByServiceCategory.OrderByDescending(kv => kv.Value))
                                 {
                                     <tr>
-                                        <td>@category</td>
+                                        <td>@CategoryName(category)</td>
                                         <td>@count</td>
                                     </tr>
                                 }

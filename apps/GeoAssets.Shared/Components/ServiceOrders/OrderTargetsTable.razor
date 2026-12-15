@@ -78,8 +78,8 @@
                     @foreach (var target in _page.Items)
                     {
                         <tr @key="target.Id" class="@(string.Equals(SelectedTargetId, target.Id, StringComparison.Ordinal) ? "occupancy-row-selected" : null)">
-                            <th scope="row">@(target.Alias ?? target.FeatureId)</th>
-                            <td>@target.FeatureId</td>
+                            <th scope="row"><EntityIdentity Label="@target.Alias" Fallback="@L["common.unnamedAsset"]" Id="@target.FeatureId" /></th>
+                            <td><CopyableIdBadge Value="@target.FeatureId" /></td>
                             <td>@L[OrderTargetMessages.StatusKey(target.Status)]</td>
                             <td>
                                 @if (OrderTargetMessages.ConflictBadgeClass(target.ConflictLevel) is { } badge)
