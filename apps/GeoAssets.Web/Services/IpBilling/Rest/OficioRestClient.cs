@@ -136,4 +136,15 @@ internal sealed class OficioRestClient(HttpClient http) : IOficioRestClient
             ct);
         response.EnsureSuccessStatusCode();
     }
+
+    public async Task<OficioHeaderView?> GetHeaderAsync(string orderId, CancellationToken ct = default)
+    {
+        using var response = await http.GetAsync(
+            new Uri($"oficio/{Uri.EscapeDataString(orderId)}/header", UriKind.Relative), ct);
+        if (response.StatusCode == HttpStatusCode.NotFound) return null;
+        response.EnsureSuccessStatusCode();
+
+        return await response.Content.ReadFromJsonAsync<OficioHeaderView>(ct)
+            ?? throw new InvalidOperationException("GET oficio/header returned an empty response.");
+    }
 }

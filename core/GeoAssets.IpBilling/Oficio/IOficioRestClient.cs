@@ -34,4 +34,8 @@ public interface IOficioRestClient
     /// <summary>Releases this order's claim on its current número, freeing it for a corrective
     /// re-upload on a different order.</summary>
     Task SupersedeAsync(string orderId, string? performedBy, CancellationToken ct = default);
+
+    /// <summary>The order's stored Ofício header (XD01-689) — <c>null</c> when the server answers 404: nothing uploaded
+    /// yet, not an Ofício, or not visible to the caller.</summary>
+    Task<OficioHeaderView?> GetHeaderAsync(string orderId, CancellationToken ct = default);
 }

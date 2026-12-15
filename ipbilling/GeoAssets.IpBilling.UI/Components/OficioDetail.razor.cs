@@ -32,13 +32,13 @@ public partial class OficioDetail
     private string? _error;
     private string? _loadedForOrderId;
 
-    /// <summary>The header's número (XD01-686), as the order's latest Calculate answered it; null until then — the
-    /// order itself doesn't carry it, the Ofício header does.</summary>
+    /// <summary>The header's número (XD01-686): read from the stored Ofício header when the order is shown and after an
+    /// upload (XD01-689), and updated by each Calculate — the order itself doesn't carry it, the Ofício header does.</summary>
     private string? _numeroPrefeitura;
 
-    protected override Task OnParametersSetAsync()
+    protected override async Task OnParametersSetAsync()
     {
-        if (string.Equals(_loadedForOrderId, Order.Id, StringComparison.Ordinal)) return Task.CompletedTask;
+        if (string.Equals(_loadedForOrderId, Order.Id, StringComparison.Ordinal)) return;
         _loadedForOrderId = Order.Id;
         _totalAgregado = null;
         _totalRetroativo = null;
@@ -48,10 +48,37 @@ public partial class OficioDetail
         _numeroPrefeitura = null;
         _error = null;
 
-        return string.Equals(Order.Status, IpBillingWorkflowGraph.Validado, StringComparison.Ordinal)
-            ? LoadPostingAsync()
-            : Task.CompletedTask;
+        await LoadHeaderAsync();
+        if (string.Equals(Order.Status, IpBillingWorkflowGraph.Validado, StringComparison.Ordinal))
+        {
+            await LoadPostingAsync();
+        }
     }
+
+    /// <summary>
+    /// Reads the stored header's número (XD01-689). Best effort: no header (404), or a failed read, leaves the número
+    /// out without an error banner — the rest of the detail doesn't depend on it. A result for an order that is no
+    /// longer the one shown is dropped.
+    /// </summary>
+    private async Task LoadHeaderAsync()
+    {
+        var orderId = Order.Id;
+        OficioHeaderView? header;
+        try
+        {
+            header = await Client.GetHeaderAsync(orderId);
+        }
+        catch (Exception)
+        {
+            return;
+        }
+
+        if (!string.Equals(_loadedForOrderId, orderId, StringComparison.Ordinal)) return;
+        _numeroPrefeitura = DisplayNumero(header?.NumeroPrefeitura);
+    }
+
+    private static string? DisplayNumero(string? numero) =>
+        string.IsNullOrWhiteSpace(numero) ? null : IpBillingErrorText.Sanitize(numero.Trim());
 
     /// <summary>
     /// Re-reads what an already-<c>Validado</c> order posted (XD01-301). Validating a validated
@@ -81,7 +108,11 @@ public partial class OficioDetail
     public static bool IsLineSwapped(IReadOnlyList<OficioLineSwapResult> swaps, Guid lineId) =>
         swaps.Any(s => s.LineId == lineId && s.IsSwap);
 
-    private Task HandleUploaded() => OnChanged.InvokeAsync();
+    private async Task HandleUploaded()
+    {
+        await LoadHeaderAsync();
+        await OnChanged.InvokeAsync();
+    }
 
     private async Task HandleCalculateAsync()
     {
@@ -96,7 +127,7 @@ public partial class OficioDetail
             _totalRetroativo = result.TotalRetroativo;
             _lines = [.. result.Lines];
             _swaps = [.. result.Swaps];
-            _numeroPrefeitura = string.IsNullOrWhiteSpace(result.NumeroPrefeitura) ? null : IpBillingErrorText.Sanitize(result.NumeroPrefeitura.Trim());
+            _numeroPrefeitura = DisplayNumero(result.NumeroPrefeitura);
             await OnChanged.InvokeAsync();
         }
         catch (Exception ex)

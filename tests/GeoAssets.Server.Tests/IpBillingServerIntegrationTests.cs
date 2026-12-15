@@ -476,6 +476,155 @@ public sealed class IpBillingServerIntegrationTests
         upload2RetryResp.EnsureSuccessStatusCode();
     }
 
+    // ── XD01-689: GET /oficio/{orderId}/header ───────────────────────────────
+
+    private static readonly IReadOnlyList<IReadOnlyList<string?>> OneOficioRow =
+    [
+        new string?[] { "Código de Instalação", "Grupo de Operação", "Quantidade" },
+        new string?[] { "INST-001", "1", "5" },
+    ];
+
+    private sealed class OficioHeaderHost : IDisposable
+    {
+        private readonly TestServer _server;
+        private readonly TestServer _coreServer;
+        private readonly HttpClient _coreHttpClient;
+
+        public OficioHeaderHost(TestServer server, TestServer coreServer, HttpClient coreHttpClient, InspectionFakes inspection)
+        {
+            _server = server;
+            _coreServer = coreServer;
+            _coreHttpClient = coreHttpClient;
+            Inspection = inspection;
+            Client = server.CreateClient();
+            Orders = (HidingOrderRepository)server.Services.GetRequiredService<IServiceOrderRepository>();
+        }
+
+        public HttpClient Client { get; }
+
+        public InspectionFakes Inspection { get; }
+
+        /// <summary>The host's order repository: forwards to the in-memory one, hiding <see cref="HidingOrderRepository.Hidden"/>.</summary>
+        public HidingOrderRepository Orders { get; }
+
+        public async Task<ServiceOrder> CreateOficioAsync()
+        {
+            var response = await Client.PostAsJsonAsync(
+                new Uri("/api/ip-billing/orders", UriKind.Relative),
+                new IpBillingRestApiExtensions.CreateOrderRequest(IpBillingOrderTypes.OficioId, "Ofício", "3550308", "2026-03", null, "tester"));
+            response.StatusCode.Should().Be(HttpStatusCode.Created);
+            return (await response.Content.ReadFromJsonAsync<ServiceOrder>())!;
+        }
+
+        public async Task UploadAsync(string orderId, string numero)
+        {
+            using var content = new MultipartFormDataContent { { new ByteArrayContent([0x01]), "file", "oficio.xlsx" } };
+            var response = await Client.PostAsync(
+                new Uri($"/api/ip-billing/oficio/{orderId}/upload?numeroPrefeitura={Uri.EscapeDataString(numero)}", UriKind.Relative), content);
+            response.EnsureSuccessStatusCode();
+        }
+
+        public Task<HttpResponseMessage> GetHeaderAsync(string orderId) =>
+            Client.GetAsync(new Uri($"/api/ip-billing/oficio/{Uri.EscapeDataString(orderId)}/header", UriKind.Relative));
+
+        public void Dispose()
+        {
+            Client.Dispose();
+            _server.Dispose();
+            _coreHttpClient.Dispose();
+            _coreServer.Dispose();
+        }
+    }
+
+    private static async Task<OficioHeaderHost> BuildOficioHeaderHostAsync()
+    {
+        var coreServer = await BuildCoreServerAsync(new TestAssetProvider());
+        var coreHttpClient = coreServer.CreateClient();
+        coreHttpClient.BaseAddress = new Uri(coreServer.BaseAddress, "api/geoassets/");
+        var inspection = new InspectionFakes();
+        var server = await BuildIpBillingServerAsync(
+            coreHttpClient,
+            new StubTransformerResolver(new Dictionary<(string, string), Guid>()),
+            new StubWorkbookReader(OneOficioRow),
+            decorateOrderRepository: repo => new HidingOrderRepository(repo),
+            inspection: inspection);
+        return new OficioHeaderHost(server, coreServer, coreHttpClient, inspection);
+    }
+
+    [Fact]
+    public async Task OficioHeader_AfterUpload_BeforeAnyCalculate_AnswersTheNumero_WithoutCalculating()
+    {
+        using var host = await BuildOficioHeaderHostAsync();
+        var order = await host.CreateOficioAsync();
+        await host.UploadAsync(order.Id, "OF-2026-689");
+
+        var response = await host.GetHeaderAsync(order.Id);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var header = (await response.Content.ReadFromJsonAsync<OficioHeaderView>())!;
+        header.Should().Be(new OficioHeaderView(
+            order.Id, host.Inspection.Municipios.SaoPaulo.Id, "2026-03", "OF-2026-689", IsValidated: false));
+        var stored = (await host.Orders.GetByIdAsync(order.Id))!;
+        stored.Status.Should().Be(IpBillingWorkflowGraph.Carregado, "reading the header never calculates");
+        stored.ActionLog.Should().NotContain(a => a.Action == IpBillingActions.Calculate);
+        (await host.Inspection.Oficios.GetLinesAsync(order.Id)).Should().OnlyContain(l => l.Agregado == 0 && l.Retroativo == 0);
+    }
+
+    [Fact]
+    public async Task OficioHeader_OrderCreatedButNotUploaded_Returns404()
+    {
+        using var host = await BuildOficioHeaderHostAsync();
+        var order = await host.CreateOficioAsync();
+
+        var response = await host.GetHeaderAsync(order.Id);
+
+        response.StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    [Fact]
+    public async Task OficioHeader_UnknownOrder_Returns404()
+    {
+        using var host = await BuildOficioHeaderHostAsync();
+
+        var response = await host.GetHeaderAsync(Guid.NewGuid().ToString());
+
+        response.StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    [Fact]
+    public async Task OficioHeader_OrderNotVisibleToTheCaller_Returns404_ThoughItsHeaderIsStored()
+    {
+        using var host = await BuildOficioHeaderHostAsync();
+        var order = await host.CreateOficioAsync();
+        await host.UploadAsync(order.Id, "OF-2026-689");
+        host.Orders.Hidden.Add(order.Id); // another organization's order: the tenant-scoped repository doesn't return it
+
+        var response = await host.GetHeaderAsync(order.Id);
+
+        response.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await response.Content.ReadAsStringAsync()).Should().NotContain("OF-2026-689");
+        (await host.Inspection.Oficios.GetHeaderAsync(order.Id))!.NumeroPrefeitura.Should().Be("OF-2026-689");
+    }
+
+    [Fact]
+    public async Task OficioHeader_AfterSupersede_HasNoNumero()
+    {
+        using var host = await BuildOficioHeaderHostAsync();
+        var order = await host.CreateOficioAsync();
+        await host.UploadAsync(order.Id, "OF-2026-689");
+        var supersede = await host.Client.PostAsJsonAsync(
+            new Uri($"/api/ip-billing/oficio/{order.Id}/supersede", UriKind.Relative),
+            new IpBillingOficioRestApiExtensions.OficioSupersedeRequest("auditor"));
+        supersede.StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        var response = await host.GetHeaderAsync(order.Id);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var header = (await response.Content.ReadFromJsonAsync<OficioHeaderView>())!;
+        header.ServiceOrderId.Should().Be(order.Id);
+        header.NumeroPrefeitura.Should().BeNull();
+    }
+
     [Fact]
     public async Task LevantamentoCalculate_UnresolvedTransformerCode_ReportsTogetherInResponseWithoutBlockingBilling()
     {
@@ -1849,6 +1998,38 @@ public sealed class IpBillingServerIntegrationTests
 
             return inner.AppendActionAsync(orderId, entry, ct);
         }
+
+        public event EventHandler<IServiceOrder>? OrderAdded { add => inner.OrderAdded += value; remove => inner.OrderAdded -= value; }
+        public event EventHandler<IServiceOrder>? OrderUpdated { add => inner.OrderUpdated += value; remove => inner.OrderUpdated -= value; }
+        public event EventHandler<(IServiceOrder Order, string Previous)>? OrderStatusChanged { add => inner.OrderStatusChanged += value; remove => inner.OrderStatusChanged -= value; }
+        public event EventHandler<string>? OrderDeleted { add => inner.OrderDeleted += value; remove => inner.OrderDeleted -= value; }
+    }
+
+    /// <summary>
+    /// XD01-689: a tenant-scoped repository's view of <paramref name="inner"/> — an order in <see cref="Hidden"/> belongs
+    /// to another organization, so <see cref="GetByIdAsync"/> doesn't return it; everything else is forwarded unchanged.
+    /// </summary>
+    private sealed class HidingOrderRepository(IServiceOrderRepository inner) : IServiceOrderRepository
+    {
+        public HashSet<string> Hidden { get; } = new(StringComparer.Ordinal);
+
+        public async Task<IServiceOrder?> GetByIdAsync(string id, CancellationToken ct = default) =>
+            Hidden.Contains(id) ? null : await inner.GetByIdAsync(id, ct);
+        public Task<IReadOnlyList<IServiceOrder>> GetAllAsync(CancellationToken ct = default) => inner.GetAllAsync(ct);
+        public Task<IReadOnlyList<IServiceOrder>> GetRootsAsync(CancellationToken ct = default) => inner.GetRootsAsync(ct);
+        public Task<IReadOnlyList<IServiceOrder>> GetChildrenAsync(string parentId, CancellationToken ct = default) => inner.GetChildrenAsync(parentId, ct);
+        public Task<IServiceOrder?> GetParentAsync(string childId, CancellationToken ct = default) => inner.GetParentAsync(childId, ct);
+        public Task<IReadOnlyList<IServiceOrder>> GetByStatusAsync(string status, CancellationToken ct = default) => inner.GetByStatusAsync(status, ct);
+        public Task<IReadOnlyList<IServiceOrder>> GetByAssigneeAsync(string userId, CancellationToken ct = default) => inner.GetByAssigneeAsync(userId, ct);
+        public Task<IReadOnlyList<IServiceOrder>> GetByCreatorAsync(string userId, CancellationToken ct = default) => inner.GetByCreatorAsync(userId, ct);
+        public Task<IReadOnlyList<IServiceOrder>> GetByOrderTypeAsync(string orderTypeId, CancellationToken ct = default) => inner.GetByOrderTypeAsync(orderTypeId, ct);
+        public Task<IReadOnlyList<IServiceOrder>> GetByDateRangeAsync(DateTime from, DateTime toExclusive, CancellationToken ct = default) => inner.GetByDateRangeAsync(from, toExclusive, ct);
+        public Task<IReadOnlyList<IServiceOrder>> GetDispatchedToAsync(string targetId, DispatchTargetType targetType, CancellationToken ct = default) => inner.GetDispatchedToAsync(targetId, targetType, ct);
+        public Task AddAsync(IServiceOrder order, CancellationToken ct = default) => inner.AddAsync(order, ct);
+        public Task UpdateAsync(IServiceOrder order, CancellationToken ct = default) => inner.UpdateAsync(order, ct);
+        public Task AppendDispatchAsync(string orderId, OrderDispatch dispatch, CancellationToken ct = default) => inner.AppendDispatchAsync(orderId, dispatch, ct);
+        public Task AppendActionAsync(string orderId, OrderActionLog entry, CancellationToken ct = default) => inner.AppendActionAsync(orderId, entry, ct);
+        public Task DeleteAsync(string id, CancellationToken ct = default) => inner.DeleteAsync(id, ct);
 
         public event EventHandler<IServiceOrder>? OrderAdded { add => inner.OrderAdded += value; remove => inner.OrderAdded -= value; }
         public event EventHandler<IServiceOrder>? OrderUpdated { add => inner.OrderUpdated += value; remove => inner.OrderUpdated -= value; }

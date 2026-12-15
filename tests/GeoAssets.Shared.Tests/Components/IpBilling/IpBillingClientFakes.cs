@@ -25,14 +25,31 @@ internal static class IpBillingClientFakes
 
         public Action<string> Supersede { get; set; } = _ => throw new InvalidOperationException(UnusedCall);
 
+        /// <summary>XD01-689: the stored header's answer per order id — null (the server's 404) unless a test sets it, or
+        /// throws what a failed read would have.</summary>
+        public Func<string, OficioHeaderView?> Header { get; set; } = _ => null;
+
+        /// <summary>XD01-689: when set, answers the header read instead of <see cref="Header"/> — a test completes the task
+        /// it hands out, so a read can still be pending while the shown order changes.</summary>
+        public Func<string, Task<OficioHeaderView?>>? PendingHeader { get; set; }
+
+        /// <summary>The order ids whose header was read, in order.</summary>
+        public List<string> HeaderReads { get; } = [];
+
+        /// <summary>The order ids calculated, in order.</summary>
+        public List<string> Calculations { get; } = [];
+
         public Task<ServiceOrder> CreateAsync(string municipioIbgeCode, string competencia, string? createdBy, CancellationToken ct = default) =>
             throw new NotSupportedException();
 
         public Task<int> UploadAsync(string orderId, string? numeroPrefeitura, Stream fileStream, string fileName, CancellationToken ct = default) =>
             Answer(() => Upload(orderId));
 
-        public Task<OficioCalculationResult> CalculateAsync(string orderId, string? performedBy, CancellationToken ct = default) =>
-            Answer(() => Calculate(orderId));
+        public Task<OficioCalculationResult> CalculateAsync(string orderId, string? performedBy, CancellationToken ct = default)
+        {
+            Calculations.Add(orderId);
+            return Answer(() => Calculate(orderId));
+        }
 
         public Task<OficioValidationResult> ValidateAsync(string orderId, string? performedBy, CancellationToken ct = default) =>
             Answer(() => Validate(orderId));
@@ -43,6 +60,12 @@ internal static class IpBillingClientFakes
                 Supersede(orderId);
                 return true;
             });
+
+        public Task<OficioHeaderView?> GetHeaderAsync(string orderId, CancellationToken ct = default)
+        {
+            HeaderReads.Add(orderId);
+            return PendingHeader is { } pending ? pending(orderId) : Answer(() => Header(orderId));
+        }
 
         private static Task<T> Answer<T>(Func<T> answer)
         {

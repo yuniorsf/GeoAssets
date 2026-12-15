@@ -28,7 +28,8 @@ namespace GeoAssets.Server.Tests;
 /// XD01-320: when a Fiscalização/Ofício service refuses an order for lacking lamp detail
 /// (<see cref="InspectionLampDetailRequiredException"/>), <c>/upload</c> answers 400 with one row error per line in
 /// the parse-error shape (<c>{ message, errors: [{ rowNumber, column, message }] }</c>) and <c>/validate</c> answers
-/// 422 <c>lamp-detail-required</c> (<c>LampDetailRequiredProblem</c>).
+/// 422 <c>lamp-detail-required</c> (<c>LampDetailRequiredProblem</c>). XD01-689: on the same authenticated host,
+/// <c>GET /oficio/{orderId}/header</c> answers the service's header view, 404 without one, and 401 to an anonymous caller.
 /// </summary>
 public sealed class IpBillingInspectionLampDetailRoutingTests
 {
@@ -114,6 +115,18 @@ public sealed class IpBillingInspectionLampDetailRoutingTests
 
         public Task SupersedeAsync(string serviceOrderId, string? performedBy = null, CancellationToken ct = default) =>
             throw new NotSupportedException();
+
+        /// <summary>XD01-689: what <see cref="GetHeaderAsync"/> answers — null (no header) unless a test sets it.</summary>
+        public OficioHeaderView? StoredHeader { get; set; }
+
+        /// <summary>The order ids whose header was read, in order.</summary>
+        public List<string> HeaderReads { get; } = [];
+
+        public Task<OficioHeaderView?> GetHeaderAsync(string serviceOrderId, CancellationToken ct = default)
+        {
+            HeaderReads.Add(serviceOrderId);
+            return Task.FromResult(StoredHeader);
+        }
     }
 
     private sealed record RowErrorBody(int RowNumber, string Column, string Message);
@@ -250,6 +263,58 @@ public sealed class IpBillingInspectionLampDetailRoutingTests
         problem.Message.Should().Be(AtValidation.Message);
         problem.RequiredFrom.Should().Be("2026-01");
         problem.Missing.Should().Equal(new MissingBody(null, "INST-001", "1"), new MissingBody(null, "INST-003", "2"));
+    }
+
+    // ── XD01-689: GET /oficio/{orderId}/header ───────────────────────────────
+
+    private static readonly OficioHeaderView StoredView = new(
+        "order-1", new Guid("6f1d2c3b-4a59-4687-9a0b-1c2d3e4f5a6b"), "2026-03", "OF-2026-689", IsValidated: false);
+
+    private sealed record HeaderBody(string ServiceOrderId, Guid MunicipioId, string Competencia, string? NumeroPrefeitura, bool IsValidated);
+
+    private sealed record MessageBody(string Message);
+
+    [Fact]
+    public async Task OficioHeader_WithoutAnAuthenticatedCaller_Returns401_AndReadsNothing()
+    {
+        using var harness = await BuildAsync(new InvalidOperationException("not expected"), new InvalidOperationException("not expected"));
+        harness.Oficio.StoredHeader = StoredView;
+        using var anonymous = harness.Server.CreateClient();
+
+        var response = await anonymous.GetAsync(U("/api/ip-billing/oficio/order-1/header"));
+
+        response.StatusCode.Should().Be(HttpStatusCode.Unauthorized, "the route falls under the host's fallback policy, like its siblings");
+        harness.Oficio.HeaderReads.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task OficioHeader_AuthenticatedCaller_Returns200_WithTheStoredHeaderInCamelCase()
+    {
+        using var harness = await BuildAsync(new InvalidOperationException("not expected"), new InvalidOperationException("not expected"));
+        harness.Oficio.StoredHeader = StoredView;
+        using var client = harness.Client();
+
+        var response = await client.GetAsync(U("/api/ip-billing/oficio/order-1/header"));
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var json = await response.Content.ReadAsStringAsync();
+        json.Should().Contain("\"numeroPrefeitura\":\"OF-2026-689\"").And.Contain("\"serviceOrderId\":\"order-1\"");
+        var body = JsonSerializer.Deserialize<HeaderBody>(json, WebJson)!;
+        body.Should().Be(new HeaderBody("order-1", StoredView.MunicipioId, "2026-03", "OF-2026-689", false));
+        harness.Oficio.HeaderReads.Should().Equal("order-1");
+    }
+
+    [Fact]
+    public async Task OficioHeader_NoHeaderForTheCaller_Returns404_WithAMessage()
+    {
+        using var harness = await BuildAsync(new InvalidOperationException("not expected"), new InvalidOperationException("not expected"));
+        using var client = harness.Client();
+
+        var response = await client.GetAsync(U("/api/ip-billing/oficio/order-1/header"));
+
+        response.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await response.Content.ReadFromJsonAsync<MessageBody>(WebJson))!.Message.Should().NotBeNullOrWhiteSpace();
+        harness.Oficio.HeaderReads.Should().Equal("order-1");
     }
 
     [Fact]

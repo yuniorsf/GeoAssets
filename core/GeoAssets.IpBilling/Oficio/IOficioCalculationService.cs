@@ -70,4 +70,11 @@ public interface IOficioCalculationService
         string serviceOrderId,
         string? performedBy = null,
         CancellationToken ct = default);
+
+    /// <summary>
+    /// The stored header of an Ofício order (XD01-689), read-only: <c>null</c> when the order is not visible to the caller
+    /// (the tenant-scoped order store doesn't return it — the header is then never read), is not an Ofício order, or has
+    /// no header yet (nothing uploaded). Never calculates, saves or logs anything.
+    /// </summary>
+    Task<OficioHeaderView?> GetHeaderAsync(string serviceOrderId, CancellationToken ct = default);
 }
