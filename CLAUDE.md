@@ -77,7 +77,7 @@ When `./scripts/verify-agent-worktree.sh` returns a non-zero exit code, intercep
 | Top bar | `apps/GeoAssets.Shared/Components/Layout/TopBar.razor` |
 | Map component | `apps/GeoAssets.Shared/Components/Map/MapContainer.razor` |
 | Context menu | `apps/GeoAssets.Shared/Components/Map/MapContextMenu.razor` |
-| Draw toolbar | `apps/GeoAssets.Shared/Components/Map/DrawToolbar.razor` |
+| Map tool bar (Navigate / Select / Draw, XD01-687) | `apps/GeoAssets.Shared/Components/Map/MapToolBar.razor` (pure logic: `MapToolBarLogic`, `MapDrawTypes`; choices per user and tenant: `MapToolPreferences` over `IMapToolPreferenceStore`; shortcuts: `GeoAssets.mapToolShortcuts`) |
 | Asset form | `apps/GeoAssets.Shared/Components/Assets/AssetForm.razor` |
 | Asset list | `apps/GeoAssets.Shared/Components/Assets/AssetList.razor` |
 | JS interop | `apps/GeoAssets.Shared/wwwroot/js/geoassets.js` |

@@ -2,7 +2,7 @@ namespace GeoAssets.Shared.Interfaces;
 
 /// <summary>
 /// The map's active multi-selection tool (XD01-310). Exactly one is armed at a time, and arming
-/// one is mutually exclusive with <c>DrawToolbar</c>'s feature-drawing modes.
+/// one is mutually exclusive with the map tool bar's Draw mode (<c>MapToolBar</c>, XD01-687).
 /// </summary>
 public enum MapSelectionTool
 {

@@ -149,6 +149,10 @@ internal static class MauiProgram
         // AddGeoAssetsPanelState, whose browser clipboard is only a fallback.
         builder.Services.AddSingleton<IClipboardService>(_ => new MauiClipboardService(Clipboard.Default));
 
+        // The map tool bar's remembered choices live in the app's preferences (XD01-687); registered before
+        // AddGeoAssetsPanelState, whose browser local-storage store is only a fallback.
+        builder.Services.AddSingleton<IMapToolPreferenceStore>(_ => new MauiMapToolPreferenceStore(Preferences.Default));
+
         // Cross-cutting panel state (XD01-82/83) — same self-sufficient-DI wiring as
         // apps/GeoAssets.Web/Program.cs (XD01-84).
         builder.Services.AddGeoAssetsPanelState();

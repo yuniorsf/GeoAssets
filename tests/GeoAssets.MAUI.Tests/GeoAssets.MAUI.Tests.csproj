@@ -16,6 +16,9 @@
     XD01-581: the signed-in authentication state, with MSAL.NET over a seeded token cache and an in-process token endpoint.
     XD01-664: the sign-in page (MauiLogin), compiled here from its .razor through the Razor SDK and rendered with bUnit;
     Linked/Pages/_Imports.razor gives it the app's namespace and usings.
+    XD01-687: the map tool bar's preferences store over MAUI's IPreferences — Microsoft.Maui.Essentials' plain net10.0
+    assembly gives the interface (the app's implicit Microsoft.Maui.Storage using is added below); the store is tested
+    over an in-memory IPreferences, never Preferences.Default.
   -->
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
@@ -32,6 +35,7 @@
     </PackageReference>
     <PackageReference Include="FluentAssertions" Version="7.0.0" />
     <PackageReference Include="Microsoft.Identity.Client" Version="4.90.1" />
+    <PackageReference Include="Microsoft.Maui.Essentials" Version="10.0.51" />
     <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" Version="10.9.0" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.12.0" />
     <PackageReference Include="sqlite-net-pcl" Version="1.11.285" />
@@ -91,11 +95,16 @@
     <Compile Include="..\..\apps\GeoAssets.MAUI\Services\Identity\MauiCurrentUserAccessor.cs" Link="Linked\MauiCurrentUserAccessor.cs" />
     <Compile Include="..\..\apps\GeoAssets.MAUI\Services\Identity\CallerOrganizationStore.cs" Link="Linked\CallerOrganizationStore.cs" />
     <Compile Include="..\..\apps\GeoAssets.MAUI\Services\Identity\RestGeoAuthorizationService.cs" Link="Linked\RestGeoAuthorizationService.cs" />
+    <Compile Include="..\..\apps\GeoAssets.MAUI\Services\MauiMapToolPreferenceStore.cs" Link="Linked\MauiMapToolPreferenceStore.cs" />
     <Compile Include="..\GeoAssets.Provider.PMTiles.Tests\PMTilesTestArchive.cs" Link="Linked\PMTilesTestArchive.cs" />
     <Compile Include="..\GeoAssets.Provider.PMTiles.Tests\TestMvt.cs" Link="Linked\TestMvt.cs" />
     <Compile Include="..\GeoAssets.Provider.PMTiles.Tests\TestPacks.cs" Link="Linked\TestPacks.cs" />
     <Compile Include="..\GeoAssets.Provider.PMTiles.Tests\TestRasterTiles.cs" Link="Linked\TestRasterTiles.cs" />
     <Compile Include="..\GeoAssets.Shared.Tests\TestAssetProvider.cs" Link="Linked\TestAssetProvider.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Microsoft.Maui.Storage" />
   </ItemGroup>
 
   <ItemGroup>

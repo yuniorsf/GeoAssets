@@ -531,98 +531,138 @@ html, body {
     background-color: var(--text-secondary);
 }
 
-/* ─── Draw Toolbar ───────────────────────────────────────────────────────── */
+/* ─── Map tool bar (XD01-687) ────────────────────────────────────────────── */
+/* One bar, top centre: Navigate | Select ▾ | Draw ▾, the active mode's context strip and the selection chip. The dock
+   spans the map between the zoom control (top-left, Leaflet's and MapLibre's) and the properties panel (right), so the
+   bar never covers either; the selection notice and a refused write hang under it. Theme tokens only, so it reads the
+   same in Mocha and Latte. Every target is at least 44 px. */
 
-.draw-toolbar {
+.map-tool-dock {
     position: absolute;
     top: 10px;
-    left: 50%;
-    transform: translateX(-50%);
-    z-index: 1000;
+    left: 56px;
+    right: 56px;
+    z-index: 1001;
     display: flex;
-    gap: 6px;
-    background: var(--panel-bg);
-    border: 1px solid var(--panel-border);
-    border-radius: 8px;
-    padding: 6px 10px;
-    box-shadow: 0 4px 12px rgba(0,0,0,0.4);
-}
-
-.draw-btn {
-    display: flex;
+    flex-direction: column;
     align-items: center;
-    gap: 5px;
-    padding: 6px 12px;
-    border: 1px solid var(--panel-border);
-    border-radius: 6px;
-    background: transparent;
-    color: var(--text-primary);
-    cursor: pointer;
-    font-size: 0.82rem;
-    transition: background 0.15s, border-color 0.15s;
+    gap: 6px;
+    pointer-events: none;
 }
 
-.draw-btn:hover { background: rgba(137, 180, 250, 0.1); border-color: var(--accent); }
-.draw-btn.active { background: rgba(137, 180, 250, 0.2); border-color: var(--accent); color: var(--accent); }
-.draw-btn.cancel  { color: var(--danger); border-color: var(--danger); }
+.map-tool-dock > * { pointer-events: auto; }
 
-/* ─── Selection Toolbar (XD01-310) ───────────────────────────────────────── */
-/* Bottom-centre, so it never collides with the draw toolbar (top-centre), Leaflet's zoom
-   control (top-left) or the properties panel (right). Colours come from the theme tokens only,
-   so it reads the same in Mocha and Latte. */
+/* A narrow map (a wide sidebar, the properties panel open) gets the phone layout's bar, not just a narrow screen. */
+.map-tool-dock { container-type: inline-size; }
 
-.selection-toolbar {
-    position: absolute;
-    bottom: 24px;
-    left: 50%;
-    transform: translateX(-50%);
-    z-index: 1000;
+@container (max-width: 440px) {
+    .map-tool-bar { width: 100%; }
+    .map-tool-label {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        padding: 0;
+        margin: -1px;
+        overflow: hidden;
+        clip: rect(0, 0, 0, 0);
+        white-space: nowrap;
+        border: 0;
+    }
+    .map-tool-segments { flex: 1 1 100%; justify-content: center; }
+    .map-tool-context,
+    .map-selection-chip { flex: 1 1 100%; padding-left: 0; border-left: none; }
+    .map-tool-hint { max-width: 100%; white-space: normal; }
+}
+
+.map-tool-dock.map-tool-dock-beside-panel { right: 320px; }
+
+.map-tool-bar {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     justify-content: center;
-    gap: 8px;
-    max-width: calc(100% - 20px);
+    gap: 6px;
+    max-width: 100%;
+    padding: 4px;
     background: var(--panel-bg);
     border: 1px solid var(--panel-border);
-    border-radius: 8px;
-    padding: 6px 10px;
-    font-size: 0.82rem;
+    border-radius: 10px;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
     color: var(--text-primary);
+    font-size: 0.85rem;
 }
 
-.selection-toolbar-label { font-size: 0.8rem; color: var(--text-secondary); }
+.map-tool-segments {
+    display: inline-flex;
+    align-items: stretch;
+    gap: 2px;
+    padding: 2px;
+    border-radius: 8px;
+    background: var(--surface-tint-weak);
+}
 
-/* Bootstrap hardcodes its per-button vars, so the toggle buttons map them to the tokens here.
-   The border and hover rules are restated because this file's own generic .btn rule (further
-   down) resets the border to transparent and dims on hover. */
-.selection-toolbar .selection-btn {
-    --bs-btn-color: var(--text-primary);
-    --bs-btn-bg: transparent;
-    --bs-btn-border-color: var(--panel-border);
-    --bs-btn-hover-color: var(--text-primary);
-    --bs-btn-hover-bg: var(--surface-tint-strong);
-    --bs-btn-hover-border-color: var(--accent);
-    --bs-btn-active-color: var(--on-accent);
-    --bs-btn-active-bg: var(--accent);
-    --bs-btn-active-border-color: var(--accent);
-    --bs-btn-disabled-color: var(--text-secondary);
-    --bs-btn-disabled-bg: transparent;
-    --bs-btn-disabled-border-color: var(--panel-border);
-    --bs-btn-disabled-opacity: 1;
+.map-tool-split { position: relative; display: inline-flex; }
+
+.map-tool-segment,
+.map-tool-caret,
+.map-tool-subtool,
+.map-tool-cancel,
+.map-selection-clear,
+.map-selection-order {
     display: inline-flex;
     align-items: center;
-    gap: 5px;
-    padding: 4px 10px;
-    font-size: 0.82rem;
-    border-color: var(--bs-btn-border-color);
+    justify-content: center;
+    gap: 6px;
+    min-width: 44px;
+    min-height: 44px;
+    padding: 0 12px;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--text-primary);
+    font: inherit;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: background-color 0.15s, border-color 0.15s, color 0.15s;
 }
 
-.selection-toolbar .selection-btn:hover    { opacity: 1; border-color: var(--bs-btn-hover-border-color); }
-.selection-toolbar .selection-btn.active   { border-color: var(--bs-btn-active-border-color); }
-.selection-toolbar .selection-btn:disabled { border-color: var(--bs-btn-disabled-border-color); }
+.map-tool-caret { padding: 0; }
 
-.selection-btn:focus-visible,
+.map-tool-split .map-tool-segment { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.map-tool-split .map-tool-caret   { border-top-left-radius: 0; border-bottom-left-radius: 0; }
+
+.map-tool-segment:hover:not(:disabled),
+.map-tool-caret:hover:not(:disabled),
+.map-tool-subtool:hover:not(:disabled),
+.map-selection-clear:hover:not(:disabled) { background: var(--surface-tint-strong); }
+
+.map-tool-segment.active,
+.map-tool-segment.active + .map-tool-caret {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: var(--on-accent);
+}
+
+.map-tool-segment.active + .map-tool-caret { border-left-color: var(--surface-tint-strong); }
+
+.map-tool-caret.open { background: var(--surface-tint-strong); }
+
+.map-tool-segment:disabled,
+.map-tool-caret:disabled,
+.map-selection-clear:disabled {
+    color: var(--text-secondary);
+    opacity: 0.6;
+    cursor: not-allowed;
+}
+
+.map-tool-segment:focus-visible,
+.map-tool-caret:focus-visible,
+.map-tool-subtool:focus-visible,
+.map-tool-cancel:focus-visible,
+.map-selection-clear:focus-visible,
+.map-selection-order:focus-visible,
+.map-tool-menu-item:focus-visible,
+.map-draw-item:focus-visible,
 .selection-notice .btn-close:focus-visible {
     outline: 2px solid var(--accent);
     outline-offset: 2px;
@@ -630,90 +670,148 @@ html, body {
     z-index: 2;
 }
 
-.selection-count {
+.map-tool-icon { font-size: 1rem; line-height: 1; }
+
+.map-tool-context,
+.map-selection-chip {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    padding-left: 8px;
+    border-left: 1px solid var(--panel-border);
+}
+
+.map-tool-subtool.active {
+    background: var(--surface-tint-strong);
+    border-color: var(--accent);
+}
+
+.map-tool-draw-type {
+    max-width: 14rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-weight: 600;
+}
+
+.map-tool-draw-geometry,
+.map-tool-hint { color: var(--text-secondary); font-size: 0.8rem; }
+
+.map-tool-hint { max-width: 20rem; }
+
+.map-tool-cancel { color: var(--danger); border-color: var(--danger); }
+.map-tool-cancel:hover { background: var(--danger); color: var(--on-accent); }
+
+.map-selection-count {
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    min-width: 7.5em;
-    color: var(--text-primary);
+    padding: 0 6px;
+    font-weight: 600;
     font-variant-numeric: tabular-nums;
 }
 
-.selection-notice {
-    flex-basis: 100%;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px;
-    padding: 6px 10px;
-    border: 1px solid var(--selection-notice-color);
-    border-left-width: 4px;
-    border-radius: 6px;
-    background: var(--surface-tint);
-    color: var(--text-primary);
-}
-
-.selection-notice-error   { --selection-notice-color: var(--danger); }
-.selection-notice-warning { --selection-notice-color: var(--warning); }
-
-/* ─── Draw Toolbar: AssetType palette (XD01-117) ────────────────────────── */
-
-.draw-type-picker { position: relative; }
-
-.draw-type-trigger {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    padding: 6px 12px;
-    border: 1px solid var(--panel-border);
-    border-radius: 6px;
+.map-selection-order { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.map-selection-order:hover:not(:disabled) { opacity: 0.9; }
+.map-selection-order:disabled {
     background: transparent;
-    color: var(--text-primary);
-    cursor: pointer;
-    font-size: 0.82rem;
+    border-color: var(--panel-border);
+    color: var(--text-secondary);
+    cursor: not-allowed;
 }
-.draw-type-trigger:hover { background: rgba(137, 180, 250, 0.1); border-color: var(--accent); }
-.draw-type-trigger.active { background: rgba(137, 180, 250, 0.2); border-color: var(--accent); color: var(--accent); }
 
-.draw-type-backdrop { position: fixed; inset: 0; z-index: 1400; }
+/* The Select and Draw menus: under their segment; below 576 px, full-width sheets (further down). */
+.map-tool-backdrop { position: fixed; inset: 0; z-index: 1490; }
 
-.draw-type-dropdown {
+.map-tool-menu {
     position: absolute;
     top: calc(100% + 6px);
     left: 0;
     z-index: 1500;
     display: flex;
     flex-direction: column;
-    gap: 6px;
-    min-width: 220px;
-    max-height: 320px;
-    padding: 8px;
-}
-
-.draw-type-list {
-    display: flex;
-    flex-direction: column;
     gap: 2px;
-    overflow-y: auto;
-    max-height: 260px;
+    min-width: 200px;
+    padding: 6px;
+    background: var(--panel-bg);
+    border: 1px solid var(--panel-border);
+    border-radius: 8px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+    color: var(--text-primary);
 }
 
-.draw-type-row {
+.map-draw-menu {
+    width: min(320px, calc(100vw - 24px));
+    max-height: min(440px, 70vh);
+}
+
+.map-draw-search { flex-shrink: 0; min-height: 44px; margin-bottom: 4px; }
+
+.map-draw-groups { display: flex; flex-direction: column; gap: 4px; min-height: 0; overflow-y: auto; }
+
+.map-draw-group { display: flex; flex-direction: column; gap: 2px; }
+
+.map-draw-group-label {
+    padding: 6px 10px 2px;
+    color: var(--text-secondary);
+    font-size: 0.72rem;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+}
+
+.map-tool-menu-item,
+.map-draw-item {
     display: flex;
     align-items: center;
     gap: 8px;
-    padding: 6px 10px;
+    width: 100%;
+    min-height: 44px;
+    padding: 0 10px;
     border: none;
     border-radius: 6px;
     background: transparent;
     color: var(--text-primary);
-    cursor: pointer;
-    font-size: 0.85rem;
+    font: inherit;
     text-align: left;
+    cursor: pointer;
 }
-.draw-type-row:hover:not(:disabled) { background: var(--surface-tint); }
-.draw-type-row.active { background: rgba(137, 180, 250, 0.15); }
-.draw-type-row:disabled { opacity: 0.5; cursor: not-allowed; }
+
+.map-tool-menu-item:hover,
+.map-tool-menu-item:focus-visible,
+.map-draw-item:hover:not(:disabled),
+.map-draw-item:focus-visible { background: var(--surface-tint); }
+
+.map-tool-menu-item.active { color: var(--accent); font-weight: 600; }
+
+.map-draw-item:disabled { opacity: 0.5; cursor: not-allowed; }
+
+.map-draw-item-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.map-draw-item-geometry { flex-shrink: 0; color: var(--text-secondary); }
+
+.map-draw-empty { padding: 8px; }
+
+/* The last gesture's message (XD01-310), under the bar. */
+.selection-notice {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    max-width: min(36rem, 100%);
+    padding: 6px 10px;
+    border: 1px solid var(--selection-notice-color);
+    border-left-width: 4px;
+    border-radius: 6px;
+    background: var(--panel-bg);
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
+    color: var(--text-primary);
+    font-size: 0.82rem;
+}
+
+.selection-notice-error   { --selection-notice-color: var(--danger); }
+.selection-notice-warning { --selection-notice-color: var(--warning); }
 
 /* ─── Asset List ─────────────────────────────────────────────────────────── */
 
@@ -2054,19 +2152,9 @@ textarea.form-control { resize: vertical; min-height: 70px; }
 
     .properties-panel { position: fixed; right: 0; left: 0; bottom: 0; top: auto; width: auto; border-radius: 12px 12px 0 0; max-height: 60vh; }
 
-    /* The map toolbars span the map and wrap their buttons instead of running past its edges (XD01-620).
-       They wrap rather than scroll so the draw toolbar's type dropdown is not clipped. */
-    .draw-toolbar,
-    .selection-toolbar {
-        left: 8px;
-        right: 8px;
-        transform: none;
-        max-width: none;
-    }
-    .draw-toolbar { flex-wrap: wrap; align-items: center; justify-content: center; }
-    .draw-btn,
-    .draw-type-trigger { white-space: nowrap; }
-    .selection-toolbar .btn-group { flex-wrap: wrap; justify-content: center; }
+    /* The map tool bar (XD01-687) spans the map beside the zoom control: the properties panel is a bottom sheet here. */
+    .map-tool-dock,
+    .map-tool-dock.map-tool-dock-beside-panel { right: 8px; }
 
     /* The provider-connection dialog fills the visible screen (dvh, so a browser's toolbars never hide the footer);
        the plugin list sits above the form and only the body scrolls. */
@@ -2323,14 +2411,9 @@ textarea.form-control { resize: vertical; min-height: 70px; }
 
 .order-target-work-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 
-/* XD01-495: a feature write the server refused (rolled back), over the top of the map until dismissed. */
+/* XD01-495: a feature write the server refused (rolled back), under the map tool bar (XD01-687) until dismissed. */
 .map-write-rejected {
-    position: absolute;
-    top: 0.75rem;
-    left: 50%;
-    transform: translateX(-50%);
-    z-index: 1000;
-    max-width: min(36rem, calc(100% - 2rem));
+    max-width: min(36rem, 100%);
     margin: 0;
 }
 
@@ -2672,6 +2755,41 @@ textarea.form-control { resize: vertical; min-height: 70px; }
 
 @media (max-width: 576px) {
     .topbar-status-text { display: none; }
+}
+
+/* The map tool bar below 576 px (XD01-687): icon-only segments (their labels stay their accessible names and tooltips),
+   the context strip and the selection chip on a second row, and the menus as full-width sheets. */
+@media (max-width: 575.98px) {
+    .map-tool-bar { width: 100%; }
+    .map-tool-label {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        padding: 0;
+        margin: -1px;
+        overflow: hidden;
+        clip: rect(0, 0, 0, 0);
+        white-space: nowrap;
+        border: 0;
+    }
+    .map-tool-segments { flex: 1 1 100%; justify-content: center; }
+    .map-tool-context,
+    .map-selection-chip { flex: 1 1 100%; padding-left: 0; border-left: none; }
+    .map-tool-hint { max-width: 100%; white-space: normal; }
+    .map-tool-backdrop { background: rgba(0, 0, 0, 0.3); }
+    .map-tool-menu,
+    .map-draw-menu {
+        position: fixed;
+        top: auto;
+        right: 0;
+        bottom: 0;
+        left: 0;
+        width: auto;
+        min-width: 0;
+        max-height: 70vh;
+        border-radius: 12px 12px 0 0;
+        overflow-y: auto;
+    }
 }
 
 /* ─── Entity identity & copyable ID badges (XD01-681) ─────────────────────

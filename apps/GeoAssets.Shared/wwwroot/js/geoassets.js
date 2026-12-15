@@ -2372,6 +2372,85 @@ window.GeoAssets = (function () {
         }
     }
 
+    // ─── Map tool bar shortcuts (XD01-687) ───────────────────────────────────
+    // N (Navigate), S (Select), D (Draw) and Escape, for the map tool bar of one map div. Keys typed into a text field,
+    // the properties panel, a dialog or the bar's own menus (type-ahead) are left alone, as are chords. The capture phase
+    // runs before the area tools' own Escape handler, so the gesture is still in progress when it is measured.
+
+    const _toolShortcuts = new Map();   // divId → { dotNetRef, onKey }
+
+    const _SHORTCUT_KEYS = { n: 'n', s: 's', d: 'd', escape: 'escape' };
+
+    const _SHORTCUT_IGNORED_TARGETS = 'input, textarea, select, [contenteditable], [contenteditable="true"], .properties-panel, .modal, .map-tool-menu';
+
+    /** The shortcut a keydown means ('n' | 's' | 'd' | 'escape'), or null when it should be left alone. */
+    function _mapToolShortcutOf(e) {
+        if (!e || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return null;
+        const key = _SHORTCUT_KEYS[String(e.key ?? '').toLowerCase()];
+        if (!key) return null;
+        const target = e.target;
+        if (target && typeof target.closest === 'function') {
+            if (target.isContentEditable || target.closest(_SHORTCUT_IGNORED_TARGETS)) return null;
+        }
+        return key;
+    }
+
+    /** Whether an unfinished drawing or box/fence has at least one placed vertex (best effort, per renderer). */
+    function _gestureInProgress(divId) {
+        const maplibre = window.GeoAssetsMapLibre;
+        if (maplibre && typeof maplibre.isGestureInProgress === 'function' && maplibre.isGestureInProgress(divId)) return true;
+        const state = _maps[divId];
+        const pm = state && state.map.pm;
+        if (!pm || !pm.Draw || !pm.globalDrawModeEnabled()) return false;
+        try {
+            const shape = typeof pm.Draw.getActiveShape === 'function' ? pm.Draw.getActiveShape() : null;
+            const draw = shape ? pm.Draw[shape] : null;
+            if (!draw) return false;
+            if (shape === 'Rectangle') return !!(draw._startMarker && draw._layerGroup && draw._layerGroup.hasLayer(draw._startMarker));
+            const layer = draw._layer;
+            if (!layer || typeof layer.getLatLngs !== 'function') return false;
+            const latLngs = layer.getLatLngs();
+            const ring = Array.isArray(latLngs[0]) ? latLngs[0] : latLngs;
+            return ring.length > 0;
+        } catch (_) {
+            return false;
+        }
+    }
+
+    /** Whether the map div is not on screen (its page kept alive but hidden, display:none) — its shortcuts then rest. */
+    function _mapIsHidden(divId) {
+        if (typeof document.getElementById !== 'function') return false;
+        const element = document.getElementById(divId);
+        return !!element && typeof element.getClientRects === 'function' && element.getClientRects().length === 0;
+    }
+
+    function _attachMapToolShortcuts(dotNetRef, divId) {
+        _detachMapToolShortcuts(divId);
+        if (!dotNetRef) return;
+        const onKey = e => {
+            const key = _mapToolShortcutOf(e);
+            if (!key || _mapIsHidden(divId)) return;
+            const gesture = _gestureInProgress(divId);
+            if (key !== 'escape') e.preventDefault();
+            dotNetRef.invokeMethodAsync('OnMapToolShortcutFromJs', key, gesture).catch(() => { /* component gone */ });
+        };
+        document.addEventListener('keydown', onKey, true);
+        _toolShortcuts.set(divId, { dotNetRef, onKey });
+    }
+
+    function _detachMapToolShortcuts(divId) {
+        const entry = _toolShortcuts.get(divId);
+        if (!entry) return;
+        document.removeEventListener('keydown', entry.onKey, true);
+        _toolShortcuts.delete(divId);
+    }
+
+    const mapToolShortcuts = Object.freeze({
+        attach: _attachMapToolShortcuts,
+        detach: _detachMapToolShortcuts,
+        shortcutOf: _mapToolShortcutOf
+    });
+
     // ─── Public API ──────────────────────────────────────────────────────────
 
     return {
@@ -2422,6 +2501,7 @@ window.GeoAssets = (function () {
         downloadAsFile,
         saveBinaryFilePicker,
         downloadBinaryFile,
-        copyText
+        copyText,
+        mapToolShortcuts
     };
 })();

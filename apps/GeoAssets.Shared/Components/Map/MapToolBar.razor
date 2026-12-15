@@ -1,0 +1,317 @@
+@inherits GeoAssets.Shared.Components.Localization.LocalizedComponentBase
+
+<div class="map-tool-bar" role="toolbar" aria-label="@L["map.tools.toolbar"]" data-mode="@ModeName">
+    <div class="map-tool-segments">
+        <button type="button"
+                class="map-tool-segment @(_mode == MapToolMode.Navigate ? "active" : null)"
+                data-segment="navigate"
+                aria-pressed="@(_mode == MapToolMode.Navigate ? "true" : "false")"
+                aria-label="@Shortcut("map.tools.navigate", "N")"
+                title="@Shortcut("map.tools.navigate", "N")"
+                tabindex="@TabIndexOf(NavigateId)"
+                @ref="_refs[NavigateId]"
+                @onclick="NavigateClickedAsync"
+                @onfocus="() => OnToolbarFocus(NavigateId)"
+                @onkeydown="e => OnToolbarKeyDown(e, NavigateId)">
+            <span class="map-tool-icon" aria-hidden="true">✋</span>
+            <span class="map-tool-label">@L["map.tools.navigate"]</span>
+        </button>
+
+        <div class="map-tool-split">
+            <button type="button"
+                    class="map-tool-segment @(_mode == MapToolMode.Select ? "active" : null)"
+                    data-segment="select"
+                    aria-pressed="@(_mode == MapToolMode.Select ? "true" : "false")"
+                    aria-label="@Shortcut("map.tools.select", "S")"
+                    title="@Shortcut("map.tools.select", "S")"
+                    tabindex="@TabIndexOf(SelectId)"
+                    @ref="_refs[SelectId]"
+                    @onclick="SelectMainAsync"
+                    @onfocus="() => OnToolbarFocus(SelectId)"
+                    @onkeydown="e => OnToolbarKeyDown(e, SelectId)">
+                <span class="map-tool-icon" aria-hidden="true">@ToolGlyph(_selectTool)</span>
+                <span class="map-tool-label">@L["map.tools.select"]</span>
+            </button>
+            <button type="button"
+                    class="map-tool-caret @(IsMenuOpen(MenuSelect) ? "open" : null)"
+                    data-menu="select"
+                    aria-haspopup="menu"
+                    aria-expanded="@(IsMenuOpen(MenuSelect) ? "true" : "false")"
+                    aria-controls="@MenuId(MenuSelect)"
+                    aria-label="@L["map.tools.selectMenu"]"
+                    title="@L["map.tools.selectMenu"]"
+                    tabindex="@TabIndexOf(SelectCaretId)"
+                    @ref="_refs[SelectCaretId]"
+                    @onclick="() => ToggleMenu(MenuSelect)"
+                    @onfocus="() => OnToolbarFocus(SelectCaretId)"
+                    @onkeydown="e => OnToolbarKeyDown(e, SelectCaretId)">
+                <span aria-hidden="true">▾</span>
+            </button>
+
+            @if (IsMenuOpen(MenuSelect))
+            {
+                <div class="map-tool-backdrop" @onclick="CloseMenu"></div>
+                <div class="map-tool-menu" data-menu="select" role="menu" id="@MenuId(MenuSelect)" aria-label="@L["map.tools.selectMenu"]">
+                    @foreach (var tool in SelectTools)
+                    {
+                        var id = MenuItemId(tool);
+                        var checkedTool = tool == (_mode == MapToolMode.Select ? _selectTool : _preferences.LastSelectTool);
+                        <button type="button"
+                                class="map-tool-menu-item @(checkedTool ? "active" : null)"
+                                role="menuitemradio"
+                                data-tool="@ToolName(tool)"
+                                aria-checked="@(checkedTool ? "true" : "false")"
+                                title="@L[ToolTitleKey(tool)]"
+                                tabindex="-1"
+                                @ref="_refs[id]"
+                                @onclick="() => ArmSelectToolAsync(tool)"
+                                @onkeydown="e => OnMenuItemKeyDown(e, id)">
+                            <span class="map-tool-icon" aria-hidden="true">@ToolGlyph(tool)</span>
+                            <span>@L[ToolLabelKey(tool)]</span>
+                        </button>
+                    }
+                </div>
+            }
+        </div>
+
+        <div class="map-tool-split">
+            <button type="button"
+                    class="map-tool-segment @(_mode == MapToolMode.Draw ? "active" : null)"
+                    data-segment="draw"
+                    aria-pressed="@(_mode == MapToolMode.Draw ? "true" : "false")"
+                    aria-label="@Shortcut("map.tools.draw", "D")"
+                    aria-description="@DrawDisabledText"
+                    title="@SegmentTitle("map.tools.draw", "D", DrawDisabledText)"
+                    disabled="@DrawDisabled"
+                    tabindex="@TabIndexOf(DrawId)"
+                    @ref="_refs[DrawId]"
+                    @onclick="DrawMainAsync"
+                    @onfocus="() => OnToolbarFocus(DrawId)"
+                    @onkeydown="e => OnToolbarKeyDown(e, DrawId)">
+                <span class="map-tool-icon" aria-hidden="true">✎</span>
+                <span class="map-tool-label">@L["map.tools.draw"]</span>
+            </button>
+            <button type="button"
+                    class="map-tool-caret @(IsMenuOpen(MenuDraw) ? "open" : null)"
+                    data-menu="draw"
+                    aria-haspopup="menu"
+                    aria-expanded="@(IsMenuOpen(MenuDraw) ? "true" : "false")"
+                    aria-controls="@MenuId(MenuDraw)"
+                    aria-label="@L["map.tools.drawMenu"]"
+                    aria-description="@DrawDisabledText"
+                    title="@(DrawDisabledText ?? L["map.tools.drawMenu"])"
+                    disabled="@DrawDisabled"
+                    tabindex="@TabIndexOf(DrawCaretId)"
+                    @ref="_refs[DrawCaretId]"
+                    @onclick="() => ToggleMenu(MenuDraw)"
+                    @onfocus="() => OnToolbarFocus(DrawCaretId)"
+                    @onkeydown="e => OnToolbarKeyDown(e, DrawCaretId)">
+                <span aria-hidden="true">▾</span>
+            </button>
+
+            @if (IsMenuOpen(MenuDraw))
+            {
+                var menu = BuildDrawMenu();
+                <div class="map-tool-backdrop" @onclick="CloseMenu"></div>
+                <div class="map-tool-menu map-draw-menu" data-menu="draw" role="menu" id="@MenuId(MenuDraw)" aria-label="@L["map.tools.drawMenu"]">
+                    <input type="search"
+                           class="form-control form-control-sm map-draw-search"
+                           placeholder="@L["draw.typeSearch"]"
+                           aria-label="@L["draw.typeSearch"]"
+                           autocomplete="off"
+                           @ref="_refs[SearchRefId]"
+                           @bind="_search"
+                           @bind:event="oninput"
+                           @onkeydown="OnSearchKeyDownAsync" />
+
+                    <div class="map-draw-groups">
+                        @foreach (var group in TypedGroups(menu))
+                        {
+                            <div class="map-draw-group" data-group="@group.Key" role="group" aria-label="@L[group.LabelKey]">
+                                <div class="map-draw-group-label" aria-hidden="true">@L[group.LabelKey]</div>
+                                @foreach (var type in group.Types)
+                                {
+                                    var id = DrawItemId(group.Key, type);
+                                    var geometry = type.AllowedGeometryType;
+                                    if (group.Enabled && geometry is { } shape)
+                                    {
+                                        <button type="button"
+                                                class="map-draw-item"
+                                                role="menuitem"
+                                                data-type-id="@type.Id"
+                                                title="@type.Name"
+                                                tabindex="-1"
+                                                @ref="_refs[id]"
+                                                @onclick="() => ArmDrawAsync(new MapDrawChoice(type.Id, shape))"
+                                                @onkeydown="e => OnMenuItemKeyDown(e, id)">
+                                            <LayerLegendSwatchIcon Swatch="@SwatchOf(type)" />
+                                            <span class="map-draw-item-name">@type.Name</span>
+                                            <span class="map-draw-item-geometry" aria-hidden="true">@ShapeGlyph(geometry)</span>
+                                        </button>
+                                    }
+                                    else
+                                    {
+                                        <button type="button"
+                                                class="map-draw-item"
+                                                role="menuitem"
+                                                data-type-id="@type.Id"
+                                                disabled
+                                                aria-disabled="true"
+                                                title="@L["draw.anyGeometryHint"]"
+                                                tabindex="-1">
+                                            <LayerLegendSwatchIcon Swatch="@SwatchOf(type)" />
+                                            <span class="map-draw-item-name">@type.Name</span>
+                                            <span class="map-draw-item-geometry" aria-hidden="true">@ShapeGlyph(geometry)</span>
+                                        </button>
+                                    }
+                                }
+                            </div>
+                        }
+
+                        @if (menu.WithoutType.Count > 0)
+                        {
+                            <div class="map-draw-group" data-group="untyped" role="group" aria-label="@L["map.tools.draw.withoutType"]">
+                                <div class="map-draw-group-label" aria-hidden="true">@L["map.tools.draw.withoutType"]</div>
+                                @foreach (var shape in menu.WithoutType)
+                                {
+                                    var id = ShapeItemId(shape);
+                                    <button type="button"
+                                            class="map-draw-item"
+                                            role="menuitem"
+                                            data-geometry="@ShapeName(shape)"
+                                            tabindex="-1"
+                                            @ref="_refs[id]"
+                                            @onclick="() => ArmDrawAsync(new MapDrawChoice(null, shape))"
+                                            @onkeydown="e => OnMenuItemKeyDown(e, id)">
+                                        <span class="map-draw-item-geometry" aria-hidden="true">@ShapeGlyph(shape)</span>
+                                        <span class="map-draw-item-name">@L[ShapeLabelKey(shape)]</span>
+                                    </button>
+                                }
+                            </div>
+                        }
+
+                        @if (menu.IsEmpty)
+                        {
+                            <div class="empty-state map-draw-empty">@L["assets.noResults"]</div>
+                        }
+                    </div>
+                </div>
+            }
+        </div>
+    </div>
+
+    @if (_mode == MapToolMode.Select)
+    {
+        <div class="map-tool-context" data-context="select" role="group" aria-label="@L["map.tools.select"]">
+            @foreach (var tool in SelectTools)
+            {
+                var id = SubtoolId(tool);
+                var pressed = tool == _selectTool;
+                <button type="button"
+                        class="map-tool-subtool @(pressed ? "active" : null)"
+                        data-tool="@ToolName(tool)"
+                        aria-pressed="@(pressed ? "true" : "false")"
+                        title="@L[ToolTitleKey(tool)]"
+                        tabindex="@TabIndexOf(id)"
+                        @ref="_refs[id]"
+                        @onclick="() => ArmSelectToolAsync(tool)"
+                        @onfocus="() => OnToolbarFocus(id)"
+                        @onkeydown="e => OnToolbarKeyDown(e, id)">
+                    <span class="map-tool-icon" aria-hidden="true">@ToolGlyph(tool)</span>
+                    <span>@L[ToolLabelKey(tool)]</span>
+                </button>
+            }
+        </div>
+    }
+    else if (_mode == MapToolMode.Draw && _drawing is { } drawing)
+    {
+        <div class="map-tool-context" data-context="draw" role="group" aria-label="@L["map.tools.draw"]">
+            @if (DrawingType is { } drawingType)
+            {
+                <LayerLegendSwatchIcon Swatch="@SwatchOf(drawingType)" />
+                <span class="map-tool-draw-type">@drawingType.Name</span>
+                <span class="map-tool-draw-geometry">
+                    <span aria-hidden="true">@ShapeGlyph(drawing.Geometry)</span>
+                    @L[ShapeLabelKey(drawing.Geometry)]
+                </span>
+            }
+            else
+            {
+                <span class="map-tool-draw-type">
+                    <span aria-hidden="true">@ShapeGlyph(drawing.Geometry)</span>
+                    @L[ShapeLabelKey(drawing.Geometry)]
+                </span>
+            }
+            <span class="map-tool-hint">@L[HintKey(drawing.Geometry)]</span>
+            <button type="button"
+                    class="map-tool-cancel"
+                    tabindex="@TabIndexOf(CancelId)"
+                    @ref="_refs[CancelId]"
+                    @onclick="CancelDrawingAsync"
+                    @onfocus="() => OnToolbarFocus(CancelId)"
+                    @onkeydown="e => OnToolbarKeyDown(e, CancelId)">
+                @L["draw.cancel"]
+            </button>
+        </div>
+    }
+
+    @if (ShowChip)
+    {
+        <div class="map-selection-chip">
+            <span class="map-selection-count" role="status" aria-live="polite" aria-atomic="true">
+                @if (SelectionBusy)
+                {
+                    <span class="spinner-border spinner-border-sm" aria-hidden="true"></span>
+                    <span>@L["map.select.resolving"]</span>
+                }
+                else
+                {
+                    @L.GetString(MapToolBarLogic.CountKey(SelectionCount), SelectionCount)
+                }
+            </span>
+            <button type="button"
+                    class="map-selection-clear"
+                    disabled="@(SelectionCount == 0)"
+                    aria-label="@L["map.select.clear.title"]"
+                    title="@L["map.select.clear.title"]"
+                    tabindex="@TabIndexOf(ClearId)"
+                    @ref="_refs[ClearId]"
+                    @onclick="ClearSelectionAsync"
+                    @onfocus="() => OnToolbarFocus(ClearId)"
+                    @onkeydown="e => OnToolbarKeyDown(e, ClearId)">
+                <span aria-hidden="true">✕</span>
+                <span class="map-selection-label">@L["map.select.clear"]</span>
+            </button>
+            @if (OnCreateOrder.HasDelegate)
+            {
+                <button type="button"
+                        class="map-selection-order"
+                        disabled="@(!MapToolBarLogic.CanCreateOrder(SelectionCount, SelectionBusy))"
+                        title="@L["map.select.createOrder.title"]"
+                        tabindex="@TabIndexOf(OrderId)"
+                        @ref="_refs[OrderId]"
+                        @onclick="CreateOrderAsync"
+                        @onfocus="() => OnToolbarFocus(OrderId)"
+                        @onkeydown="e => OnToolbarKeyDown(e, OrderId)">
+                    <span aria-hidden="true">＋</span>
+                    <span class="map-selection-label">@L["map.select.createOrder"]</span>
+                </button>
+            }
+        </div>
+    }
+</div>
+
+@if (SelectionNotice is { } notice)
+{
+    <div class="selection-notice @(notice.IsError ? "selection-notice-error" : "selection-notice-warning")"
+         role="@(notice.IsError ? "alert" : "status")">
+        <span>@L.GetString(MapToolBarLogic.NoticeKey(notice.Kind), notice.Count, notice.Limit)</span>
+        <button type="button"
+                class="btn-close"
+                aria-label="@L["map.select.notice.dismiss"]"
+                title="@L["map.select.notice.dismiss"]"
+                @onclick="DismissNoticeAsync"></button>
+    </div>
+}
+
+<span class="visually-hidden map-tool-announcer" role="status" aria-live="polite">@_announcement</span>

@@ -3741,6 +3741,21 @@ function setSelectionTool(divId, tool) {
     if (isArea) state.draw.setMode(next === 'box' ? 'rectangle' : 'fence');
 }
 
+/**
+ * Whether an unfinished drawing or box/fence on `divId` has a placed vertex (XD01-687): terra-draw's mode is in its
+ * 'drawing' state from the first click until the shape finishes or is cancelled. The map tool bar's Escape asks it.
+ */
+function isGestureInProgress(divId) {
+    const state = _maps[divId];
+    const draw = state?.draw;
+    if (!draw || (!state.drawMode && !isAreaTool(state.selectionTool))) return false;
+    try {
+        return typeof draw.getModeState === 'function' && draw.getModeState() === 'drawing';
+    } catch {
+        return false;
+    }
+}
+
 /** Edits a rendered feature with terra-draw's select mode (the double-click gesture's API). */
 function editFeature(divId, featureId) {
     const state = _maps[divId];
@@ -4123,6 +4138,7 @@ const api = Object.freeze({
     setSnapTargetLayer,
     clearSnapTargetScope,
     setSelectionTool,
+    isGestureInProgress,
     editFeature,
     stopEditing,
     renderFeature,
