@@ -16,7 +16,7 @@ public static class PanelStateServiceExtensions
     /// <see cref="ICurrentMapContext"/>, <see cref="IPendingDrawTypeState"/>,
     /// <see cref="IMapSelectionSet"/>, <see cref="MapLayerDisplayService"/>,
     /// <see cref="IMapOrderFocus"/>, <see cref="OrderTargetMapStates"/>, <see cref="ReferenceLayerService"/>,
-    /// <see cref="IMapTileAccessProvider"/>, <see cref="LayerScopeWorkspace"/>, <see cref="IClipboardService"/>) that let panel-type
+    /// <see cref="IMapTileAccessProvider"/>, <see cref="LayerScopeWorkspace"/>, <see cref="IClipboardService"/>, <see cref="IMapToolPreferenceStore"/>) that let panel-type
     /// menu items and map-drawing components become self-sufficient via DI instead of receiving
     /// bespoke parameters from whatever page hosts them (XD01-84).
     /// Called from both <c>Program.cs</c> (Web) and <c>MauiProgram.cs</c>.
@@ -71,6 +71,10 @@ public static class PanelStateServiceExtensions
         // The copyable ID badges' clipboard (XD01-681): the browser's unless the host registered its own first
         // (MAUI: MauiClipboardService, the platform clipboard).
         services.TryAddScoped<IClipboardService, BrowserClipboardService>();
+
+        // The map tool bar's remembered choices (XD01-687): the browser's local storage unless the host registered its own
+        // first (MAUI: MauiMapToolPreferenceStore, the app's preferences).
+        services.TryAddScoped<IMapToolPreferenceStore, BrowserMapToolPreferenceStore>();
 
         return services;
     }

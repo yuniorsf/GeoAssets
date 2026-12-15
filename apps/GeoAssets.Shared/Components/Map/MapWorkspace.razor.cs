@@ -3,11 +3,15 @@ using GeoAssets.Core.Interfaces;
 using GeoAssets.Core.Models;
 using GeoAssets.Core.Models.Geometry;
 using GeoAssets.Core.Providers;
+using GeoAssets.Identity.Authentication;
+using GeoAssets.Identity.Authorization.Services;
 using GeoAssets.Shared.Components.Assets;
 using GeoAssets.Shared.Interfaces;
 using GeoAssets.Shared.Services;
 using GeoAssets.Workflow.Targets;
 using Microsoft.AspNetCore.Components;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 
 namespace GeoAssets.Shared.Components.Map;
 
@@ -19,7 +23,7 @@ public partial class MapWorkspace
     [Parameter] public bool Hidden { get; set; }
 
     private MapContainer?    _mapContainer;
-    private DrawToolbar?     _drawToolbar;
+    private MapToolBar?      _toolBar;
     private AssetForm?       _assetForm;
     private CandidatePicker? _candidatePicker;
 
@@ -29,7 +33,6 @@ public partial class MapWorkspace
 
     private IConfirmedFeatureWriter? _watchedWriter;
     private string? _writeRejection;
-    private bool _couldEdit = true;
 
     /// <summary>Whether the active entry may create or update features — a silo only with its write access (XD01-495).</summary>
     private bool CanEditActive => FeatureEditing.CanEdit(Repository);
@@ -40,6 +43,22 @@ public partial class MapWorkspace
     // ─── Multi-selection tools (XD01-310) ──────────────────────────────────
 
     private MapSelectionCoordinator _selectionCoordinator = null!;
+
+    // ─── Map tool bar (XD01-687) ───────────────────────────────────────────
+
+    private const string EditPermission = "features:edit";
+
+    [Inject] private IServiceProvider Services { get; set; } = null!;
+
+    private bool _hasEditPermission = true;
+    private string? _toolPreferencesKey;
+    private int _toolScopeVersion;
+
+    /// <summary>Why the tool bar's Draw is disabled on the active entry (XD01-687); null = Draw is allowed.</summary>
+    private MapDrawDisabledReason? DrawDisabledReason => MapToolBarLogic.DrawDisabledReason(
+        CanEditActive,
+        Repository.GetRenderCapabilities().HasFlag(ProviderRenderCapabilities.InteractiveEditing),
+        _hasEditPermission);
 
     // ─── Candidate picker state (XD01-152) ─────────────────────────────────
 
@@ -69,9 +88,14 @@ public partial class MapWorkspace
         _selectionCoordinator = new MapSelectionCoordinator(
             SelectionSet, SelectionResolver, SelectionInterop, SelectionLogger, _mapDivId, SelectionFence);
         _selectionCoordinator.StateChanged += OnSelectionToolsChanged;
+        Pool.Changed += OnPoolChanged;
     }
 
-    protected override Task OnInitializedAsync() => AssetSvc.InitializeAsync();
+    protected override async Task OnInitializedAsync()
+    {
+        await AssetSvc.InitializeAsync();
+        await RefreshToolScopeAsync();
+    }
 
     // Wakes Leaflet up after the container goes from CSS-hidden back to visible — Leaflet
     // doesn't notice a display:none -> display:block container resize on its own. Must run
@@ -80,11 +104,6 @@ public partial class MapWorkspace
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         WatchActiveWriter();
-        // XD01-495: the active entry became read-only (a silo without write access) while a draw mode may be armed: the
-        // toolbar left the page, so disarm the map's draw tool too.
-        var canEdit = CanEditActive;
-        if (_couldEdit && !canEdit) await MapInterop.DisableDrawModeAsync(_mapDivId);
-        _couldEdit = canEdit;
 
         var justShown = _wasHidden && !Hidden;
         _wasHidden = Hidden;
@@ -145,7 +164,7 @@ public partial class MapWorkspace
     private async Task OnFeatureDrawn(GeoFeature feature)
     {
         Selection.Select(feature, isNew: true);
-        if (_drawToolbar is not null) await _drawToolbar.ResetMode();
+        if (_toolBar is not null) await _toolBar.DrawingFinishedAsync();
     }
 
     private void OnFeatureEdited(GeoFeature feature) => StateHasChanged();
@@ -174,14 +193,63 @@ public partial class MapWorkspace
 
     private void OnSelectionToolsChanged() => _ = InvokeAsync(StateHasChanged);
 
-    // …and arming a selection tool ends an active draw mode: ResetMode clears DrawToolbar's own
-    // state, and geoassets.js's setSelectionTool cancels the Geoman draw itself.
-    private async Task OnSelectionToolRequested(MapSelectionTool tool)
-    {
-        if (tool != MapSelectionTool.None && _drawToolbar is not null)
-            await _drawToolbar.ResetMode();
+    // …and arming a selection tool ends an active draw mode: the tool bar leaves Draw before it asks for the tool, and
+    // geoassets.js's setSelectionTool cancels the Geoman draw itself.
+    private Task OnSelectionToolRequested(MapSelectionTool tool) => _selectionCoordinator.SetToolAsync(tool);
 
-        await _selectionCoordinator.SetToolAsync(tool);
+    // ─── Map tool bar scope (XD01-687) ─────────────────────────────────────
+
+    private void OnPoolChanged(object? sender, EventArgs e) => _ = InvokeAsync(async () =>
+    {
+        await RefreshToolScopeAsync();
+        StateHasChanged();
+    });
+
+    /// <summary>
+    /// Re-reads what the tool bar depends on for the active entry: where its remembered choices live (per signed-in user and
+    /// tenant — <see cref="MapToolBarLogic.PreferencesKey"/>) and whether the caller holds <c>features:edit</c>. A silo's
+    /// entry is decided by its write access alone (XD01-495): a scoped-role grant holds the permission on the silo's owner,
+    /// not at home. Without an authorization service (MAUI) the permission is assumed, as the map always did.
+    /// </summary>
+    private async Task RefreshToolScopeAsync()
+    {
+        var version = ++_toolScopeVersion;
+        var tenant = (Repository.UnwrapToConcrete() as IRemoteAssetProvider)?.TenantDomain;
+        var user = await CurrentUserIdAsync();
+        var hasEditPermission = tenant is not null || await HasEditPermissionAsync();
+        if (version != _toolScopeVersion) return;
+
+        _toolPreferencesKey = MapToolBarLogic.PreferencesKey(user, tenant);
+        _hasEditPermission = hasEditPermission;
+    }
+
+    private async Task<string?> CurrentUserIdAsync()
+    {
+        if (Services.GetService<ICurrentUserAccessor>() is not { } accessor) return null;
+        try
+        {
+            var user = await accessor.GetCurrentUserAsync();
+            return string.IsNullOrWhiteSpace(user?.ExternalObjectId) ? null : user.ExternalObjectId;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            SelectionLogger.LogDebug(ex, "Could not read the signed-in user; the map tool bar's choices are kept as anonymous");
+            return null;
+        }
+    }
+
+    private async Task<bool> HasEditPermissionAsync()
+    {
+        if (Services.GetService<IGeoAuthorizationService>() is not { } authorization) return true;
+        try
+        {
+            return await authorization.HasPermissionAsync(EditPermission);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            SelectionLogger.LogDebug(ex, "Could not evaluate {Permission}; the map tool bar's Draw stays enabled", EditPermission);
+            return true;
+        }
     }
 
     private Task OnSelectionGesture(MapSelectionGesture gesture) =>
@@ -332,6 +400,7 @@ public partial class MapWorkspace
     {
         if (_watchedWriter is not null) _watchedWriter.WriteRejected -= OnWriteRejected;
         Selection.Changed -= OnSelectionChanged;
+        Pool.Changed -= OnPoolChanged;
         _selectionCoordinator.StateChanged -= OnSelectionToolsChanged;
         _selectionCoordinator.Dispose();
         await AssetSvc.DisposeAsync();

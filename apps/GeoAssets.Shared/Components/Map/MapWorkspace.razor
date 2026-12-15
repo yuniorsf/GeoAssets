@@ -13,20 +13,29 @@
 @inject IProviderPool Pool
 
 <main class="map-area" style="@(Hidden ? "display:none" : null)">
-    @if (CanEditActive)
-    {
-        <DrawToolbar @ref="_drawToolbar"
-                     MapDivId="@_mapDivId"
-                     OnDrawModeChanged="OnDrawModeChanged" />
-    }
+    <div class="map-tool-dock @(Selection.Selected is not null ? "map-tool-dock-beside-panel" : null)">
+        <MapToolBar @ref="_toolBar"
+                    MapDivId="@_mapDivId"
+                    SelectionTool="@_selectionCoordinator.Tool"
+                    SelectionCount="@SelectionSet.Ids.Count"
+                    SelectionBusy="@_selectionCoordinator.IsResolving"
+                    SelectionNotice="@_selectionCoordinator.Notice"
+                    DrawDisabledReason="@DrawDisabledReason"
+                    PreferencesKey="@_toolPreferencesKey"
+                    OnSelectionToolRequested="OnSelectionToolRequested"
+                    OnDrawModeChanged="OnDrawModeChanged"
+                    OnClearSelection="_selectionCoordinator.Clear"
+                    OnNoticeDismissed="_selectionCoordinator.DismissNotice"
+                    OnCreateOrder="OpenCreateOrderFromSelection" />
 
-    @if (_writeRejection is not null)
-    {
-        <div class="alert alert-danger alert-dismissible map-write-rejected" role="alert">
-            @_writeRejection
-            <button type="button" class="btn-close" aria-label="@L["map.dismiss"]" @onclick="DismissWriteRejection"></button>
-        </div>
-    }
+        @if (_writeRejection is not null)
+        {
+            <div class="alert alert-danger alert-dismissible map-write-rejected" role="alert">
+                @_writeRejection
+                <button type="button" class="btn-close" aria-label="@L["map.dismiss"]" @onclick="DismissWriteRejection"></button>
+            </div>
+        }
+    </div>
 
     <MapContainer @ref="_mapContainer"
                   DivId="@_mapDivId"
@@ -39,15 +48,6 @@
                   OnFeatureContextMenu="OnFeatureContextMenu"
                   OnSelectionGesture="OnSelectionGesture"
                   OnSelectionClick="OnSelectionClick" />
-
-    <SelectionToolbar Tool="@_selectionCoordinator.Tool"
-                      Count="@SelectionSet.Ids.Count"
-                      Busy="@_selectionCoordinator.IsResolving"
-                      Notice="@_selectionCoordinator.Notice"
-                      OnToolRequested="OnSelectionToolRequested"
-                      OnClear="_selectionCoordinator.Clear"
-                      OnNoticeDismissed="_selectionCoordinator.DismissNotice"
-                      OnCreateOrder="OpenCreateOrderFromSelection" />
 
     <!-- Properties Panel -->
     @if (Selection.Selected is not null)
