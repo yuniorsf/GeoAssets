@@ -11,7 +11,7 @@ using Microsoft.Maui.Devices.Sensors;
 
 namespace GeoAssets.MAUI.Pages;
 
-public sealed partial class FieldWorkExecution : IDisposable
+public sealed partial class FieldWorkExecution
 {
     [Inject] private ILocalServiceOrderStore LocalServiceOrderStore { get; set; } = default!;
     [Inject] private FieldWorkActionRecorder Recorder { get; set; } = default!;
@@ -256,5 +256,9 @@ public sealed partial class FieldWorkExecution : IDisposable
         StateHasChanged();
     }
 
-    public void Dispose() => Sync.Changed -= OnSyncChanged;
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing) Sync.Changed -= OnSyncChanged;
+        base.Dispose(disposing);
+    }
 }

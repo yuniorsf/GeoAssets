@@ -1,7 +1,9 @@
 @page "/field-work/pole-census/{PoleId}"
 @layout GeoAssets.Shared.Components.Layout.MainLayout
 @attribute [Authorize]
+@inherits GeoAssets.Shared.Components.Localization.LocalizedComponentBase
 @using GeoAssets.MAUI.Services.FieldWork
+@using GeoAssets.Shared.Components.Shared
 
 @* XD01-260: pole lookup (IGeoCoreClient), GPS/proximity hard interlock, structured capture
    against PoleSharingComplianceChecklistSchema, then local SQLite queuing — mirrors
@@ -20,11 +22,11 @@
     }
     else if (_pole is null)
     {
-        <p class="checklist-error" style="color: var(--danger, #d20f39);" data-test="pole-lookup-error">@LookupError</p>
+        <p class="checklist-error" style="color: var(--danger, #d20f39);" data-test="pole-lookup-error">@LookupError <CopyableIdBadge Value="@PoleId" /></p>
     }
     else
     {
-        <p><strong>Pole:</strong> @_pole.Properties.Name (@_pole.Id)</p>
+        <p><strong>Pole:</strong> <EntityIdentity Label="@_pole.Properties.Name" Fallback="@L["common.unnamedAsset"]" Id="@_pole.Id" /></p>
 
         @if (_lookup == PoleCensusPoleLookupOutcome.FoundLocally)
         {

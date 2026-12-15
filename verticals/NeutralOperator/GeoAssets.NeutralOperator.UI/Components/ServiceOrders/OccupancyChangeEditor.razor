@@ -7,7 +7,13 @@
 
 <section class="occupancy-editor" aria-labelledby="@Id("title")" aria-busy="@(_busy ? "true" : "false")">
     <div class="occupancy-editor-header">
-        <h6 id="@Id("title")" class="occupancy-editor-title">@L.GetString("occupancy.editor.title", TargetLabel ?? _view?.PoleFeatureId ?? TargetId)</h6>
+        <div class="d-flex align-items-center flex-wrap gap-2">
+            <h6 id="@Id("title")" class="occupancy-editor-title">@L.GetString("occupancy.editor.title", PoleLabel)</h6>
+            @if (_view is not null)
+            {
+                <CopyableIdBadge Value="@_view.PoleFeatureId" />
+            }
+        </div>
         <button type="button" class="btn-icon" aria-label="@L["occupancy.editor.close"]" title="@L["occupancy.editor.close"]" @onclick="CloseAsync">✕</button>
     </div>
 
@@ -92,13 +98,25 @@
                                     {
                                         <span class="occupancy-badge occupancy-badge-danger">@L["occupancy.badge.unidentified"]</span>
                                     }
+                                    else if (shown.OccupantOrganizationId is { } occupantId)
+                                    {
+                                        <EntityIdentity Label="@OrganizationName(occupantId)"
+                                                        Fallback="@L["common.unknownOrganization"]"
+                                                        Id="@occupantId.ToString("D")" />
+                                    }
                                     else
                                     {
-                                        @(shown.OccupantOrganizationId?.ToString("D") ?? "—")
+                                        @("—")
                                     }
                                 </td>
                                 <td>@(shown.OperatorCnpj ?? "—")</td>
-                                <td>@L.GetString("occupancy.table.cableValue", shown.CableDiameterMm, shown.CableLoadDaN, shown.AttachedCableFeatureId ?? "—")</td>
+                                <td>
+                                    @L.GetString("occupancy.table.cableMeasures", shown.CableDiameterMm, shown.CableLoadDaN)
+                                    @if (!string.IsNullOrWhiteSpace(shown.AttachedCableFeatureId))
+                                    {
+                                        <EntityIdentity Fallback="@L["occupancy.cable.unlabeled"]" Id="@shown.AttachedCableFeatureId" />
+                                    }
+                                </td>
                             }
                             <td>
                                 @if (row.Change is not null)
@@ -171,14 +189,35 @@
                         </select>
                         @FieldError(OccupancyEntryForm.StatusField)
                     </div>
-                    <div>
-                        <label class="form-label" for="@Id("organization")">@L["occupancy.form.organization"]</label>
-                        <input id="@Id("organization")" type="text" class="form-control form-control-sm @Invalid(OccupancyEntryForm.OrganizationField)"
-                               aria-invalid="@AriaInvalid(OccupancyEntryForm.OrganizationField)"
-                               aria-describedby="@DescribedBy(OccupancyEntryForm.OrganizationField, "organization-hint")"
-                               autocomplete="off" @bind="_form.OccupantOrganizationId" />
-                        <div id="@Id("organization-hint")" class="form-text">@L["occupancy.form.organizationHint"]</div>
+                    <div class="occupancy-organization-field">
+                        @if (IsManualOrganization)
+                        {
+                            <label class="form-label" for="@Id("organization")">@L["occupancy.form.organization"]</label>
+                            <input id="@Id("organization")" type="text" class="form-control form-control-sm @Invalid(OccupancyEntryForm.OrganizationField)"
+                                   aria-invalid="@AriaInvalid(OccupancyEntryForm.OrganizationField)"
+                                   aria-describedby="@DescribedBy(OccupancyEntryForm.OrganizationField, "organization-hint")"
+                                   autocomplete="off" @bind="_form.OccupantOrganizationId" />
+                            <div id="@Id("organization-hint")" class="form-text">@L["occupancy.form.organizationHint"]</div>
+                        }
+                        else
+                        {
+                            <label class="form-label" for="@Id("organization")">@L["occupancy.table.occupant"]</label>
+                            <select id="@Id("organization")" class="form-select form-select-sm @Invalid(OccupancyEntryForm.OrganizationField)"
+                                    aria-invalid="@AriaInvalid(OccupancyEntryForm.OrganizationField)"
+                                    aria-describedby="@DescribedBy(OccupancyEntryForm.OrganizationField)" @bind="_form.OccupantOrganizationId">
+                                <option value="">@L["occupancy.organization.none"]</option>
+                                @foreach (var option in OrganizationOptions(_form.OccupantOrganizationId))
+                                {
+                                    <option value="@option.Id">@option.Label</option>
+                                }
+                            </select>
+                        }
                         @FieldError(OccupancyEntryForm.OrganizationField)
+                        <div class="form-check form-switch mt-1">
+                            <input class="form-check-input" type="checkbox" role="switch" id="@Id("organization-manual")"
+                                   checked="@IsManualOrganization" disabled="@(_organizations.Count == 0)" @onchange="OnManualOrganizationChanged" />
+                            <label class="form-check-label" for="@Id("organization-manual")">@L["occupancy.organization.manualId"]</label>
+                        </div>
                     </div>
                     <div>
                         <label class="form-label" for="@Id("cnpj")">@L["occupancy.table.cnpj"]</label>

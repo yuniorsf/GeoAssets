@@ -13,7 +13,7 @@ using Microsoft.AspNetCore.Components.Authorization;
 
 namespace GeoAssets.MAUI.Pages;
 
-public sealed partial class PoleCensusInspection : IDisposable
+public sealed partial class PoleCensusInspection
 {
     /// <summary>XD01-646: holds while the census form is open and not queued, so the Back key asks before leaving it.</summary>
     [Inject] private UnsavedInputGuard UnsavedInput { get; set; } = default!;
@@ -59,9 +59,9 @@ public sealed partial class PoleCensusInspection : IDisposable
     private string LookupError => _lookup switch
     {
         PoleCensusPoleLookupOutcome.Unavailable =>
-            $"Pole '{PoleId}' can't be loaded: you are offline and the map doesn't hold it. Open the census from the pole on the map, or go back online.",
-        PoleCensusPoleLookupOutcome.Failed => $"Pole '{PoleId}' couldn't be looked up. Try again.",
-        _ => $"Pole '{PoleId}' was not found.",
+            "This pole can't be loaded: you are offline and the map doesn't hold it. Open the census from the pole on the map, or go back online.",
+        PoleCensusPoleLookupOutcome.Failed => "This pole couldn't be looked up. Try again.",
+        _ => "This pole was not found.",
     };
 
     private async Task CheckInterlockAsync()
@@ -112,5 +112,9 @@ public sealed partial class PoleCensusInspection : IDisposable
         StateHasChanged();
     }
 
-    public void Dispose() => UnsavedInput.Release(this);
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing) UnsavedInput.Release(this);
+        base.Dispose(disposing);
+    }
 }
