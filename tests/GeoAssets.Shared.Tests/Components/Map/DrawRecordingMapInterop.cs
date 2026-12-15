@@ -10,7 +10,8 @@ namespace GeoAssets.Shared.Tests.Components.Map;
 /// <summary>
 /// XD01-687: an <see cref="IMapInterop"/> recording the drawing calls the map tool bar and the map workspace make
 /// (<see cref="Calls"/>, in order: <c>enable:Point</c>, <c>disable</c>, <c>snap:id1,id2</c>, <c>snap-clear</c>,
-/// <c>invalidate</c>, <c>pan:id</c>); every other member does nothing.
+/// <c>invalidate</c>, <c>pan:id</c>); every other member does nothing. XD01-688: <see cref="Panning"/>, when set, runs as a pan
+/// is asked for, so a test can look at what had rendered by then.
 /// </summary>
 internal sealed class DrawRecordingMapInterop : IMapInterop
 {
@@ -19,6 +20,11 @@ internal sealed class DrawRecordingMapInterop : IMapInterop
     public IReadOnlyList<string> Calls => _calls;
 
     public IEnumerable<string> DrawCalls => _calls.Where(c => c.StartsWith("enable:", StringComparison.Ordinal) || string.Equals(c, "disable", StringComparison.Ordinal));
+
+    public IEnumerable<string> PanCalls => _calls.Where(c => c.StartsWith("pan:", StringComparison.Ordinal));
+
+    /// <summary>Runs with the feature id each time <see cref="PanToFeatureAsync"/> is called, before the call is recorded.</summary>
+    public Action<string>? Panning { get; set; }
 
     public void Reset() => _calls.Clear();
 
@@ -54,6 +60,7 @@ internal sealed class DrawRecordingMapInterop : IMapInterop
 
     public Task PanToFeatureAsync(string divId, string featureId)
     {
+        Panning?.Invoke(featureId);
         _calls.Add("pan:" + featureId);
         return Task.CompletedTask;
     }
