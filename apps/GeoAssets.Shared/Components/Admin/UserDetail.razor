@@ -8,7 +8,10 @@
 @if (User is not null)
 {
     <div>
-        <h5>@L["admin.users.editTitle"]</h5>
+        <div class="d-flex align-items-baseline gap-2">
+            <h5>@L["admin.users.editTitle"]</h5>
+            <CopyableIdBadge Value="@User.Id.ToString()" Mode="CopyableIdMode.IconOnly" />
+        </div>
 
         <div class="form-group">
             <label>@L["admin.users.email"]</label>
@@ -82,7 +85,7 @@
                     <ul class="list-unstyled small mb-0">
                         @foreach (var assignment in _scopedRoles)
                         {
-                            <li class="user-scoped-role"><strong>@(assignment.OrganizationName ?? assignment.OrganizationId.ToString())</strong> — @assignment.RoleName</li>
+                            <li class="user-scoped-role"><strong><EntityIdentity Label="@assignment.OrganizationName" Fallback="@L["common.unknownOrganization"]" Id="@assignment.OrganizationId.ToString()" /></strong> — @assignment.RoleName</li>
                         }
                     </ul>
                 }

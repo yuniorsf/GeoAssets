@@ -8,23 +8,56 @@
             <h6>@L["orders.dispatchTitle"]</h6>
 
             <div class="form-group">
-                <label>@L["orders.dispatchTargetType"]</label>
-                <select class="form-control" @bind="_targetType">
+                <label for="order-dispatch-target-type">@L["orders.dispatchTargetType"]</label>
+                <select id="order-dispatch-target-type" class="form-control" @onchange="OnTargetTypeChangedAsync">
                     @foreach (var type in Enum.GetValues<DispatchTargetType>())
                     {
-                        <option value="@type">@type</option>
+                        <option value="@type" selected="@(type == _targetType)">@type</option>
                     }
                 </select>
             </div>
 
-            <div class="form-group">
-                <label>@L["orders.dispatchTargetId"]</label>
-                <input class="form-control" @bind="_targetId" placeholder="@L["orders.dispatchTargetIdPlaceholder"]" />
+            <div class="form-group order-dispatch-target">
+                @if (IsManual)
+                {
+                    <label for="order-dispatch-target">@L["orders.dispatchTargetId"]</label>
+                    <input id="order-dispatch-target" class="form-control" @bind="_targetId" placeholder="@L["orders.dispatchTargetIdPlaceholder"]" />
+                }
+                else
+                {
+                    <label for="order-dispatch-target">@L["serviceOrders.dispatch.target"]</label>
+                    <select id="order-dispatch-target" class="form-select" @onchange="OnTargetPicked">
+                        <option value="" selected="@(_targetId.Length == 0)">@L["serviceOrders.dispatch.pickPlaceholder"]</option>
+                        @foreach (var candidate in _candidates)
+                        {
+                            <option value="@candidate.Id" selected="@(string.Equals(_targetId, candidate.Id, StringComparison.Ordinal))">@candidate.Label</option>
+                        }
+                    </select>
+                }
+
+                @if (_loading)
+                {
+                    <div class="form-text" role="status">@L["app.loading"]</div>
+                }
+                else if (_loadFailed)
+                {
+                    <div class="form-text text-danger order-dispatch-load-failed" role="alert">@L["serviceOrders.dispatch.loadFailed"]</div>
+                }
+                else if (_hasSource && _candidates.Count == 0)
+                {
+                    <div class="form-text order-dispatch-no-candidates">@L["serviceOrders.dispatch.noCandidates"]</div>
+                }
+
+                <div class="form-check form-switch mt-1">
+                    <input class="form-check-input" type="checkbox" role="switch" id="order-dispatch-manual"
+                           checked="@IsManual" disabled="@(_candidates.Count == 0)" @onchange="OnManualChanged" />
+                    <label class="form-check-label" for="order-dispatch-manual">@L["serviceOrders.dispatch.manualId"]</label>
+                </div>
             </div>
 
             <div class="form-group">
-                <label>@L["orders.dispatchNote"]</label>
-                <textarea class="form-control" rows="2" @bind="_note"></textarea>
+                <label for="order-dispatch-note">@L["orders.dispatchNote"]</label>
+                <textarea id="order-dispatch-note" class="form-control" rows="2" @bind="_note"></textarea>
             </div>
 
             <div class="dialog-actions">

@@ -22,6 +22,17 @@ public partial class ServiceOrderDetail
     /// <summary>The owning organization's name, for an order of another organization the entitlements name (XD01-329).</summary>
     private string? OwnerName => Order is null ? null : ServiceOrderOwner.ForeignOwnerName(Order, Principal, Entitlements);
 
+    /// <summary>The owning organization's id, shown as a copyable badge next to its name (XD01-684).</summary>
+    private string? OrganizationIdText => Order is null || Order.OrganizationId == Guid.Empty ? null : Order.OrganizationId.ToString();
+
+    /// <summary>The fallback text of a dispatch recipient whose name is unknown, by its kind (XD01-684).</summary>
+    private static string UnknownTargetKey(DispatchTargetType targetType) => targetType switch
+    {
+        DispatchTargetType.Organization => "common.unknownOrganization",
+        DispatchTargetType.Group        => "serviceOrders.dispatch.unknownGroup",
+        _                               => "common.unknownUser",
+    };
+
     /// <summary>The order's type; null when the client does not know it.</summary>
     private OrderType? OrderType => Order is null ? null : OrderTypes.Find(Order.OrderTypeId);
 

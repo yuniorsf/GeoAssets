@@ -31,7 +31,13 @@ public partial class OrderTargetWorkEditor
     /// <summary>Raised whenever the stored target is known to have changed: after a save, or after a conflict read back someone else's change.</summary>
     [Parameter] public EventCallback<OrderTargetWorkResult> OnStored { get; set; }
 
-    private string TargetLabel => Target.Alias ?? Target.FeatureId;
+    /// <summary>The target's alias, else <c>common.unnamedAsset</c> — never its raw feature id, which the title's badge carries (XD01-684).</summary>
+    private string TargetLabel =>
+        string.IsNullOrWhiteSpace(Target.Alias)
+        || string.Equals(Target.Alias.Trim(), Target.FeatureId.Trim(), StringComparison.OrdinalIgnoreCase)
+        || Guid.TryParse(Target.Alias, out _)
+            ? L["common.unnamedAsset"]
+            : Target.Alias;
 
     protected override void OnParametersSet()
     {

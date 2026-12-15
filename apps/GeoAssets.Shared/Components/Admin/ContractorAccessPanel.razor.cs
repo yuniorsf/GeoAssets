@@ -3,6 +3,7 @@ using System.Net;
 using GeoAssets.Identity.Authorization.Models;
 using GeoAssets.Identity.Authorization.Repositories;
 using GeoAssets.Identity.Authorization.Services;
+using GeoAssets.Workflow.Orders;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -31,6 +32,7 @@ public partial class ContractorAccessPanel
     private static CultureInfo Culture => CultureInfo.CurrentCulture;
 
     private IScopedRoleAdministrationClient? _client;
+    private OrderTypeRegistry? _orderTypes;
     private PanelState _state = PanelState.Loading;
     private Guid? _loadedOrganizationId;
     private List<OrganizationGrantDto> _grants = [];
@@ -89,8 +91,15 @@ public partial class ContractorAccessPanel
         return all.ToDictionary(o => o.Id, o => o.Name);
     }
 
-    private string OrganizationName(Guid organizationId) =>
-        _organizationNames.TryGetValue(organizationId, out var name) ? name : organizationId.ToString();
+    /// <summary>The grantee's name: as the server resolved it, else as the organization repository knows it, else null (XD01-684).</summary>
+    private string? GranteeName(OrganizationGrantDto grant) =>
+        !string.IsNullOrWhiteSpace(grant.GranteeOrganizationName) ? grant.GranteeOrganizationName
+        : _organizationNames.TryGetValue(grant.GranteeOrganizationId, out var name) ? name
+        : null;
+
+    /// <summary>An order type's display name from the host's <see cref="OrderTypeRegistry"/>, else its id (XD01-684).</summary>
+    private string OrderTypeName(string orderTypeId) =>
+        (_orderTypes ??= ServiceProvider.GetService<OrderTypeRegistry>())?.Find(orderTypeId)?.DisplayName ?? orderTypeId;
 
     private static bool IsAdministratorOwned(OrganizationGrantDto grant) =>
         string.Equals(grant.Source, OrganizationGrantSources.Administrator, StringComparison.Ordinal);

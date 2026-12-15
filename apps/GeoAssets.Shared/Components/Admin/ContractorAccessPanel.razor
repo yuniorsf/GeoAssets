@@ -51,6 +51,7 @@
                                         <th>@L["admin.contractorAccess.actions"]</th>
                                         <th>@L["admin.contractorAccess.requiresScopedRole"]</th>
                                         <th>@L["admin.contractorAccess.expires"]</th>
+                                        <th>@L["admin.contractorAccess.grantedBy"]</th>
                                         <th>@L["admin.contractorAccess.source"]</th>
                                         <th></th>
                                     </tr>
@@ -59,10 +60,19 @@
                                     @foreach (var grant in _grants)
                                     {
                                         <tr>
-                                            <td>@OrganizationName(grant.GranteeOrganizationId)</td>
+                                            <td class="contractor-grant-grantee"><EntityIdentity Label="@GranteeName(grant)" Fallback="@L["common.unknownOrganization"]" Id="@grant.GranteeOrganizationId.ToString()" /></td>
                                             <td>@(grant.ResourceType ?? L["admin.contractorAccess.all"])</td>
-                                            <td>@(grant.ScopeId ?? L["admin.contractorAccess.all"])</td>
-                                            <td class="contractor-grant-order-types">@(grant.OrderTypeIds.Count == 0 ? L["admin.contractorAccess.all"] : string.Join(", ", grant.OrderTypeIds))</td>
+                                            <td class="contractor-grant-scope">
+                                                @if (grant.ScopeId is null)
+                                                {
+                                                    @L["admin.contractorAccess.all"]
+                                                }
+                                                else
+                                                {
+                                                    <EntityIdentity Label="@EntityIdentityText.Label(grant.ScopeName, grant.ScopeId)" Fallback="@L["admin.contractorAccess.unnamedScope"]" Id="@EntityIdentityText.Id(grant.ScopeName, grant.ScopeId)" />
+                                                }
+                                            </td>
+                                            <td class="contractor-grant-order-types">@(grant.OrderTypeIds.Count == 0 ? L["admin.contractorAccess.all"] : string.Join(", ", grant.OrderTypeIds.Select(OrderTypeName)))</td>
                                             <td>@string.Join(", ", grant.AllowedActions)</td>
                                             <td class="contractor-grant-scoped">
                                                 @if (grant.RequiresScopedRole)
@@ -75,6 +85,7 @@
                                                 }
                                             </td>
                                             <td>@(grant.ExpiresAt is { } expiresAt ? expiresAt.ToLocalTime().ToString("d", Culture) : L["admin.contractorAccess.never"])</td>
+                                            <td class="contractor-grant-granted-by"><EntityIdentity Label="@EntityIdentityText.Label(grant.GrantedByDisplayName, grant.GrantedBy)" Fallback="@L["common.unknownUser"]" Id="@EntityIdentityText.Id(grant.GrantedByDisplayName, grant.GrantedBy)" /></td>
                                             @if (IsAdministratorOwned(grant))
                                             {
                                                 <td class="contractor-grant-source">@L["admin.contractorAccess.source.administrator"]</td>
@@ -129,10 +140,19 @@
                                     @foreach (var assignment in _assignments)
                                     {
                                         <tr>
-                                            <td>@assignment.UserDisplayName <span class="text-body-secondary small">@assignment.UserEmail</span></td>
-                                            <td>@assignment.UserOrganizationName</td>
+                                            <td><EntityIdentity Label="@assignment.UserDisplayName" Fallback="@L["common.unknownUser"]" Id="@assignment.UserId.ToString()" SecondaryText="@assignment.UserEmail" /></td>
+                                            <td>
+                                                @if (assignment.UserOrganizationId is { } userOrganizationId)
+                                                {
+                                                    <EntityIdentity Label="@assignment.UserOrganizationName" Fallback="@L["common.unknownOrganization"]" Id="@userOrganizationId.ToString()" />
+                                                }
+                                                else
+                                                {
+                                                    @assignment.UserOrganizationName
+                                                }
+                                            </td>
                                             <td>@assignment.RoleName</td>
-                                            <td>@assignment.AssignedBy</td>
+                                            <td class="contractor-assignment-assigned-by"><EntityIdentity Label="@EntityIdentityText.Label(assignment.AssignedByDisplayName, assignment.AssignedBy)" Fallback="@L["common.unknownUser"]" Id="@EntityIdentityText.Id(assignment.AssignedByDisplayName, assignment.AssignedBy)" /></td>
                                             <td>@assignment.AssignedAt.ToLocalTime().ToString("g", Culture)</td>
                                             <td>
                                                 <button class="btn-icon contractor-revoke" type="button" title="@L["admin.contractorAccess.revoke"]"
@@ -161,12 +181,13 @@
         <IssuedGrantDialog Visible="_showGrantDialog"
                            OrganizationId="OrganizationId"
                            Grant="_editing"
+                           IssuedGrants="_grants"
                            OnSaved="OnGrantSavedAsync"
                            OnCancel="CloseGrantDialog" />
 
         <ConfirmDialog Visible="_showGrantRevokeConfirm"
                        Title="@L["admin.contractorAccess.revokeGrantTitle"]"
-                       Message="@L.GetString("admin.contractorAccess.revokeGrantConfirm", _grantToRevoke is null ? string.Empty : OrganizationName(_grantToRevoke.GranteeOrganizationId))"
+                       Message="@L.GetString("admin.contractorAccess.revokeGrantConfirm", _grantToRevoke is null ? string.Empty : GranteeName(_grantToRevoke) ?? L["common.unknownOrganization"])"
                        ConfirmLabel="@L["admin.contractorAccess.revokeGrant"]"
                        OnConfirm="ConfirmGrantRevokeAsync"
                        OnCancel="() => _showGrantRevokeConfirm = false" />

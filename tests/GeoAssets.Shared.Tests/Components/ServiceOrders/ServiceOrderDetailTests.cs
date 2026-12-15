@@ -8,6 +8,7 @@ using GeoAssets.Workflow.Orders;
 using GeoAssets.Workflow.Rules;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
+using GeoAssets.Shared.Tests.TestSupport;
 using Xunit;
 
 namespace GeoAssets.Shared.Tests.Components.ServiceOrders;
@@ -50,6 +51,7 @@ public sealed class ServiceOrderDetailTests : BunitContext
         Services.AddSingleton<IServiceOrderRepository>(new RecordingOrderRepository());
         Services.AddSingleton<IJsonStringLocalizer>(new KeyLocalizer());
         Services.AddOrderDetailPanels();
+        Services.AddIdBadgeServices();
         register?.Invoke(Services);
     }
 

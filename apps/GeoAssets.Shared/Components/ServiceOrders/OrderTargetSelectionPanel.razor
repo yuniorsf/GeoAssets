@@ -80,7 +80,7 @@
                         @foreach (var target in summary.Preview.FirstPage.Items)
                         {
                             <tr @key="target.Id">
-                                <th scope="row">@(target.Alias ?? target.FeatureId)</th>
+                                <th scope="row"><EntityIdentity Label="@target.Alias" Fallback="@L["common.unnamedAsset"]" Id="@target.FeatureId" /></th>
                                 <td>
                                     @if (OrderTargetMessages.ConflictBadgeClass(target.ConflictLevel) is { } badge)
                                     {

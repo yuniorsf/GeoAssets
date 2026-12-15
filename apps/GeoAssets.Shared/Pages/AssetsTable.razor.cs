@@ -102,8 +102,9 @@ public partial class AssetsTable
         return LoadPageAsync();
     }
 
-    private string AssetTypeName(string assetTypeId) =>
-        _assetTypes.FirstOrDefault(t => string.Equals(t.Id.ToString(), assetTypeId, StringComparison.Ordinal))?.Name ?? assetTypeId;
+    /// <summary>The asset type's name; null when the catalog doesn't know it, so its id shows only as a badge (XD01-684).</summary>
+    private string? AssetTypeName(string assetTypeId) =>
+        _assetTypes.FirstOrDefault(t => string.Equals(t.Id.ToString(), assetTypeId, StringComparison.Ordinal))?.Name;
 
     private string SortIndicator(string column) =>
         !string.Equals(_sortBy, column, StringComparison.Ordinal) ? string.Empty : (_sortDescending ? " ▼" : " ▲");

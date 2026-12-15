@@ -58,7 +58,16 @@
                     {
                         <tr>
                             <td>@(string.IsNullOrEmpty(feature.Properties.Name) ? L["assets.noName"] : feature.Properties.Name)</td>
-                            <td>@AssetTypeName(feature.Properties.AssetTypeId)</td>
+                            <td>
+                                @if (AssetTypeName(feature.Properties.AssetTypeId) is { } assetTypeName)
+                                {
+                                    @assetTypeName
+                                }
+                                else
+                                {
+                                    <EntityIdentity Fallback="@L["assets.unknownAssetType"]" Id="@feature.Properties.AssetTypeId" />
+                                }
+                            </td>
                             <td>@feature.Properties.Description</td>
                             <td>@feature.Properties.CreatedAt</td>
                             <td>@feature.Properties.UpdatedAt</td>

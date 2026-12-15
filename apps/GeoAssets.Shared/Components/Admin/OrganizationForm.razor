@@ -10,7 +10,13 @@
 else
 {
     <div>
-        <h5>@(IsNew ? L["admin.organizations.newOrganization"] : L["admin.organizations.editTitle"])</h5>
+        <div class="d-flex align-items-baseline gap-2">
+            <h5>@(IsNew ? L["admin.organizations.newOrganization"] : L["admin.organizations.editTitle"])</h5>
+            @if (!IsNew && _organization is not null)
+            {
+                <CopyableIdBadge Value="@_organization.Id.ToString()" Mode="CopyableIdMode.IconOnly" />
+            }
+        </div>
 
         <EditForm Model="@_editModel" OnValidSubmit="HandleSave">
             <DataAnnotationsValidator />
