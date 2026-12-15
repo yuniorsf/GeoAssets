@@ -32,11 +32,11 @@ public partial class LevantamentoUploadPanel
         catch (LevantamentoUploadRejectedException ex)
         {
             _rowErrors = [.. ex.RowErrors];
-            _genericError = ex.Message;
+            _genericError = IpBillingErrorText.ForException(ex, L);
         }
         catch (Exception ex)
         {
-            _genericError = ex.Message;
+            _genericError = IpBillingErrorText.ForException(ex, L);
         }
         finally
         {

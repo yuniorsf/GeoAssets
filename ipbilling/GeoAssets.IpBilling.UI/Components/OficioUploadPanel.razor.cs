@@ -24,6 +24,22 @@ public partial class OficioUploadPanel
     private OficioDuplicateNumeroRejectedException? _duplicateConflict;
     private IBrowserFile? _pendingFile;
 
+    /// <summary>The duplicate-número alert's key: município, número and the holding order's title (XD01-686).</summary>
+    public const string DuplicateNumeroKey = "ipBilling.oficio.duplicateNumero";
+
+    /// <summary>What the holding order is called when the server didn't name it.</summary>
+    public const string AnotherOrderKey = "ipBilling.oficio.anotherOrder";
+
+    /// <summary>The conflict's município name, else <c>common.unknownMunicipio</c> — never its id.</summary>
+    private string ConflictMunicipio(OficioDuplicateNumeroRejectedException conflict) =>
+        IsName(conflict.MunicipioName) ? conflict.MunicipioName!.Trim() : L["common.unknownMunicipio"];
+
+    /// <summary>The holding order's title, else <see cref="AnotherOrderKey"/> — its id is the badge beside the text.</summary>
+    private string ConflictOrderTitle(OficioDuplicateNumeroRejectedException conflict) =>
+        IsName(conflict.ExistingOrderTitle) ? conflict.ExistingOrderTitle!.Trim() : L[AnotherOrderKey];
+
+    private static bool IsName(string? text) => !string.IsNullOrWhiteSpace(text) && !Guid.TryParse(text, out _);
+
     private async Task OnFileSelectedAsync(InputFileChangeEventArgs e)
     {
         _pendingFile = e.File;
@@ -45,7 +61,7 @@ public partial class OficioUploadPanel
         }
         catch (Exception ex)
         {
-            _genericError = ex.Message;
+            _genericError = IpBillingErrorText.ForException(ex, L);
             _uploading = false;
             StateHasChanged();
         }
@@ -76,11 +92,11 @@ public partial class OficioUploadPanel
         catch (OficioUploadRejectedException ex)
         {
             _rowErrors = [.. ex.RowErrors];
-            _genericError = ex.Message;
+            _genericError = IpBillingErrorText.ForException(ex, L);
         }
         catch (Exception ex)
         {
-            _genericError = ex.Message;
+            _genericError = IpBillingErrorText.ForException(ex, L);
         }
         finally
         {

@@ -77,7 +77,7 @@
                             @foreach (var item in preview.Items)
                             {
                                 <tr>
-                                    <td>@item.ServiceOrderId @if (item.WasProvisional) { <span class="badge text-bg-warning">@L["admin.ipBilling.distribuidoras.recalc.provisional"]</span> }</td>
+                                    <td><CopyableIdBadge Value="@item.ServiceOrderId" /> @if (item.WasProvisional) { <span class="badge text-bg-warning">@L["admin.ipBilling.distribuidoras.recalc.provisional"]</span> }</td>
                                     <td>@item.Competencia</td>
                                     <td class="text-end">@FormatKwh(item.OldKwh)</td>
                                     <td class="text-end">@(item.NewKwh is { } newKwh ? FormatKwh(newKwh) : "—")</td>
@@ -118,13 +118,13 @@
                         {
                             <tr>
                                 <td>@correction.AppliedAt.ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture)</td>
-                                <td>@correction.ServiceOrderId</td>
+                                <td><CopyableIdBadge Value="@correction.ServiceOrderId" /></td>
                                 <td>@correction.Competencia</td>
                                 <td class="text-end">@FormatKwh(correction.OldKwh)</td>
                                 <td class="text-end">@FormatKwh(correction.NewKwh)</td>
                                 <td class="text-end">@FormatKwh(correction.DifferenceKwh)</td>
                                 <td>@L[$"admin.ipBilling.distribuidoras.recalc.outcome.{correction.Outcome}"]</td>
-                                <td>@correction.RequestedBy</td>
+                                <td><EntityIdentity Label="@EntityIdentityText.Label(null, correction.RequestedBy)" Fallback="@L["common.unknownUser"]" Id="@EntityIdentityText.Id(null, correction.RequestedBy)" /></td>
                             </tr>
                         }
                     </tbody>

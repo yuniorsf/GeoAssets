@@ -78,7 +78,7 @@ public partial class Oficios
         }
         catch (Exception ex)
         {
-            _createError = L.GetString("admin.ipBilling.oficios.createError", ex.Message);
+            _createError = L.GetString("admin.ipBilling.oficios.createError", IpBillingErrorText.ForException(ex, L));
         }
     }
 

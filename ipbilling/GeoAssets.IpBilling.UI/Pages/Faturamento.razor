@@ -65,6 +65,7 @@
 
         <FaturamentoRecargaDialog Visible="@_showRecarga"
                                    Target="@_recargaTarget"
+                                   MunicipioLabel="@MunicipioLabel"
                                    OnCompleted="OnRecargaCompleted"
                                    OnCancel="() => _showRecarga = false" />
     }

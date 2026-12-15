@@ -4,7 +4,14 @@
 
 <div>
     <div class="section-header-row">
-        <h5>@Order.Title</h5>
+        <h5 class="oficio-detail-title">
+            @Order.Title
+            @if (!string.IsNullOrWhiteSpace(_numeroPrefeitura))
+            {
+                <small class="oficio-detail-numero text-body-secondary">@L["admin.ipBilling.oficios.numeroPrefeitura"]: @_numeroPrefeitura</small>
+            }
+            <CopyableIdBadge Value="@Order.Id" />
+        </h5>
         <button class="btn-icon" @onclick="() => OnClose.InvokeAsync()">✕</button>
     </div>
     <p style="color:var(--text-secondary)">

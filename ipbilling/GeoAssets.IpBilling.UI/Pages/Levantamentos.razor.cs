@@ -78,7 +78,7 @@ public partial class Levantamentos
         }
         catch (Exception ex)
         {
-            _createError = L.GetString("admin.ipBilling.levantamentos.createError", ex.Message);
+            _createError = L.GetString("admin.ipBilling.levantamentos.createError", IpBillingErrorText.ForException(ex, L));
         }
     }
 

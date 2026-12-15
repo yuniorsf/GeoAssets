@@ -63,7 +63,7 @@ public partial class FiscalizacaoDetail
         }
         catch (Exception ex)
         {
-            _error = ex.Message;
+            _error = IpBillingErrorText.ForException(ex, L);
         }
     }
 
@@ -85,7 +85,7 @@ public partial class FiscalizacaoDetail
         }
         catch (Exception ex)
         {
-            _error = ex.Message;
+            _error = IpBillingErrorText.ForException(ex, L);
         }
         finally
         {
@@ -110,7 +110,7 @@ public partial class FiscalizacaoDetail
         }
         catch (Exception ex)
         {
-            _error = ex.Message;
+            _error = IpBillingErrorText.ForException(ex, L);
         }
         finally
         {

@@ -802,6 +802,9 @@
   "admin.ipBilling.faturamento.alreadyPosted": "Faturamento já cadastrado para a competência {0}. Use Recarga para corrigir uma linha existente.",
   "admin.ipBilling.faturamento.manualEntryError": "Não foi possível salvar este lançamento: {0}",
   "admin.ipBilling.faturamento.recargaError": "Não foi possível aplicar esta recarga: {0}",
+  "ipBilling.errors.notFound": "O registro não foi encontrado; ele pode ter sido removido. Recarregue a lista e tente novamente.",
+  "ipBilling.oficio.duplicateNumero": "{0} já tem um Ofício ativo com o número {1} na ordem “{2}”. Substitua-o primeiro para reatribuir o número.",
+  "ipBilling.oficio.anotherOrder": "outra ordem",
   "admin.ipBilling.faturamento.loadError": "Não foi possível carregar as linhas: {0}",
 
   "isp.tenantPortal.title": "Portal do Inquilino",

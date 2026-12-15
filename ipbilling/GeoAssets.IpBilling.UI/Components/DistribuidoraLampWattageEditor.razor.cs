@@ -70,7 +70,7 @@ public partial class DistribuidoraLampWattageEditor
         }
         catch (Exception ex)
         {
-            _error = L.GetString("admin.ipBilling.distribuidoras.loadError", ex.Message);
+            _error = L.GetString("admin.ipBilling.distribuidoras.loadError", IpBillingErrorText.ForException(ex, L));
         }
         finally
         {
@@ -122,7 +122,7 @@ public partial class DistribuidoraLampWattageEditor
         }
         catch (Exception ex)
         {
-            _error = L.GetString("admin.ipBilling.distribuidoras.saveError", ex.Message);
+            _error = L.GetString("admin.ipBilling.distribuidoras.saveError", IpBillingErrorText.ForException(ex, L));
         }
         finally
         {
@@ -142,7 +142,7 @@ public partial class DistribuidoraLampWattageEditor
         }
         catch (Exception ex)
         {
-            _error = L.GetString("admin.ipBilling.distribuidoras.saveError", ex.Message);
+            _error = L.GetString("admin.ipBilling.distribuidoras.saveError", IpBillingErrorText.ForException(ex, L));
         }
         finally
         {

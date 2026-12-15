@@ -817,6 +817,9 @@
   "admin.ipBilling.faturamento.alreadyPosted": "Faturamento já cadastrado for competência {0}. Use Recarga to correct an existing row.",
   "admin.ipBilling.faturamento.manualEntryError": "Couldn't save this entry: {0}",
   "admin.ipBilling.faturamento.recargaError": "Couldn't apply this recarga: {0}",
+  "ipBilling.errors.notFound": "The record couldn't be found — it may have been removed. Reload the list and try again.",
+  "ipBilling.oficio.duplicateNumero": "{0} already has an active Ofício número {1} on order “{2}”. Supersede it first to reassign the número.",
+  "ipBilling.oficio.anotherOrder": "another order",
   "admin.ipBilling.faturamento.loadError": "Couldn't load ledger rows: {0}",
 
   "isp.tenantPortal.title": "Tenant Portal",

@@ -21,7 +21,12 @@ else
             @foreach (var row in Rows)
             {
                 <tr>
-                    <td>@MunicipioLabel(row.MunicipioId)</td>
+                    <td>
+                        <EntityIdentity Label="@LabelOf(row)"
+                                        SecondaryText="@SecondaryOf(row)"
+                                        Fallback="@L["common.unknownMunicipio"]"
+                                        Id="@row.MunicipioId.ToString()" />
+                    </td>
                     <td>@row.Competencia</td>
                     <td>@row.KwhFaturado.ToString("N2")</td>
                     <td>@row.CreatedAt.ToString("yyyy-MM-dd HH:mm")</td>

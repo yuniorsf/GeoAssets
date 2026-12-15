@@ -1,5 +1,6 @@
 using GeoAssets.IpBilling.FaturamentoLedger;
 using GeoAssets.IpBilling.Models;
+using GeoAssets.IpBilling.UI.Components;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.Logging;
 
@@ -46,8 +47,10 @@ public partial class Faturamento
         }
     }
 
-    private string MunicipioLabel(Guid municipioId) =>
-        _municipioLabels.TryGetValue(municipioId, out var label) ? label : municipioId.ToString();
+    /// <summary>A loaded município's "Name (UF)"; null when it isn't loaded — shown as <c>common.unknownMunicipio</c> and
+    /// the id's badge, never the raw id (XD01-686).</summary>
+    private string? MunicipioLabel(Guid municipioId) =>
+        _municipioLabels.TryGetValue(municipioId, out var label) ? label : null;
 
     private async Task LoadRowsAsync()
     {
@@ -66,7 +69,7 @@ public partial class Faturamento
         }
         catch (Exception ex)
         {
-            _loadError = L.GetString("admin.ipBilling.faturamento.loadError", ex.Message);
+            _loadError = L.GetString("admin.ipBilling.faturamento.loadError", IpBillingErrorText.ForException(ex, L));
             _rows = [];
         }
     }

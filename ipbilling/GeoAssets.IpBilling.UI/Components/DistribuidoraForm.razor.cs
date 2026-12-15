@@ -100,7 +100,7 @@ public partial class DistribuidoraForm
         }
         catch (Exception ex)
         {
-            _error = L.GetString("admin.ipBilling.distribuidoras.saveError", ex.Message);
+            _error = L.GetString("admin.ipBilling.distribuidoras.saveError", IpBillingErrorText.ForException(ex, L));
         }
     }
 
@@ -117,7 +117,7 @@ public partial class DistribuidoraForm
         }
         catch (Exception ex)
         {
-            _error = L.GetString("admin.ipBilling.distribuidoras.saveError", ex.Message);
+            _error = L.GetString("admin.ipBilling.distribuidoras.saveError", IpBillingErrorText.ForException(ex, L));
         }
     }
 

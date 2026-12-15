@@ -817,6 +817,9 @@
   "admin.ipBilling.faturamento.alreadyPosted": "Faturamento já cadastrado para la competência {0}. Use Recarga para corregir una fila existente.",
   "admin.ipBilling.faturamento.manualEntryError": "No se pudo guardar esta entrada: {0}",
   "admin.ipBilling.faturamento.recargaError": "No se pudo aplicar esta recarga: {0}",
+  "ipBilling.errors.notFound": "No se encontró el registro; puede que se haya eliminado. Recargue la lista e inténtelo de nuevo.",
+  "ipBilling.oficio.duplicateNumero": "{0} ya tiene un Ofício activo con el número {1} en la orden “{2}”. Sustitúyalo primero para reasignar el número.",
+  "ipBilling.oficio.anotherOrder": "otra orden",
   "admin.ipBilling.faturamento.loadError": "No se pudieron cargar las filas: {0}",
 
   "isp.tenantPortal.title": "Portal del Inquilino",

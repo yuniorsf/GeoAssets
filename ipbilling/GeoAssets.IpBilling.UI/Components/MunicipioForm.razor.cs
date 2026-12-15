@@ -148,7 +148,7 @@ public partial class MunicipioForm
         {
             // A duplicate IBGE code or similar server-side rejection must not take down the
             // form — surface it so the admin can correct the fields and retry.
-            _error = L.GetString("admin.ipBilling.municipios.saveError", ex.Message);
+            _error = L.GetString("admin.ipBilling.municipios.saveError", IpBillingErrorText.ForException(ex, L));
         }
     }
 
@@ -179,7 +179,7 @@ public partial class MunicipioForm
         }
         catch (Exception ex)
         {
-            _error = L.GetString("admin.ipBilling.municipios.saveError", ex.Message);
+            _error = L.GetString("admin.ipBilling.municipios.saveError", IpBillingErrorText.ForException(ex, L));
         }
     }
 

@@ -14,7 +14,13 @@
 
             @if (!string.IsNullOrEmpty(_resultMessage))
             {
-                <p>@_resultMessage</p>
+                <p class="faturamento-recarga-result">
+                    @_resultMessage
+                    @foreach (var municipioId in _skippedMunicipioIds)
+                    {
+                        <CopyableIdBadge Value="@municipioId" />
+                    }
+                </p>
             }
 
             @if (!string.IsNullOrEmpty(_error))

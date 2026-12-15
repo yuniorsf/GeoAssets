@@ -61,7 +61,7 @@ public sealed partial class DistribuidoraInspectionRecalculationPanel
         }
         catch (Exception ex)
         {
-            _error = L.GetString("admin.ipBilling.distribuidoras.loadError", ex.Message);
+            _error = L.GetString("admin.ipBilling.distribuidoras.loadError", IpBillingErrorText.ForException(ex, L));
         }
     }
 
@@ -87,7 +87,7 @@ public sealed partial class DistribuidoraInspectionRecalculationPanel
         }
         catch (Exception ex)
         {
-            _requiredFromMessage = L.GetString("admin.ipBilling.distribuidoras.saveError", ex.Message);
+            _requiredFromMessage = L.GetString("admin.ipBilling.distribuidoras.saveError", IpBillingErrorText.ForException(ex, L));
         }
         finally
         {
@@ -106,7 +106,7 @@ public sealed partial class DistribuidoraInspectionRecalculationPanel
         }
         catch (Exception ex)
         {
-            _error = L.GetString("admin.ipBilling.distribuidoras.recalc.error", ex.Message);
+            _error = L.GetString("admin.ipBilling.distribuidoras.recalc.error", IpBillingErrorText.ForException(ex, L));
         }
         finally
         {
@@ -143,7 +143,7 @@ public sealed partial class DistribuidoraInspectionRecalculationPanel
         }
         catch (Exception ex)
         {
-            _error = L.GetString("admin.ipBilling.distribuidoras.recalc.error", ex.Message);
+            _error = L.GetString("admin.ipBilling.distribuidoras.recalc.error", IpBillingErrorText.ForException(ex, L));
         }
         finally
         {
@@ -167,7 +167,7 @@ public sealed partial class DistribuidoraInspectionRecalculationPanel
         }
         catch (Exception ex)
         {
-            _error = L.GetString("admin.ipBilling.distribuidoras.loadError", ex.Message);
+            _error = L.GetString("admin.ipBilling.distribuidoras.loadError", IpBillingErrorText.ForException(ex, L));
         }
     }
 
@@ -183,7 +183,7 @@ public sealed partial class DistribuidoraInspectionRecalculationPanel
     private string DescribeOutcome(InspectionRecalculationItem item) =>
         item.Outcome is { } outcome
             ? L[$"admin.ipBilling.distribuidoras.recalc.outcome.{outcome}"]
-            : L.GetString("admin.ipBilling.distribuidoras.recalc.itemError", item.ErrorMessage ?? item.ErrorCode ?? string.Empty);
+            : L.GetString("admin.ipBilling.distribuidoras.recalc.itemError", IpBillingErrorText.Sanitize(item.ErrorMessage ?? item.ErrorCode));
 
     private static string FormatKwh(decimal kwh) => kwh.ToString("N4", CultureInfo.CurrentCulture);
 }

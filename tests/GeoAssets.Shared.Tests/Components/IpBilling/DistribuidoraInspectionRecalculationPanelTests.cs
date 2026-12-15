@@ -11,6 +11,7 @@ using GeoAssets.IpBilling.Models;
 using GeoAssets.IpBilling.Recalculation;
 using GeoAssets.IpBilling.Repositories;
 using GeoAssets.IpBilling.UI.Components;
+using GeoAssets.Shared.Tests.TestSupport;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
@@ -24,6 +25,7 @@ namespace GeoAssets.Shared.Tests.Components.IpBilling;
 public sealed class DistribuidoraInspectionRecalculationPanelTests : BunitContext
 {
     private const string Recalc = "admin.ipBilling.distribuidoras.recalc";
+    private const string CopyIdTooltip = "common.copyIdTooltip:";
 
     private readonly Distribuidora _distribuidora = new() { OrganizationId = Guid.NewGuid(), Name = "Enel SP", LampDetailRequiredFrom = "2025-06" };
     private readonly FakeRecalculationClient _client = new();
@@ -160,6 +162,7 @@ public sealed class DistribuidoraInspectionRecalculationPanelTests : BunitContex
     private IRenderedComponent<DistribuidoraInspectionRecalculationPanel> RenderPanel(params string[] permissions)
     {
         Services.AddSingleton<IJsonStringLocalizer>(new ArgsLocalizer());
+        Services.AddIdBadgeServices();
         Services.AddSingleton<IInspectionRecalculationRestClient>(_client);
         Services.AddSingleton<IDistribuidoraRepository>(new SingleDistribuidoraRepository(_distribuidora));
         Services.AddSingleton<IGeoAuthorizationService>(new Permissions(permissions));
@@ -176,12 +179,17 @@ public sealed class DistribuidoraInspectionRecalculationPanelTests : BunitContex
 
     private static IElement ApplyButton(IRenderedComponent<DistribuidoraInspectionRecalculationPanel> cut) => Button(cut, $"{Recalc}.apply");
 
-    private static IReadOnlyList<string> PreviewOrderIds(IRenderedComponent<DistribuidoraInspectionRecalculationPanel> cut) =>
-        [.. cut.FindAll("table")[0].QuerySelectorAll("tbody tr").Select(r => OwnText(r.QuerySelector("td")!))];
+    private static IReadOnlyList<string?> PreviewOrderIds(IRenderedComponent<DistribuidoraInspectionRecalculationPanel> cut) =>
+        [.. cut.FindAll("table")[0].QuerySelectorAll("tbody tr").Select(r => BadgeId(r.QuerySelector("td")!))];
 
-    /// <summary>An element's own text, without its children's (the order cell's provisional badge).</summary>
-    private static string OwnText(IElement element) =>
-        string.Concat(element.ChildNodes.Where(n => n.NodeType == NodeType.Text).Select(n => n.TextContent)).Trim();
+    /// <summary>
+    /// The id a cell's copy badge carries (XD01-686: an order id is a <c>CopyableIdBadge</c>, never text), read from its
+    /// tooltip <c>common.copyIdTooltip:{id}</c>.
+    /// </summary>
+    private static string? BadgeId(IElement cell) =>
+        cell.QuerySelector(".entity-id-badge")?.GetAttribute("title") is { } title && title.StartsWith(CopyIdTooltip, StringComparison.Ordinal)
+            ? title[CopyIdTooltip.Length..]
+            : null;
 
     private static string Status(IRenderedComponent<DistribuidoraInspectionRecalculationPanel> cut, string selector) =>
         string.Join("\n", cut.FindAll(selector).Select(e => e.TextContent.Trim()));
@@ -302,7 +310,7 @@ public sealed class DistribuidoraInspectionRecalculationPanelTests : BunitContex
         ApplyButton(cut).HasAttribute("disabled").Should().BeTrue("the applied preview is gone");
         _client.CorrectionPages.Should().HaveCount(2).And.EndWith((1, DistribuidoraInspectionRecalculationPanel.HistoryPageSize));
         cut.FindAll("table").Single().QuerySelectorAll("tbody tr").Should().ContainSingle()
-            .Which.QuerySelectorAll("td")[1].TextContent.Should().Be("fis-1");
+            .Which.QuerySelectorAll("td")[1].Should().Match<IElement>(td => BadgeId(td) == "fis-1");
     }
 
     [Fact]
@@ -464,16 +472,16 @@ public sealed class DistribuidoraInspectionRecalculationPanelTests : BunitContex
         var cut = RenderWithLedger();
 
         var firstPage = cut.FindAll("table").Single().QuerySelectorAll("tbody tr");
-        firstPage.Select(r => r.QuerySelectorAll("td")[1].TextContent).Should().Equal("fis-1", "fis-2");
+        firstPage.Select(r => BadgeId(r.QuerySelectorAll("td")[1])).Should().Equal("fis-1", "fis-2");
         firstPage[0].QuerySelectorAll("td")[0].TextContent.Should().Be("2026-12-14 10:30");
         firstPage[0].QuerySelectorAll("td")[6].TextContent.Should().Be($"{Recalc}.outcome.Applied");
-        firstPage[0].QuerySelectorAll("td")[7].TextContent.Should().Be("ana");
+        firstPage[0].QuerySelectorAll("td")[7].TextContent.Trim().Should().Be("ana");
 
         Button(cut, "assetsTable.next").Click();
 
         _client.CorrectionPages.Should().Equal((1, pageSize), (2, pageSize));
         cut.FindAll("table").Single().QuerySelectorAll("tbody tr")
-            .Select(r => r.QuerySelectorAll("td")[1].TextContent).Should().Equal("fis-30");
+            .Select(r => BadgeId(r.QuerySelectorAll("td")[1])).Should().Equal("fis-30");
 
         Button(cut, "assetsTable.previous").Click();
 
@@ -492,6 +500,31 @@ public sealed class DistribuidoraInspectionRecalculationPanelTests : BunitContex
         Button(cut, "assetsTable.next").Click();
 
         Status(cut, "[role=alert]").Should().Contain("admin.ipBilling.distribuidoras.loadError:down");
+    }
+
+    [Fact]
+    public void GuidOrderIdsAndRequesters_AreBadgesOrFallbacks_NeverRawText()
+    {
+        const string orderId = "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d";
+        const string requester = "7f6e5d4c-3b2a-4190-8f7e-6d5c4b3a2918";
+        var correction = Correction(orderId);
+        correction.RequestedBy = requester;
+        _client.Preview = () => Preview("token-1", null, Item(orderId));
+        _client.Corrections = (_, _) => new PagedResult<FaturamentoPostingCorrection>
+        {
+            Items = [correction],
+            TotalCount = 1,
+        };
+        var cut = RenderWithLedger();
+
+        PreviewButton(cut).Click();
+
+        PreviewOrderIds(cut).Should().Equal(orderId);
+        var history = cut.FindAll("table")[1].QuerySelectorAll("tbody tr").Single().QuerySelectorAll("td");
+        BadgeId(history[1]).Should().Be(orderId);
+        history[7].VisibleText().Should().StartWith("common.unknownUser");
+        BadgeId(history[7]).Should().Be(requester);
+        cut.ShouldShowNoRawGuid();
     }
 
     // ── Translations ──────────────────────────────────────────────────────────
