@@ -187,10 +187,10 @@ done
 expect_status "web index.html on ${E2E_WEB_URL}" 200 "${E2E_WEB_URL}/" \
   && { grep -qi "blazor" "$work/body" && ok "web index.html boots Blazor" || not_ok "web index.html boots Blazor"; }
 expect_status "web appsettings.Production.json rendered for the test IdP" 200 "${E2E_WEB_URL}/appsettings.Production.json" \
-  && expect_body "web settings: IdP authority, known authority, gateway, MapLibre" \
+  && expect_body "web settings: IdP authority, known authority, gateway, ${E2E_MAP_RENDER_MODE:-MapLibre}" \
     '.AzureAdCiam.Authority == "https://localhost:18085/e2e00000-0000-4000-8000-000000000531"
      and .AzureAdCiam.KnownAuthorities == ["localhost:18085"]
-     and .GeoAssetsServer.BaseUrl == "http://localhost:18090" and .MapInterop.RenderMode == "MapLibre"'
+     and .GeoAssetsServer.BaseUrl == "http://localhost:18090" and .MapInterop.RenderMode == "'"${E2E_MAP_RENDER_MODE:-MapLibre}"'"'
 
 # ── Broker. ───────────────────────────────────────────────────────────────────────────────────────────────────────────
 if "${compose[@]}" exec -T redpanda rpk topic list > "$work/topics" 2>&1 && grep -q "geoassets.workflow" "$work/topics"; then

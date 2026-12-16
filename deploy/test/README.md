@@ -10,6 +10,7 @@ stack. `scripts/test-e2e.sh` builds it, boots it, runs a suite, and tears it dow
 scripts/test-e2e.sh                         # build, boot, smoke suite, tear down (exit 0 = green)
 scripts/test-e2e.sh --no-build --keep       # reuse the images, leave the stack running for a test session
 scripts/test-e2e.sh --suite all --observability
+scripts/test-e2e.sh --suite playwright --map-render-mode Leaflet   # the web client in Leaflet (or Canvas) mode
 docker compose -p geoassets-test -f deploy/docker-compose.test.yaml down -v --remove-orphans   # after --keep
 ```
 
@@ -27,7 +28,7 @@ rendered to SQL inside an image.
 | Port | Service |
 |---|---|
 | 18090 | gateway (`http://localhost:18090`) — the one API origin |
-| 18081 | web client (`http://localhost:18081`, MapLibre render mode) |
+| 18081 | web client (`http://localhost:18081`, MapLibre render mode; `--map-render-mode` picks Leaflet or Canvas) |
 | 18085 | identity provider, **https** (`https://localhost:18085`, certificate from the stack's CA) |
 | 18300 | Grafana of `grafana/otel-lgtm` (profile `observability` only) |
 
@@ -229,6 +230,7 @@ A suite runs from the repo root, after the stack is healthy, with these variable
 | `E2E_KERNEL_SCOPE`, `E2E_NEUTRAL_OPERATOR_SCOPE`, `E2E_FIELD_SERVICE_SCOPE` | the user scopes |
 | `E2E_COMPOSE_PROJECT`, `E2E_COMPOSE_FILE` | for `docker compose -p … -f … exec` (psql, rpk) |
 | `E2E_ARTIFACTS_DIR` | `TestResults/e2e` — put traces, screenshots, k6 summaries here |
+| `E2E_MAP_RENDER_MODE` | the web client's `MapInterop:RenderMode`: `MapLibre` (default), `Leaflet` or `Canvas` (`--map-render-mode`) |
 
 - **XD01-532 (Playwright)** — as built: `tests/e2e/` (pinned `@playwright/test`, lockfile, `playwright.config.ts`,
   specs under `specs/web/`), run by `tests/e2e/suites/playwright.sh` (`npm ci`, `npx playwright install chromium`,
@@ -246,6 +248,13 @@ A suite runs from the repo root, after the stack is healthy, with these variable
   cache by reloading the signed-in tab and gets the order types once NeutralOperator is back). Before XD01-569 the sign-in
   named the kernel's scope only and NeutralOperator answered 401. Reports and failure traces: `TestResults/e2e/`
   (`playwright-report/`, `test-results/<test>/trace.zip`).
+  **Render modes (XD01-691)**: `--map-render-mode Leaflet|Canvas` starts the web container with that
+  `GEOASSETS_MAP_RENDER_MODE` (Compose `GEOASSETS_TEST_MAP_RENDER_MODE`) and exports `E2E_MAP_RENDER_MODE`; the smoke
+  suite then expects it in the rendered settings, and Playwright runs project `web-leaflet` (`specs/web-leaflet/`: the map
+  tool bar's layout at 1440/1024/768/400 px, Geoman drawing, N/S/D/Esc, box and fence selection, feature framing and
+  reduced motion) instead of `web`, which needs MapLibre. Its seed features are created and deleted by the specs. To switch
+  a kept stack: `GEOASSETS_TEST_MAP_RENDER_MODE=Leaflet docker compose -p geoassets-test -f deploy/docker-compose.test.yaml
+  up -d --no-deps --no-build --wait web` (with the stack's `GEOASSETS_TEST_IMAGE_TAG`).
 - **XD01-533 (orders)**: `tests/e2e/suites/orders.sh` runs `tests/GeoAssets.E2E.ServiceOrders` (`Category=E2E`, TRX in
   `TestResults/e2e/orders.trx`). NeutralOperator at `/api/v/neutral-operator/**`, silos by `X-Tenant-Domain`; ledger
   checks through `docker compose … exec postgres psql`; the saga's events on `geoassets.workflow`. It creates its own silo
