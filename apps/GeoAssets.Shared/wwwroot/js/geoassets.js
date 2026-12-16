@@ -695,7 +695,8 @@ window.GeoAssets = (function () {
         // Feature drawing and the selection tools are mutually exclusive (XD01-310): starting a
         // draw drops the armed selection tool and puts snapping back first.
         _dropSelectionTool(state);
-        state.map.pm.enableDraw(mode);
+        // One feature per arming, as the tool bar expects (XD01-692): Geoman's marker draw would otherwise go on placing points.
+        state.map.pm.enableDraw(mode, { continueDrawing: false });
     }
 
     function disableDraw(divId) {
