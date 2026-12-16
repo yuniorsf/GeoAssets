@@ -2605,7 +2605,11 @@ window.GeoAssets = (function () {
             const shape = typeof pm.Draw.getActiveShape === 'function' ? pm.Draw.getActiveShape() : null;
             const draw = shape ? pm.Draw[shape] : null;
             if (!draw) return false;
-            if (shape === 'Rectangle') return !!(draw._startMarker && draw._layerGroup && draw._layerGroup.hasLayer(draw._startMarker));
+            // Geoman adds the rectangle's start marker, hidden, as soon as the draw is armed; the first corner shows it (XD01-693).
+            if (shape === 'Rectangle') {
+                const icon = draw._startMarker && draw._startMarker._icon;
+                return !!(icon && icon.classList && icon.classList.contains('visible'));
+            }
             const layer = draw._layer;
             if (!layer || typeof layer.getLatLngs !== 'function') return false;
             const latLngs = layer.getLatLngs();

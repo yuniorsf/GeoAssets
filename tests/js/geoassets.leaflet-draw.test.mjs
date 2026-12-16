@@ -73,6 +73,16 @@ test('a feature draw is armed for one feature: Geoman does not go on drawing aft
     for (const call of enableDrawCalls) assert.equal(call.options?.continueDrawing, false, `${call.shape} is armed without continueDrawing`);
 });
 
+test('a box armed with no corner placed is not a gesture in progress, though its hidden start marker is in its layer group', () => {
+    const { escape } = load({ activeShape: 'Rectangle', draws: { Rectangle: rectangleDraw({ started: false }) } });
+    assert.deepEqual(escape(), ['OnMapToolShortcutFromJs', 'escape', false]);
+});
+
+test('a box whose first corner is placed (its start marker shown) is a gesture in progress', () => {
+    const { escape } = load({ activeShape: 'Rectangle', draws: { Rectangle: rectangleDraw({ started: true }) } });
+    assert.deepEqual(escape(), ['OnMapToolShortcutFromJs', 'escape', true]);
+});
+
 test('a fence or a line is in progress once it has a vertex, not before', () => {
     const drawWith = latLngs => ({ _layer: { getLatLngs: () => latLngs } });
     for (const shape of ['Polygon', 'Line']) {
