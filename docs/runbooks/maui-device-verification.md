@@ -335,9 +335,9 @@ the layout read through the WebView's DevTools.
 
 | # | Check | Tablet, Leaflet | Tablet, MapLibre | Phone, Leaflet | Phone, MapLibre | Notes |
 |---|---|---|---|---|---|---|
-| 1 | Phone width | N/A | N/A | Fail (XD01-694) | Fail (XD01-694) | Icon-only segments, one row, clear of the zoom control and attribution; context strip and selection chip on rows of their own. The Select and Draw sheets open off the top of the screen, over the bar (XD01-694). |
+| 1 | Phone width | N/A | N/A | Fail (XD01-694); Pass after it | Fail (XD01-694); Pass after it | Icon-only segments, one row, clear of the zoom control and attribution; context strip and selection chip on rows of their own. The Select and Draw sheets open off the top of the screen, over the bar (XD01-694). |
 | 2 | Properties panel on a phone | — | — | Pass | Pass | Bottom sheet 504 of 839 px (60 %). The bar stays usable; the selection notice sits under the bar, above the sheet, readable (checked in MapLibre; the same markup in Leaflet). |
-| 3 | Tablet, portrait and landscape | Fail (XD01-695) | Fail (XD01-695) | — | — | Landscape: one row, no overlap. Portrait without the panel: the 460 px map keeps the labels, no overlap. Portrait with the panel open: the dock shrinks to 84 px and the bar spills over the zoom control, under the sidebar and under the panel. |
+| 3 | Tablet, portrait and landscape | Fail (XD01-695); Pass after it | Fail (XD01-695); Pass after it | — | — | Landscape: one row, no overlap. Portrait without the panel: the 460 px map shows the bar icon-only, no overlap. Portrait with the panel open: the dock shrinks to 84 px and the bar spills over the zoom control, under the sidebar and under the panel. |
 | 4 | Light and dark themes | Pass | Pass | — | — | Dark: bar text `#cdd6f4` on `#1e1e2e`, active segment dark on `#89b4fa`. |
 | 5 | Touch targets | Pass | Pass | Pass | Pass | Every bar target and Draw menu item is at least 44 px. The map's own zoom buttons are smaller (Leaflet 34 px, MapLibre 29 px). The Draw menu raises the soft keyboard on open (XD01-696). |
 | 6 | Drawing by taps | Pass | Pass | Pass | Pass | A typed point, a line (finished by tapping its last vertex again) and an untyped polygon each open the form, and the bar returns to Navigate. A Navigate tap afterwards opens no form (XD01-692's fix, on the device). *Área* is disabled in the menu by design (no fixed shape: drawn from *Without type*). |
@@ -368,3 +368,18 @@ The Select menu at phone width (XD01-694), and the tablet in portrait with the p
 
 ![Select menu off the top of the screen](images/xd01-690-phone-select-menu.png)
 ![Tool bar spilling over the zoom control and under the panel](images/xd01-690-tablet-portrait-panel.png)
+
+### Re-run of checks 1 and 3 — 2026-12-16 (emulators)
+
+The same emulators, stack and persona as above, with the build of PR #412 (XD01-694 and XD01-695: commit `3d31e94b` on
+develop `a8eedd0c`), Leaflet and MapLibre. Both checks pass.
+
+| # | Check | Tablet, Leaflet | Tablet, MapLibre | Phone, Leaflet | Phone, MapLibre | Notes |
+|---|---|---|---|---|---|---|
+| 1 | Phone width | N/A | N/A | Pass | Pass | Select: a full-width sheet along the screen's bottom (y 690–839), its three items on screen, the segments (y 67–115) uncovered. A tap on the map beside it closes it and opens nothing. Draw: the sheet ends above the soft keyboard (y 158–527, search field visible; the keyboard still comes up on open, XD01-696); with the keyboard closed it spans y 252–839 and scrolls to its last item. The bar: one row, icon-only, every target at least 44 px, clear of the zoom control and attribution. |
+| 3 | Tablet, portrait and landscape | Pass | Pass | — | — | Portrait (800 × 1196) with a pole selected: the panel is a bottom sheet across the map (y 565–1196); the bar is one row of five targets (x 396–744), clear of the zoom control, the sidebar and the panel; the pole is framed at y 342, midway between the bar (bottom 120) and the sheet. Landscape (1280 × 716): the panel stays at the side (300 px) and the bar sits beside it, nothing overlapping. |
+
+While a menu is open its backdrop also dims the bar, and a tap on the bar closes the menu, as on the desktop.
+
+![Select sheet at phone width after XD01-694](images/xd01-690-phone-select-sheet-fixed.png)
+![Tablet in portrait with the panel as a bottom sheet after XD01-695](images/xd01-690-tablet-portrait-panel-fixed.png)
