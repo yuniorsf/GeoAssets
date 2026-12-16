@@ -306,3 +306,65 @@ steps are airplane mode, with the tunnels removed and, since XD01-672, the app's
 | F3 | Pass | Worked offline: Accept & Depart, Confirm Arrival (GNSS at the pole), Start Work, Complete were each saved on the device. On reconnect one sync sent them in order: the server shows `Scheduled → Dispatched → EnRoute → OnSite → InProgress → Completed`, `CompletedAt` set, no 409. A measurement recorded offline reached the server the same way. A second off/on sent nothing: the order's `RowVersion` and the action log were unchanged, and only the sync's two reads went out. The page kept saying "it will be sent when you are back online" after the background sync had sent it (XD01-671, fixed). |
 | F4 | Pass after XD01-670 | Offline, a long press on `e2e-kernel-pole-001` on the map opens *Pole census* from the map's copy of the pole (XD01-668). The GNSS interlock passed and the census was queued. On reconnect it synced as one census order. The pole's write-back was first refused: the kernel answered 404 to a batch addressed to the contractor's organization for a shared pole, and the push failed with 500 (XD01-670). After the fix, the census wrote the pole's `occupants`, `structuralCondition`, `clearanceMeasurements` and `band500mmCompliant` into the shared catalog. A second off/on sent nothing new. |
 | F5 | Pass after XD01-669 | `cemar-operator` (Supervisor) got 403 until XD01-669 seeded `serviceorders:approve`; then the US catalog item was created (201). The completed order's BoQ lines were set in the database, because nothing writes them yet (XD01-673). Inspection answered 200: 1 posting, 3 US, R$ 37.50, order `Inspected`, its outbox message dispatched to the kernel. Repeating with the stale `RowVersion`, and again with the current one, answered 400 (`Inspected → Inspected`) and posted nothing. |
+
+## Map tool bar and feature framing (XD01-690)
+
+The checks of XD01-690 for the map tool bar (XD01-687) and feature framing (XD01-688), numbered as on that ticket.
+They ran on emulators through `scripts/maui-device-e2e.sh` (setup above), with taps and key events sent by `adb` and
+the layout read through the WebView's DevTools.
+
+- **Phone width**: a second AVD, created once with `avdmanager create avd -n geoassets-phone-api34 -k
+  "system-images;android-34;google_apis;arm64-v8a" -d pixel_7` and started by `scripts/maui-device-e2e.sh emulator
+  --avd geoassets-phone-api34`. Run one emulator at a time. On a new AVD, Chrome's first-run notifications prompt
+  covers the sign-in form: dismiss it once (*No thanks*) and run `prepare` again.
+- **MapLibre build**: put `{"MapInterop":{"RenderMode":"MapLibre"}}` in `apps/GeoAssets.MAUI/appsettings.Local.json`
+  (git-ignored, embedded before the E2E profile), build with `prepare`, then delete the file. Without it the app draws
+  with Leaflet.
+- **Reduced motion**: set Android's three animation scales to 0 (`adb shell settings put global
+  window_animation_scale 0`, and `transition_animation_scale`, `animator_duration_scale`), then restart the app: the
+  WebView reads `prefers-reduced-motion` only at start.
+- **A user without `features:edit`**: `prepare --persona cemar-viewer --skip-seed --skip-apk` after signing out.
+
+### Results — 2026-12-15 (emulators)
+
+| Device | Screen (CSS px) | Android | Build | Stack |
+|---|---|---|---|---|
+| Android Emulator, AVD `geoassets-api34` (`pixel_tablet`, arm64, google_apis) | 1280 × 716 landscape, 800 × 1196 portrait, dpr 2 | 14 | develop `a8eedd0c` + XD01-692/693 (PR #410), Debug, E2E profile; Leaflet, then MapLibre | isolated E2E Compose stack (`geoassets-test`), persona `kernel-admin` |
+| Android Emulator, AVD `geoassets-phone-api34` (`pixel_7`, arm64, google_apis) | 412 × 839, dpr 2.625 | 14 | the same; MapLibre, then Leaflet | the same |
+| iPhone | — | — | — | Blocked: needs a physical iPhone (the simulator can't sign in) and the team profile renewed (expired 2026-12-11) |
+
+| # | Check | Tablet, Leaflet | Tablet, MapLibre | Phone, Leaflet | Phone, MapLibre | Notes |
+|---|---|---|---|---|---|---|
+| 1 | Phone width | N/A | N/A | Fail (XD01-694) | Fail (XD01-694) | Icon-only segments, one row, clear of the zoom control and attribution; context strip and selection chip on rows of their own. The Select and Draw sheets open off the top of the screen, over the bar (XD01-694). |
+| 2 | Properties panel on a phone | — | — | Pass | Pass | Bottom sheet 504 of 839 px (60 %). The bar stays usable; the selection notice sits under the bar, above the sheet, readable (checked in MapLibre; the same markup in Leaflet). |
+| 3 | Tablet, portrait and landscape | Fail (XD01-695) | Fail (XD01-695) | — | — | Landscape: one row, no overlap. Portrait without the panel: the 460 px map keeps the labels, no overlap. Portrait with the panel open: the dock shrinks to 84 px and the bar spills over the zoom control, under the sidebar and under the panel. |
+| 4 | Light and dark themes | Pass | Pass | — | — | Dark: bar text `#cdd6f4` on `#1e1e2e`, active segment dark on `#89b4fa`. |
+| 5 | Touch targets | Pass | Pass | Pass | Pass | Every bar target and Draw menu item is at least 44 px. The map's own zoom buttons are smaller (Leaflet 34 px, MapLibre 29 px). The Draw menu raises the soft keyboard on open (XD01-696). |
+| 6 | Drawing by taps | Pass | Pass | Pass | Pass | A typed point, a line (finished by tapping its last vertex again) and an untyped polygon each open the form, and the bar returns to Navigate. A Navigate tap afterwards opens no form (XD01-692's fix, on the device). *Área* is disabled in the menu by design (no fixed shape: drawn from *Without type*). |
+| 7 | Select by taps | Pass | Pass | Pass | Pass | Click selection by taps. Box and Fence gestures complete, but MAUI answers *Selecting by area isn't available in this app yet* by design (`UnavailableMapSelectionResolver`, XD01-310). |
+| 8 | Read-only entries | Fail (XD01-697, XD01-698) | Fail (XD01-697) | — | — | Silo without write access and offline pack: Draw disabled with the right reason, but only as a tooltip (XD01-697). A user without `features:edit` (`cemar-viewer`): Draw stays enabled and the write is refused on Save (XD01-698). In MapLibre only the silo was checked; the decision doesn't depend on the render mode. |
+| 9 | Remembered choices | Pass | Pass | — | — | After a force-stop and restart, S armed the last selection tool and D drew the last choice. Keys per user and tenant in `com.geoassets.app_preferences.xml`: `geoassets.mapTools.<user>.kernel`, `….cemar.local`, and a separate key for `cemar-viewer`. |
+| 10 | Long press (MapLibre) | N/A | Pass | N/A | — | The context menu opens on a pole with Navigate and with Select (Click) armed, with no text selected. With Box or Fence armed no menu opens, by design (`bindLongPress` drops a press while selecting an area). |
+| 11 | Hardware keyboard | Pass | Pass | N/A | N/A | Key events from `adb`: N, S (cycles Click, Box, Fence), D (last choice) and Esc switch tools. Keys typed in a text field stay in the field. Esc with a menu open closes only the menu and focuses its ▾. With the soft keyboard up, the first Esc closes the keyboard. |
+| 12 | Framing above the bottom sheet | — | — | Pass | Pass | A pole tapped under the sheet is framed at y 228, the middle of the strip between the bar (bottom 120) and the sheet (top 336); tapped again there, the map doesn't move. |
+| 13 | When the map moves | Pass | Pass | Pass | Pass | A comfortably visible pole doesn't move the map; a pole under the panel pans; from zoom 14 a pole goes to 17; at 18 it stays at 18. Small area → 18. Long line and large area zoom out: tablet Leaflet 11 (ratio 0.46 and 0.23), tablet MapLibre 11.1 and 11.9 (0.50, 0.42), phone Leaflet 10 (0.35, 0.17), phone MapLibre 10.5 (0.50, 0.25). Leaflet's whole zooms land below 50 %. |
+| 14 | Fast taps | Pass | — | — | — | Only the last tapped pole is framed (one `moveend`). Leaflet's touch tap emulation zooms in one level on two taps within about 250 ms, wherever they land. |
+| 15 | Reduced motion | Pass | Pass | — | — | Animations on: the re-zoom animates (Leaflet 253 ms; MapLibre 24 frames, 401 ms) and the pan takes 16 frames. Scales 0 and a restart: `prefers-reduced-motion` matches and both moves take one frame. |
+
+*—*: not run on that device; the behaviour doesn't depend on the screen size, and it passed on the other device.
+
+Observations not filed as tickets:
+
+- MAUI offers Box and Fence although it can't select by area (check 7).
+- The area-selection notice stays after a tool change and catches taps just under the bar until it is closed.
+- Leaflet zooms in on two quick taps on different features (check 14).
+
+Phone width, MapLibre and Leaflet (check 1):
+
+![Tool bar at phone width, MapLibre](images/xd01-690-phone-tool-bar-maplibre.png)
+![Tool bar at phone width, Leaflet](images/xd01-690-phone-tool-bar-leaflet.png)
+
+The Select menu at phone width (XD01-694), and the tablet in portrait with the panel open (XD01-695):
+
+![Select menu off the top of the screen](images/xd01-690-phone-select-menu.png)
+![Tool bar spilling over the zoom control and under the panel](images/xd01-690-tablet-portrait-panel.png)
