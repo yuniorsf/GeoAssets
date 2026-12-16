@@ -722,8 +722,11 @@ html, body {
     cursor: not-allowed;
 }
 
-/* The Select and Draw menus: under their segment; below 576 px, full-width sheets (further down). */
-.map-tool-backdrop { position: fixed; inset: 0; z-index: 1490; }
+/* The Select and Draw menus: under their segment; below 576 px, full-width sheets (further down). The dock is a size
+   container, and engines that give one layout containment (Android's WebView) place a fixed descendant in it instead of
+   the viewport (XD01-694): the backdrop reaches a viewport past each of its edges, so it covers the whole screen from
+   wherever the dock is, and a click anywhere outside a menu closes it. */
+.map-tool-backdrop { position: fixed; inset: -100vh -100vw; z-index: 1490; }
 
 .map-tool-menu {
     position: absolute;
@@ -874,6 +877,13 @@ html, body {
     padding: 16px;
     overflow-y: auto;
     box-shadow: -4px 0 16px rgba(0,0,0,0.3);
+}
+
+/* Below Bootstrap's lg breakpoint the map beside the sidebar is under 652 px: too narrow for the panel and the map tool
+   bar side by side (XD01-695). The panel is a bottom sheet of the map, as on a phone, and the bar keeps the map's width. */
+@media (max-width: 991.98px) {
+    .properties-panel { right: 0; left: 0; bottom: 0; top: auto; width: auto; max-height: 60%; border-radius: 12px 12px 0 0; }
+    .map-tool-dock.map-tool-dock-beside-panel { right: 56px; }
 }
 
 .properties-panel h5 {
@@ -2760,6 +2770,9 @@ textarea.form-control { resize: vertical; min-height: 70px; }
 /* The map tool bar below 576 px (XD01-687): icon-only segments (their labels stay their accessible names and tooltips),
    the context strip and the selection chip on a second row, and the menus as full-width sheets. */
 @media (max-width: 575.98px) {
+    /* Not a size container here (XD01-694): these rules already give the narrow bar, and a container would place the
+       fixed sheets and their backdrop in the dock, off the top of the screen, instead of along its bottom. */
+    .map-tool-dock { container-type: normal; }
     .map-tool-bar { width: 100%; }
     .map-tool-label {
         position: absolute;
