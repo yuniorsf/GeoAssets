@@ -439,7 +439,8 @@ services:
       GEOASSETS_API_SCOPE: api://11111111-0000-4000-8000-000000000526/access_as_user
       GEOASSETS_IPBILLING_API_SCOPE: ""
       GEOASSETS_NEUTRAL_OPERATOR_API_SCOPE: api://22222222-0000-4000-8000-000000000526/access_as_user
-      GEOASSETS_MAP_RENDER_MODE: MapLibre
+      # MapLibre by default; scripts/test-e2e.sh --map-render-mode (XD01-691) runs the web client in Leaflet or Canvas.
+      GEOASSETS_MAP_RENDER_MODE: ${GEOASSETS_TEST_MAP_RENDER_MODE:-MapLibre}
       GEOASSETS_MAP_ICON_ORIGINS: ""
     volumes:
       # The image's template plus AzureAdCiam:KnownAuthorities, which MSAL.js needs for a non-Microsoft authority (no

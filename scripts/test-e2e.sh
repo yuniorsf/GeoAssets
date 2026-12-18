@@ -3,6 +3,7 @@
 # suite against it, collects artifacts on failure and tears it down (down -v --remove-orphans) — unless --keep.
 #
 #   scripts/test-e2e.sh [--suite <name>] [--no-build] [--keep] [--observability] [--wait-timeout <s>]
+#                       [--map-render-mode MapLibre|Leaflet|Canvas]
 #   scripts/test-e2e.sh --prune-images
 #
 # Suites (--suite, default smoke):
@@ -26,6 +27,10 @@
 #   --keep            leave the stack running afterwards (tear it down later with the `down` command printed at the end)
 #   --observability   also start grafana/otel-lgtm (Grafana on http://localhost:18300) and export every host's OTLP to it
 #   --wait-timeout s  how long `up --wait` may take (default 900)
+#   --map-render-mode m
+#                     the web client's MapInterop:RenderMode (default MapLibre). In Leaflet or Canvas the Playwright suite
+#                     runs the specs of tests/e2e/specs/web-leaflet/ instead of the MapLibre ones (XD01-691); exported to
+#                     the suites as E2E_MAP_RENDER_MODE
 #   --prune-images    remove the geoassets-test/* tags whose checkout (label org.geoassets.test.checkout) no longer
 #                     exists, and the untagged images such a label marks; never :local, an unlabelled image, an existing
 #                     checkout's tag or an image a container uses. Runs no stack and no suite.
@@ -54,6 +59,7 @@ keep=false
 observability=false
 wait_timeout=900
 prune=false
+map_render_mode=MapLibre
 
 usage() {
   sed -n '2,/^set -euo pipefail/p' "$0" | sed -e '$d' -e 's/^# \{0,1\}//'
@@ -68,12 +74,20 @@ while [[ $# -gt 0 ]]; do
     --observability) observability=true; shift ;;
     --wait-timeout) [[ $# -ge 2 ]] || { usage >&2; exit 2; }; wait_timeout="$2"; shift 2 ;;
     --prune-images) prune=true; shift ;;
+    --map-render-mode) [[ $# -ge 2 ]] || { usage >&2; exit 2; }; map_render_mode="$2"; shift 2 ;;
+    --map-render-mode=*) map_render_mode="${1#*=}"; shift ;;
     -h|--help) usage; exit 0 ;;
     *) echo "test-e2e: unknown option '$1'" >&2; usage >&2; exit 2 ;;
   esac
 done
 [[ "$suite" =~ ^[a-z][a-z0-9_-]*$ ]] || { echo "test-e2e: invalid suite name '$suite'" >&2; exit 2; }
 [[ "$wait_timeout" =~ ^[0-9]+$ ]] || { echo "test-e2e: --wait-timeout takes whole seconds" >&2; exit 2; }
+case "$map_render_mode" in
+  MapLibre|Leaflet|Canvas) ;;
+  *) echo "test-e2e: --map-render-mode takes MapLibre, Leaflet or Canvas, not '$map_render_mode'" >&2; exit 2 ;;
+esac
+# The web service's GEOASSETS_MAP_RENDER_MODE (deploy/docker-compose.test.yaml).
+export GEOASSETS_TEST_MAP_RENDER_MODE="$map_render_mode"
 
 # ── Image tag (XD01-591) ────────────────────────────────────────────────────────────────────────────────────────────
 # The checkout's physical path names its images: the path, unlike HEAD, tells two worktrees on one commit apart, keeps
@@ -274,6 +288,7 @@ export E2E_FIELD_SERVICE_SCOPE=api://44444444-0000-4000-8000-000000000526/access
 export E2E_COMPOSE_PROJECT="$project"
 export E2E_COMPOSE_FILE="$repo_root/$compose_file"
 export E2E_ARTIFACTS_DIR="$artifacts"
+export E2E_MAP_RENDER_MODE="$map_render_mode"
 
 run_suite() {
   local name="$1"

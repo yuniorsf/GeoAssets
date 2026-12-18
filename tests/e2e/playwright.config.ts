@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { defineConfig, devices } from '@playwright/test';
-import { artifactsDir, expectTimeoutMs, testTimeoutMs, webUrl } from './support/env';
+import { artifactsDir, expectTimeoutMs, mapRenderMode, testTimeoutMs, webUrl } from './support/env';
 
 /**
  * XD01-532: the web end-to-end suite (docs/testing/integration-testing-strategy.md, Layer 5) against the isolated Compose
@@ -9,6 +9,10 @@ import { artifactsDir, expectTimeoutMs, testTimeoutMs, webUrl } from './support/
  *
  * Everything it writes goes under TestResults/e2e/ (git-ignored): the HTML report (playwright-report/), and per failed
  * test its Trace Viewer bundle (trace.zip), screenshot and video (test-results/).
+ *
+ * Render modes (XD01-691): the stack's web client draws in MapLibre unless `scripts/test-e2e.sh --map-render-mode Leaflet|
+ * Canvas` (E2E_MAP_RENDER_MODE) starts it in one of Leaflet's modes; then the `web-leaflet` project runs
+ * specs/web-leaflet/ instead of the MapLibre specs of `web` (both sign in through the same setup project).
  *
  * Timeouts (XD01-570, support/env.ts): every map and tile expectation waits up to E2E_MAP_TIMEOUT_MS (90 s, 180 s with CI
  * set) through support/wait.ts' pollUntil — a step per wait, its duration a `map-wait` annotation, a timeout reported with
@@ -44,7 +48,7 @@ export default defineConfig({
       testMatch: /web\/.*\.setup\.ts$/,
       use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } },
     },
-    {
+    ...(mapRenderMode === 'MapLibre' ? [{
       name: 'web',
       testMatch: /web\/.*\.spec\.ts$/,
       dependencies: ['web-setup'],
@@ -54,6 +58,11 @@ export default defineConfig({
         // MapLibre GL needs WebGL: headless Chromium draws it with SwiftShader (software), here and on a GPU-less CI.
         launchOptions: { args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] },
       },
-    },
+    }] : [{
+      name: 'web-leaflet',
+      testMatch: /web-leaflet\/.*\.spec\.ts$/,
+      dependencies: ['web-setup'],
+      use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } },
+    }]),
   ],
 });

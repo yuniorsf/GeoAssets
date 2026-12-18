@@ -18,6 +18,18 @@ export const composeProject = env('E2E_COMPOSE_PROJECT', 'geoassets-test');
 export const composeFile = env('E2E_COMPOSE_FILE', path.join(repoRoot, 'deploy', 'docker-compose.test.yaml'));
 export const artifactsDir = env('E2E_ARTIFACTS_DIR', path.join(repoRoot, 'TestResults', 'e2e'));
 
+/**
+ * XD01-691: the web client's render mode (`scripts/test-e2e.sh --map-render-mode`, the web service's
+ * GEOASSETS_MAP_RENDER_MODE): MapLibre runs specs/web/, Leaflet and Canvas run specs/web-leaflet/ (playwright.config.ts).
+ */
+export const mapRenderMode = ((): 'MapLibre' | 'Leaflet' | 'Canvas' => {
+  const value = env('E2E_MAP_RENDER_MODE', 'MapLibre');
+  if (value !== 'MapLibre' && value !== 'Leaflet' && value !== 'Canvas') {
+    throw new Error(`E2E_MAP_RENDER_MODE must be MapLibre, Leaflet or Canvas, not '${value}'`);
+  }
+  return value;
+})();
+
 /** The kernel's and NeutralOperator's API scopes (deploy/test/idp; the web settings' GeoAssetsServer:ApiScope and RouteScopes). */
 export const kernelScope = env('E2E_KERNEL_SCOPE', 'api://11111111-0000-4000-8000-000000000526/access_as_user');
 export const neutralOperatorScope = env('E2E_NEUTRAL_OPERATOR_SCOPE', 'api://22222222-0000-4000-8000-000000000526/access_as_user');
